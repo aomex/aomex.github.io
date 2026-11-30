@@ -146,19 +146,22 @@ router.get('/users', { // [!code focus:22]
 response({ statusCode: 400 }),
 ```
 
-SSE、純文本等特殊媒體型別：
+SSE 出口用 `contentType: 'sse'`（或 `text/event-stream`），`content` 寫成**事件名 → data 規則**，會收窄 `ctx.sse().send`；細節與完整 demo 見 [服務端推送 SSE](/zh-TW/web/sse)。
 
 ```typescript
 response({
   statusCode: 200,
-  contentType: 'text/event-stream', // [!code highlight]
-  content: rule.string(),
+  contentType: 'sse', // [!code highlight]
+  content: {
+    ready: { ok: rule.boolean() },
+    tick: rule.object({ n: rule.number() }),
+  },
 }),
 ```
 
 ## 跳過響應套殼
 
-全站配了 [envelope](/zh-TW/web/envelope) 時，某個狀態碼仍要**裸寫出**，在對應 `response()` 上加 `skipEnvelope: true`。隻影響本條的 `statusCode`；同路由其它狀態碼照常套殼。執行時與 OpenAPI 一起登記。
+全站配了 [envelope](/zh-TW/web/envelope) 時，某個狀態碼仍要**裸寫出**，在對應 `response()` 上加 `skipEnvelope: true`。只影響本條的 `statusCode`；同路由其它狀態碼照常套殼。執行時與 OpenAPI 一起登記。
 
 ```typescript
 router.get('/report.pdf', { // [!code focus:12]

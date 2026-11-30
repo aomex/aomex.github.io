@@ -146,13 +146,16 @@ router.get('/users', { // [!code focus:22]
 response({ statusCode: 400 }),
 ```
 
-SSE、纯文本等特殊媒体类型：
+SSE 出口用 `contentType: 'sse'`（或 `text/event-stream`），`content` 写成**事件名 → data 规则**，会收窄 `ctx.sse().send`；细节与完整 demo 见 [服务端推送 SSE](/zh/web/sse)。
 
 ```typescript
 response({
   statusCode: 200,
-  contentType: 'text/event-stream', // [!code highlight]
-  content: rule.string(),
+  contentType: 'sse', // [!code highlight]
+  content: {
+    ready: { ok: rule.boolean() },
+    tick: rule.object({ n: rule.number() }),
+  },
 }),
 ```
 

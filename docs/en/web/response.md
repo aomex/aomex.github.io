@@ -12,9 +12,11 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/me', { // [!code focus:19]
+router.get('/me', {
+  // [!code focus:19]
   mount: [
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       content: {
         id: rule.int(),
@@ -37,13 +39,13 @@ Missing resource → `throw(404)`, success → `send`—do not `send(404)`. `res
 
 With `200` `content`, `ctx.send({ id, name })` must match validator inference. After `response({ statusCode: 404 })`, `ctx.throw(404, …)` is a legal exit. **201** and other non-200 2xx need an **explicit status** in `send`; **204** use `ctx.send(204)` without `{}`. **3xx** use `ctx.redirect(status, url)`. Multiple `response()` mounts cover success and error exits.
 
-| Status | How you send |
-| --- | --- |
-| `200` | `send(body)` or `send(200, body)` |
-| Other 2xx | `send(status, body)` |
-| 204 etc. no body | `send(status)` |
-| 3xx | `redirect(status, url)` |
-| 4xx / 5xx | `throw(status, …)` |
+| Status           | How you send                      |
+| ---------------- | --------------------------------- |
+| `200`            | `send(body)` or `send(200, body)` |
+| Other 2xx        | `send(status, body)`              |
+| 204 etc. no body | `send(status)`                    |
+| 3xx              | `redirect(status, url)`           |
+| 4xx / 5xx        | `throw(status, …)`                |
 
 ## Create 201
 
@@ -52,12 +54,14 @@ REST “created” often uses **201** with new resource fields in the body. Decl
 ```typescript
 import { body } from '@aomex/web';
 
-router.post('/users', { // [!code focus:15]
+router.post('/users', {
+  // [!code focus:15]
   mount: [
     body({
       name: rule.string().trim().length({ min: 1 }),
     }),
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
@@ -115,13 +119,15 @@ List APIs often return `{ total, items }` in 200, not a bare array. Pair `respon
 ```typescript
 import { query } from '@aomex/web';
 
-router.get('/users', { // [!code focus:22]
+router.get('/users', {
+  // [!code focus:22]
   mount: [
     query({
       page: rule.int().min(1).default(1),
       size: rule.int().min(1).max(50).default(20),
     }),
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       content: {
         total: rule.int(),
@@ -146,13 +152,16 @@ Validation-only 400 without field shape often aligns with global `formatError`:
 response({ statusCode: 400 }),
 ```
 
-SSE, plain text, other media types:
+For SSE exits use `contentType: 'sse'` (or `text/event-stream`) and write `content` as an **event name → data rule** map to narrow `ctx.sse().send`; full demo on [Server-Sent Events](/en/web/sse).
 
 ```typescript
 response({
   statusCode: 200,
-  contentType: 'text/event-stream', // [!code highlight]
-  content: rule.string(),
+  contentType: 'sse', // [!code highlight]
+  content: {
+    ready: { ok: rule.boolean() },
+    tick: rule.object({ n: rule.number() }),
+  },
 }),
 ```
 
@@ -161,7 +170,8 @@ response({
 With site-wide [envelope](/en/web/envelope), a status code can still write **bare** by adding `skipEnvelope: true` on that `response()`. Only that mount’s `statusCode` is affected; other status codes on the route still wrap. Registered in runtime and OpenAPI together.
 
 ```typescript
-router.get('/report.pdf', { // [!code focus:12]
+router.get('/report.pdf', {
+  // [!code focus:12]
   mount: [
     response({
       statusCode: 200,

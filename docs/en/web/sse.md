@@ -11,7 +11,8 @@ import { Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/events', { // [!code focus:13]
+router.get('/events', {
+  // [!code focus:13]
   action: async (ctx) => {
     const sse = ctx.sse({ retry: 3_000 }); // [!code highlight]
     await sse.stream(async (emit, signal) => {
@@ -61,7 +62,8 @@ sse.send({
 `stream` wraps “read upstream while emitting” into one lifecycle: client disconnect aborts **signal** (pass it to Redis subscriptions or queue watchers); when iteration ends, cleanup runs so you skip hand-written timers and close. `lastEventId` comes from the request header—use it to resume after a given event; release subscriptions and record audits in `onClose`; you can also `close()` when a job finishes (`stream` calls it automatically when done).
 
 ```typescript
-await sse.stream(async (emit, signal) => { // [!code focus:8]
+await sse.stream(async (emit, signal) => {
+  // [!code focus:8]
   const after = sse.lastEventId;
   sse.onClose(() => {
     subscription.unsubscribe();
@@ -72,35 +74,65 @@ await sse.stream(async (emit, signal) => { // [!code focus:8]
 });
 ```
 
-
 When the connection is closed or not writable, `send` silently ignores—do not treat that as “definitely delivered”. For resume-after-disconnect, give events stable ids; otherwise `lastEventId` will not match and reconnects start from scratch.
 
 ::: warning
 Long connections through Nginx and similar proxies need heartbeat and proxy buffer timeouts aligned—beyond the framework’s `X-Accel-Buffering: no`—or idle cuts are common.
 :::
 
-## With response() and OpenAPI
+## Declare an event map with response()
 
-OpenAPI needs to know this GET exit is `text/event-stream`, so mount `response({ contentType: 'text/event-stream', ... })`. That only serves docs and types—it **does not replace** writing frames with `ctx.sse()` in the action.
+Mounting `response({ contentType: 'sse' | 'text/event-stream', ... })` does two things: OpenAPI learns the exit is an event stream; when `content` is an **event name → data rule** map, `ctx.sse().send` / `emit` narrow so `event` and `data` match one-to-one. The shorthand `sse` normalizes to `text/event-stream` at the entry. SSE only allows `statusCode: 200` (EventSource fails the connection on non-200).
+
+This only constrains types and docs—it **does not replace** writing frames with `ctx.sse()` in the action; you still send / stream yourself.
 
 ```typescript
 import { rule } from '@aomex/common';
-import { response } from '@aomex/web';
+import { response, Router } from '@aomex/web';
 
-response({
-  statusCode: 200,
-  contentType: 'text/event-stream', // [!code highlight]
-  content: rule.string(),
-  description: 'SSE event stream',
+export const router = new Router();
+
+router.get('/events', {
+  // [!code focus:28]
+  mount: [
+    response({
+      statusCode: 200,
+      contentType: 'sse', // [!code highlight]
+      content: {
+        ready: {
+          ok: rule.boolean(),
+          message: rule.string().optional(),
+        },
+        tick: rule.object({ n: rule.number() }),
+        message: rule.string(),
+      },
+      description: 'SSE event stream',
+    }),
+    response({ statusCode: 403 }),
+  ],
+  action: async (ctx) => {
+    const sse = ctx.sse({ retry: 3_000 });
+    sse.send({ event: 'ready', data: { ok: true } });
+    sse.send({ event: 'tick', data: { n: 1 } });
+    // `message` key may omit event (matches EventSource default event)
+    sse.send({ data: 'plain' });
+    await sse.stream(async (emit, signal) => {
+      for await (const item of watchEvents({ signal })) {
+        emit({ event: 'tick', data: { n: item.n } });
+      }
+    });
+  },
 });
 ```
 
-This only helps docs and type hints—it **cannot replace** the frame protocol of `ctx.sse()`. Compression middleware usually skips `text/event-stream`; see [Compress](/en/plugins/compress).
+After the event map is mounted: `send({ event: 'tick', data: { n: 1, x: 1 } })` is a type error (extra keys); `tick` cannot omit `event`. The key `message` is the default event—you can write `send({ data: '...' })` or an explicit `event: 'message'`.
 
-EventSource is GET-only; cross-site cookies need [CORS](/en/plugins/cors) configured.
+`content` must be a **non-empty object** (arrays and `{}` are rejected); omit `content` entirely when you do not want to constrain event shapes—messages stay loose. OpenAPI writes the map as `itemSchema` under `text/event-stream` (multiple events become `oneOf`, each with an `event` const). The same route can also mount a 403 (and similar)—types then expose `sse` + `throw`, not `send`.
+
+Compression middleware usually skips `text/event-stream`; see [Compress](/en/plugins/compress). EventSource is GET-only; cross-site cookies need [CORS](/en/plugins/cors) configured.
 
 ## Next steps
 
-- [Constrain response](/en/web/response) (declare `contentType` for streaming exits)
+- [Constrain response](/en/web/response) (JSON exits vs SSE event maps)
 - [I/O overview](/en/web/) (mount with other Web middleware)
 - [Compress](/en/plugins/compress) (do not crush the event stream)

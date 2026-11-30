@@ -86,6 +86,8 @@ export const ZH_SIDEBAR_LABELS = {
   service: '服务层',
   cache: '缓存',
   logger: '日志',
+  env: '环境变量',
+  kafka: 'Kafka',
   prisma: 'Prisma',
   mongoose: 'Mongoose',
   asyncTrace: '链路追踪',

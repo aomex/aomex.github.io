@@ -69,6 +69,8 @@
     "service": "Сервисный слой",
     "cache": "Кэш",
     "logger": "Логирование",
+    "env": "Переменные окружения",
+    "kafka": "Kafka",
     "prisma": "Prisma",
     "mongoose": "Mongoose",
     "asyncTrace": "Трассировка",

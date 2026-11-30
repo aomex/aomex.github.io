@@ -85,6 +85,7 @@ type SidebarLabels = {
   service: string;
   cache: string;
   logger: string;
+  env: string;
   kafka: string;
   prisma: string;
   mongoose: string;
@@ -168,6 +169,7 @@ const zhLabels: SidebarLabels = {
   service: '服务层',
   cache: '缓存',
   logger: '日志',
+  env: '环境变量',
   kafka: 'Kafka',
   prisma: 'Prisma',
   mongoose: 'Mongoose',
@@ -251,6 +253,7 @@ const zhTWLabels: SidebarLabels = {
   service: '服務層',
   cache: '快取',
   logger: '日誌',
+  env: '環境變數',
   kafka: 'Kafka',
   prisma: 'Prisma',
   mongoose: 'Mongoose',
@@ -334,6 +337,7 @@ const enLabels: SidebarLabels = {
   service: 'Services',
   cache: 'Cache',
   logger: 'Logger',
+  env: 'Environment variables',
   kafka: 'Kafka',
   prisma: 'Prisma',
   mongoose: 'Mongoose',
@@ -417,6 +421,7 @@ const jaLabels: SidebarLabels = {
   service: "サービス層",
   cache: "キャッシュ",
   logger: "ログ",
+  env: "環境変数",
   kafka: "Kafka",
   prisma: "Prisma",
   mongoose: "Mongoose",
@@ -500,6 +505,7 @@ const ruLabels: SidebarLabels = {
   service: "Сервисный слой",
   cache: "Кэш",
   logger: "Логирование",
+  env: "Переменные окружения",
   kafka: "Kafka",
   prisma: "Prisma",
   mongoose: "Mongoose",
@@ -656,6 +662,7 @@ const makeSidebar = (
         { text: t.service, link: p('/core/service') },
         { text: t.cache, link: p('/core/cache') },
         { text: t.logger, link: p('/core/logger') },
+        { text: t.env, link: p('/core/env') },
         { text: t.kafka, link: p('/core/kafka') },
         { text: t.prisma, link: p('/plugins/prisma') },
         { text: t.mongoose, link: p('/plugins/mongoose') },

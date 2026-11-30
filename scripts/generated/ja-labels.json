@@ -69,6 +69,8 @@
     "service": "サービス層",
     "cache": "キャッシュ",
     "logger": "ログ",
+    "env": "環境変数",
+    "kafka": "Kafka",
     "prisma": "Prisma",
     "mongoose": "Mongoose",
     "asyncTrace": "分散トレース",
