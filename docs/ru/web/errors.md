@@ -13,8 +13,10 @@ import { formatError, routers, WebApp } from '@aomex/web';
 new WebApp({
   // services / logger / language / proxyIP — см. [вход приложения](/ru/web/)
   mount: [
-    formatError({ // [!code focus:13]
-      content: { // [!code highlight]
+    formatError({
+      // [!code focus:13]
+      content: {
+        // [!code highlight]
         code: rule.string(),
         message: rule.string(),
       },
@@ -30,7 +32,7 @@ new WebApp({
 });
 ```
 
-Вешай `formatError` **снаружи и выше** `routers`, чтобы throw с любого маршрута (если не пойман ближе) попадал в этот handler.
+Вешай `formatError` **снаружи и выше** `routers`, чтобы throw с любого маршрута (если не пойман ближе) попал в этот handler.
 
 Форма возврата handler должна совпадать с `content`. При `ctx.throw(403, { code: 'FORBIDDEN' })` код чаще в `err.code`, текст — в очищенном `err.message`. Без `statusCodes` этот слой берёт **все** 4xx / 5xx. Если на маршруте `response({ statusCode: 400 })` без `content`, генерация документации часто заимствует форму ошибки внешнего formatError. Без formatError клиент получает текст ошибки по умолчанию.
 
@@ -45,10 +47,12 @@ new WebApp({
 ```typescript
 import { formatError, Router } from '@aomex/web';
 
-const adminRouter = new Router({ // [!code focus:18]
+const adminRouter = new Router({
+  // [!code focus:18]
   prefix: '/admin',
   mount: [
-    formatError({ // [!code highlight]
+    formatError({
+      // [!code highlight]
       content: {
         error: rule.string(),
         detail: rule.string().optional(),
@@ -99,13 +103,21 @@ ctx.throw(400, 'name required');
 ctx.throw(403, { code: 'FORBIDDEN' });
 ```
 
-Если в action уже успели записать заголовки или body и потом throw — пусть formatError заменит целиком, не собирай половину JSON ошибки вручную.
+Чтобы отдать клиенту `message` для 5xx (по умолчанию скрыто):
 
-Если нужна обёртка `{ success, data, statusCode }` с внешним HTTP 200 — см. [обёртку ответа](/ru/web/envelope) (часто вместе с formatError).
+```typescript
+ctx.throw(500, 'payment gateway timeout', { expose: true });
+```
+
+При `expose: true` в ответ попадёт message — не клади SQL и внутренние пути. Если в action уже успели записать заголовки или body и потом throw — пусть formatError заменит целиком, не собирай половину JSON ошибки вручную.
+
+Непойманные в action / middleware исключения — `app.emit('error', err, ctx)`. По умолчанию `logger.error` зависит от `expose`; подписка уместна для Sentry и т.п. **Не меняй тело ответа в `app.on('error')`** — поздно, конфликт с уже отправленным. См. [вход приложения · app.on('error')](/ru/web/#apponerror).
+
+Если успех и ошибку нужно обернуть в `{ success, data, statusCode }` с внешним HTTP 200 — [обёртка ответа](/ru/web/envelope) (часто вместе с formatError).
 
 ## Дальше
 
 - [Обёртка ответа](/ru/web/envelope) (единая оболочка и HTTP 200)
-- [Ограничение ответа](/ru/web/response) (400/404 и т.д. на маршруте)
-- [Вход приложения](/ru/web/) (services, logger, language и др.)
-- [WebApp.language](/ru/web/#language) (язык валидации и ошибок)
+- [Ограничение ответа](/ru/web/response) (как слать send / throw / redirect и объявлять коды на маршруте)
+- [Вход приложения](/ru/web/) (services, logger, language и глобальная конфигурация)
+- [WebApp.language](/ru/web/#language) (язык валидации и текстов ошибок)

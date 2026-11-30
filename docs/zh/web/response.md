@@ -4,7 +4,81 @@ outline: deep
 
 # 约束响应
 
-给一条路由声明「可能返回哪些状态码、成功体长什么样」：在 mount 里挂 response()。不改变世界怎么发数据，但会收窄 ctx.send / ctx.throw / ctx.redirect 的类型，并写进 OpenAPI。声明了 200 却 send(201)，编译器会红——这是刻意的。
+路由 action 里写出响应，靠 `ctx.send` / `ctx.throw` / `ctx.redirect`。再在 mount 里挂 response()，声明「可能返回哪些状态码、成功体长什么样」——不改变怎么发数据，但会收窄这三个方法的类型，并写进 OpenAPI。声明了 200 却 send(201)，编译器会红——这是刻意的。
+
+## 怎么写出响应
+
+省略状态码时，`ctx.send` 默认 **200**；201、204 等要显式写第一位参数。业务拒绝走 `ctx.throw`（只用 **4xx / 5xx**），别 `throw new Error`——公开的 4xx 不会当 5xx 刷脏日志。跳转用 `ctx.redirect`：永久 **301**，临时常用 **302**（省略状态码时默认 302）。
+
+```typescript
+router.get('/ping', {
+  action: async (ctx) => {
+    ctx.send('plain text'); // [!code highlight]
+  },
+});
+```
+
+```typescript
+router.post('/users', {
+  action: async (ctx) => {
+    const user = await createUser(ctx.body);
+    ctx.send(201, { id: user.id }); // [!code highlight]
+  },
+});
+```
+
+```typescript
+router.delete('/sessions/current', {
+  action: async (ctx) => {
+    await revokeSession(ctx);
+    ctx.send(204); // [!code highlight]
+  },
+});
+```
+
+```typescript
+import { rule } from '@aomex/common';
+import { params, Router } from '@aomex/web';
+
+const router = new Router();
+
+router.get('/users/:id', {
+  // [!code focus:12]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    const user = await findUser(ctx.params.id);
+    if (!user) {
+      ctx.throw(404); // [!code highlight]
+    }
+    if (!canView(ctx, user)) {
+      ctx.throw(403, { code: 'FORBIDDEN' });
+    }
+    ctx.send(user);
+  },
+});
+```
+
+```typescript
+router.get('/old-profile', {
+  action: async (ctx) => {
+    ctx.redirect(301, '/profile'); // [!code highlight]
+  },
+});
+```
+
+| 状态码        | 常见做法是怎么发                              |
+| ------------- | --------------------------------------------- |
+| `200`         | `send(body)` 或 `send(200, body)`             |
+| 其它 2xx      | `send(status, body)`                          |
+| 204 等无 body | `send(status)`                                |
+| 3xx           | `redirect(status, url)`（省略状态码默认 302） |
+| 4xx / 5xx     | `throw(status, …)`                            |
+
+`ctx.download(path)` 把文件流写给客户端，流结束后 Promise 才会 settled，适合「下完就删」的临时文件。持续推送见 [SSE](/zh/web/sse)。
+
+## 用 response() 收窄类型
+
+缺资源用 throw(404)，成功用 send——别混成 send(404)。response() 约束的是编译期和文档，**不会**在运行时再验一遍 send 的 body。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -12,9 +86,11 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/me', { // [!code focus:19]
+router.get('/me', {
+  // [!code focus:19]
   mount: [
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       content: {
         id: rule.int(),
@@ -33,17 +109,7 @@ router.get('/me', { // [!code focus:19]
 });
 ```
 
-缺资源用 throw(404)，成功用 send——别混成 send(404)。response() 约束的是编译期和文档，**不会**在运行时再验一遍 send 的 body。
-
 挂了 200 的 content 后，ctx.send({ id, name }) 必须与验证器推断一致。声明了 `response({ statusCode: 404 })` 后，ctx.throw(404, …) 才「合法出口」。**201**、其它非 200 的 2xx 要在 send 里**显式写状态码**；**204** 用 ctx.send(204)，不要再塞 {}。**3xx** 走 ctx.redirect(status, url)。可以多次挂 response()，分别写成功态和错误态。
-
-| 状态码 | 常见做法是怎么发 |
-| --- | --- |
-| `200` | `send(body)` 或 `send(200, body)` |
-| 其它 2xx | `send(status, body)` |
-| 204 等无 body | `send(status)` |
-| 3xx | `redirect(status, url)` |
-| 4xx / 5xx | `throw(status, …)` |
 
 ## 创建资源 201
 
@@ -52,12 +118,14 @@ REST 里「新建成功」常用 **201**，body 里带新资源的 id 等字段�
 ```typescript
 import { body } from '@aomex/web';
 
-router.post('/users', { // [!code focus:15]
+router.post('/users', {
+  // [!code focus:15]
   mount: [
     body({
       name: rule.string().trim().length({ min: 1 }),
     }),
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
@@ -115,13 +183,15 @@ router.get('/go', {
 ```typescript
 import { query } from '@aomex/web';
 
-router.get('/users', { // [!code focus:22]
+router.get('/users', {
+  // [!code focus:22]
   mount: [
     query({
       page: rule.int().min(1).default(1),
       size: rule.int().min(1).max(50).default(20),
     }),
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       content: {
         total: rule.int(),
@@ -164,7 +234,8 @@ response({
 全站配了 [envelope](/zh/web/envelope) 时，某个状态码仍要**裸写出**，在对应 `response()` 上加 `skipEnvelope: true`。只影响本条的 `statusCode`；同路由其它状态码照常套壳。运行时与 OpenAPI 一起登记。
 
 ```typescript
-router.get('/report.pdf', { // [!code focus:12]
+router.get('/report.pdf', {
+  // [!code focus:12]
   mount: [
     response({
       statusCode: 200,

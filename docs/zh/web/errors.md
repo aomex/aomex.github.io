@@ -13,8 +13,10 @@ import { formatError, routers, WebApp } from '@aomex/web';
 new WebApp({
   // services / logger / language / proxyIP —— 见 [应用入口](/zh/web/)
   mount: [
-    formatError({ // [!code focus:13]
-      content: { // [!code highlight]
+    formatError({
+      // [!code focus:13]
+      content: {
+        // [!code highlight]
         code: rule.string(),
         message: rule.string(),
       },
@@ -45,10 +47,12 @@ handler 返回值形状要对齐 content；`ctx.throw(403, { code: 'FORBIDDEN' }
 ```typescript
 import { formatError, Router } from '@aomex/web';
 
-const adminRouter = new Router({ // [!code focus:18]
+const adminRouter = new Router({
+  // [!code focus:18]
   prefix: '/admin',
   mount: [
-    formatError({ // [!code highlight]
+    formatError({
+      // [!code highlight]
       content: {
         error: rule.string(),
         detail: rule.string().optional(),
@@ -99,13 +103,21 @@ ctx.throw(400, 'name required');
 ctx.throw(403, { code: 'FORBIDDEN' });
 ```
 
-业务里若已误写过头或 body 再 throw，交给 formatError 整份替换即可，别在 action 里拼一半错误 JSON。
+需要把 5xx 的 message 暴露给客户端时（默认不暴露）：
+
+```typescript
+ctx.throw(500, 'payment gateway timeout', { expose: true });
+```
+
+`expose: true` 时响应体会展示 message——别把 SQL、内部路径写进去。业务里若已误写过头或 body 再 throw，交给 formatError 整份替换即可，别在 action 里拼一半错误 JSON。
+
+action / 中间件里没接住的异常，框架会 `app.emit('error', err, ctx)`。默认已按 `expose` 决定要不要打 `logger.error`；你再监听适合接 Sentry 等旁路。**别在 `app.on('error')` 里改响应体**——时机晚，容易和已写出的响应打架。见 [应用入口 · app.on('error')](/zh/web/#apponerror)。
 
 若还要把成功体和错误体再包进同一层 `{ success, data, statusCode }`、外层 HTTP 固定 200，见 [响应体套壳](/zh/web/envelope)（常与 formatError 一起配）。
 
 ## 下一步
 
 - [响应体套壳](/zh/web/envelope)（统一外壳与 HTTP 200）
-- [约束响应](/zh/web/response)（每条路由声明 400/404 等）
+- [约束响应](/zh/web/response)（怎么发 send / throw / redirect，以及每条路由声明状态码）
 - [应用入口](/zh/web/)（services / logger / language 等全局配置）
 - [WebApp.language](/zh/web/#language)（校验与错误文案语言）

@@ -4,7 +4,7 @@ outline: deep
 
 # Web app entry
 
-Start the HTTP server: fill required `WebApp` options and mount routes with `routers('./src/routers')`. Below covers site language, client IP, body limits, and `ctx.send` / `ctx.throw` / `ctx.redirect`.
+Start the HTTP server: fill required `WebApp` options and mount routes with `routers('./src/routers')`. This page covers **app-level config only**—what each field and nested property does, when to change it, and what goes wrong if you misconfigure. How to `send` / `throw` / `redirect` in routes: [Response constraints](/en/web/response).
 
 ```bash
 pnpm add @aomex/web @aomex/common @aomex/logger
@@ -37,62 +37,99 @@ declare module '@aomex/web' {
 }
 ```
 
-Missing any required `services`, `logger`, `language`, or `proxyIP` on `new WebApp({ ... })` fails at compile time. Global `mount` fields on `ctx` via `middleware.web` need the `declare module` above—or runtime has values TypeScript does not, and you cast everywhere. With [response()](/en/web/response) on routes, `ctx.send` / `ctx.throw` body types narrow accordingly.
+Missing any required **services, logger, language, or proxyIP** on `new WebApp({ ... })` fails at compile time. `mount`, `shutdown`, `body`, and `envelope` are optional—omit them for framework defaults or an empty queue.
 
 ::: warning
-Global `mount` adds `ctx` fields without `declare module` → runtime values, missing types, casts everywhere.
+If global `mount` uses `middleware.web` to attach fields on `ctx` but you skip the `declare module` above, values exist at runtime while TypeScript does not see them—easy to end up casting everywhere.
 :::
 
 ```bash
 node --import tsx/esm --watch src/web.ts
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Put the start command in `package.json` `scripts` so the team uses `pnpm start`.
+Open [http://localhost:3000](http://localhost:3000). Put the start command in package.json `scripts` so the team shares `pnpm start`.
 
-These fields live on `new WebApp({ ... })`. Routes answer “what this path does”; these answer “how the site runs”.
+Every field below lives on `new WebApp({ ... })`. Routes decide what one path does; these options decide how the whole site runs.
 
-## services and logger
+## services
 
-`services` is the business container (DB, mail, etc.) from [combineServices](/en/core/service). On shutdown the framework calls `destroy` on loaded services to close connections.
+`services` is the business service container: DB, mail, third-party SDKs go here. Build it with [combineServices](/en/core/service) and pass it to WebApp. Routes and middleware get the same typed instance—no `new` in every file.
 
-`logger` is a [`Logger`](/en/core/logger) instance (`new Logger({ transports })`). In app code `import { logger } from '@/services/logger.service'`; `ctx.logger` is the same reference (for third-party and in-app middleware). Cache: [`Caching`](/en/core/cache).
+```typescript
+import { logger } from '@/services/logger.service';
+import { services } from '@/services';
+
+const app = new WebApp({
+  services, // [!code highlight]
+  logger,
+  language: { mode: 'fixed', language: 'en-US' },
+  proxyIP: { mode: 'detect' },
+});
+```
+
+Pass a **single** `combineServices(...)` return value or an **array** of containers. On shutdown, the framework calls `destroy` only on **already loaded** services—to close connections and stop polls. Do not put one-off route objects into services; those belong as action locals.
+
+## logger
+
+`logger` is a [`Logger`](/en/core/logger) instance (`new Logger({ transports })`). Business code imports `import { logger } from '@/services/logger.service'` directly; `ctx.logger` is the **same reference**, for third-party and in-app middleware.
 
 ```typescript
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services, // [!code highlight]
+  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
 });
 ```
 
+First write connects lazily; App shutdown destroys it via the internal lifecycle. Uncaught errors also go to this logger by default (see [app.on('error')](#apponerror) below). Cache: [`Caching`](/en/core/cache).
+
 ## language
 
-Controls **body() / query() validation errors and framework messages**. Use `zh-CN`, `en-US` (hyphens—not `zh_CN`). Framework copy only—not Ant Design / Day.js locale or your product strings ([Advanced: app i18n](/en/advanced/i18n)).
+Controls which language **body() / query() validation failures and built-in framework messages** use. This is framework copy—not Ant Design / Day.js locale, not product strings. Product i18n: [Advanced: business i18n](/en/advanced/i18n).
 
-| Mode | When to use |
-| --- | --- |
-| `fixed` + `language` | Internal admin, single-locale SaaS |
-| `dynamic` | Public multi-client API, negotiate per request |
-| `header: 'accept-language'` | Browsers, standard clients (RFC `q` order) |
-| `header: 'x-language'` | Custom app header (comma-separated, usually no `q`) |
-| `fallback` | When header missing or unknown |
+Nested properties:
 
-Fixed:
+| Property | Where | What it does |
+| --- | --- | --- |
+| `mode` | required | `'fixed'` one language site-wide; `'dynamic'` negotiate from request headers |
+| `language` | `fixed` only | Fixed language tag (e.g. `en-US`) |
+| `header` | `dynamic` only, optional | Which request header to read; default `accept-language` |
+| `fallback` | `dynamic` only, required | Language when the header is missing or unmatched |
+
+Use hyphenated tags: `zh-CN`, `en-US` (not `zh_CN`). Aliases like `zh_CN` / `zh-cn` normalize to canonical tags.
+
+### mode: 'fixed'
+
+Internal admin, single-language SaaS—no need to read headers. Required: `language`. Do not set `header` / `fallback`.
 
 ```typescript
-language: { mode: 'fixed', language: 'zh-CN' },
+language: {
+  mode: 'fixed', // [!code highlight]
+  language: 'en-US',
+},
 ```
 
-`Accept-Language` negotiation:
+### mode: 'dynamic'
+
+Public multi-client APIs negotiate per request. Required: `fallback`. `header` may be omitted (defaults to `accept-language`).
+
+`header` picks which header and how it is parsed:
+
+| `header` | Parsing | When |
+| --- | --- | --- |
+| `'accept-language'` (default) | RFC `q` order | Browsers, standard clients |
+| `'x-language'` and custom headers | Comma-separated, usually ignore `q` | App-defined language header |
+
+Accept-Language:
 
 ```typescript
 language: {
   mode: 'dynamic', // [!code highlight]
   header: 'accept-language',
-  fallback: 'zh-CN',
+  fallback: 'en-US', // [!code highlight]
 },
 ```
 
@@ -102,52 +139,82 @@ Custom header:
 language: {
   mode: 'dynamic',
   header: 'x-language', // [!code highlight]
-  fallback: 'zh-CN',
+  fallback: 'en-US',
 },
 ```
 
-Try:
+Smoke test:
 
 ```bash
-curl -H 'Accept-Language: en-US' http://localhost:3000/users
+curl -H 'Accept-Language: zh-CN' http://localhost:3000/users
 ```
 
 ::: warning
-Do not set language too late in middleware—earlier `body()` / `query()` may already have used defaults; use `WebApp.language` for framework messages. Console is string-only—see [Console app entry](/en/console/#language).
+Do not set language in a late middleware—body() / query() may already have failed in the default language. Use `WebApp.language` so framework messages are covered. Console only accepts a fixed string: [Console app entry](/en/console/#language).
 :::
 
 ## proxyIP
 
-Fills `ctx.request.ip`. Misconfiguration breaks rate limits and risk controls.
+Fills `ctx.request.ip`. Rate limits, abuse checks, and audit logs read this—wrong config means wrong identity.
 
-| Mode | When to use |
-| --- | --- |
-| `detect` | Local `tsx`, tests; unknown proxy setup |
-| `specify` | Public production—trust only your proxy headers |
+| Property | Where | What it does |
+| --- | --- | --- |
+| `mode` | required | `'detect'` probe common proxy headers; `'specify'` strict header + hop count |
+| `header` | `specify` only, required | Which proxy IP header to read |
+| `hops` | `specify` only, required | Number of reverse proxies in front (which segment to take) |
+
+### mode: 'detect'
+
+Local `tsx`, unit tests; unsure whether a proxy sits in front. Probes `X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` and similar—**forgeable by clients**, local / test only.
 
 ```typescript
 proxyIP: { mode: 'detect' },
 ```
 
 ::: warning
-Do not run `detect` on public internet long-term—clients can forge proxy headers. Use `specify` and trust only your reverse proxy.
+Do not keep `detect` in public production: clients can forge common proxy headers and break rate limits / audit. Ship with `specify` and trust only headers your own proxy writes.
 :::
+
+### mode: 'specify'
+
+Use this in public production. You must set both `header` and `hops`.
+
+Common `header` values:
+
+| `header` | Typical source |
+| --- | --- |
+| `x-forwarded-for` | Nginx / Caddy append (most common) |
+| `x-real-ip` | Proxy overwrite (e.g. `proxy_set_header X-Real-IP $remote_addr`) |
+| `cf-connecting-ip` | Cloudflare’s real client IP |
+| `forwarded` / `true-client-ip` / `fastly-client-ip` etc. | Other CDN / platform conventions |
+
+Custom proxy header names are allowed too.
+
+`hops` is the reverse-proxy depth and must match real topology:
+
+| `hops` | Meaning |
+| --- | --- |
+| `0` | Ignore proxy headers; `request.ip` = `socket.remoteAddress` (direct; behind a proxy this is often the proxy itself) |
+| `1` | Single Nginx / Caddy appending `X-Forwarded-For` |
+| `2` | CDN + your Nginx both append |
+
+The framework takes **n segments from the right** of the proxy header, then the leftmost valid IP—so clients cannot forge the left side. Wrong `hops` yields the previous hop’s private address or a CDN node; geo / login alerts go wrong.
 
 ```typescript
 proxyIP: {
   mode: 'specify', // [!code highlight]
-  header: 'x-forwarded-for',
-  hops: 1,
+  header: 'x-forwarded-for', // [!code highlight]
+  hops: 1, // [!code highlight]
 },
 ```
 
-`hops` must match real proxy depth—or you read the wrong hop, CDN node, or internal IP.
+By topology:
 
-| Topology | Typical config |
+| Topology | Config |
 | --- | --- |
-| Node on public internet / dev direct | `detect` or `specify` without proxy header |
+| Node on the public net / direct local | `detect`, or `specify` with `hops: 0` |
 | Single Nginx → Node | `specify` + `x-forwarded-for`, `hops: 1` |
-| CDN + your Nginx | `x-forwarded-for`, `hops: 2` (adjust to reality) |
+| CDN + your Nginx | `x-forwarded-for`, `hops: 2` (adjust to real depth) |
 | Cloudflare only | `specify` + `cf-connecting-ip`, `hops: 1` |
 
 ```typescript
@@ -160,9 +227,11 @@ proxyIP: {
 
 ## mount
 
-`mount` is the site middleware queue—array order, onion model, code before/after `await next()`. CORS, site-wide auth, access logs, and `routers('./src/routers')` go here.
+`mount` is the site-wide middleware queue: every request walks the array in order (onion model—you can work before and after `await next()`). CORS, global auth, access logs, and routes from `routers('./src/routers')` all go here.
 
-Logic for one URL group belongs on [Router](/en/web/router) or per-route `mount`, not all on `WebApp`.
+Each array item is a middleware token: `middleware.web(...)`, `formatError(...)`, `routers(...)`, etc. **Order matters**—earlier entries enter first and leave last; put auth / logging earlier and `routers(...)` toward the end.
+
+Logic that only affects a URL group belongs on [Router](/en/web/router) or a single route’s `mount`—not the whole WebApp.
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -172,7 +241,7 @@ import { logger } from '@/services/logger.service';
 const app = new WebApp({
   services,
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [ // [!code focus:9]
     middleware.web(async (ctx, next) => { // [!code highlight]
@@ -187,26 +256,70 @@ const app = new WebApp({
 });
 ```
 
+After global middleware attaches fields on `ctx` (e.g. `ctx.tenant`), write `declare module '@aomex/web' { namespace WebApp { interface Props ... } }` in the entry file so business types see them. With [response()](/en/web/response) on a route, `ctx.send` / `ctx.throw` body shapes narrow accordingly.
+
+Omitting `mount` is an empty queue: the process starts, but nothing is routed.
+
 ## shutdown
 
-On `SIGTERM` / `SIGINT` (`docker stop`, Ctrl+C, K8s rolling), `WebApp` **gracefully shuts down**: stop accepting connections, drain in-flight requests, destroy services, exit 0.
+On `SIGTERM` / `SIGINT` (`docker stop`, Ctrl+C, K8s rolling update), WebApp **shuts down gracefully**: stop accepting new connections, drain in-flight requests, destroy services, exit with code 0.
 
-`timeout` is max wait (default ~**5s**; milliseconds or `'10s'` strings). After timeout, connections force-close so the process does not hang deploys.
+| Property | Required | What it does | Default |
+| --- | --- | --- | --- |
+| `timeout` | no | Max wait for in-flight requests; then force `closeAllConnections` | `5000` (ms) |
+
+`timeout` is a **millisecond number** only (e.g. `10_000`)—not `'10s'`. Rarely changed locally; in production raise it for uploads, long polls, or slow queries.
 
 ```typescript
-shutdown: { timeout: 10_000 },
+shutdown: {
+  timeout: 10_000, // [!code highlight]
+},
 ```
 
-Rarely changed locally; in production with uploads, long poll, slow queries, size to worst-case request. No new requests during shutdown—load balancers should drain first. With [clusterListen](/en/advanced/cluster#clusterlisten), the primary also receives signals and coordinates worker exit.
+New requests are rejected during shutdown—LB should drain the instance before signaling. With [clusterListen](/en/advanced/cluster#clusterlisten), the primary also handles signals and coordinates workers.
 
-## Site-wide body limits
+With WebSocket attached, `WebsocketApp.attach` registers a shutdown hook that drains connections in parallel with `server.close`—you do not need a second signal handler.
 
-Before large uploads or webhook JSON, check defaults; tighten or relax at app level.
+## body
 
-| Kind | Typical Content-Type | Default (reference) |
+Before upload endpoints or large JSON webhooks, check whether defaults are enough; tighten or raise them at the app level. This is the **site-wide** parse limit—separate from per-route [body()](/en/web/body) validation.
+
+| Property | What it does |
+| --- | --- |
+| `payload` | Limits for non-file bodies (JSON / urlencoded / text); whole body in memory |
+| `formData` | Limits for `multipart/form-data` uploads |
+
+Both optional; omit for the defaults below.
+
+### payload
+
+Content-Types: `application/json`, `application/*+json`, `application/csp-report`, `application/x-www-form-urlencoded`, `text/*`.
+
+| Property | What it does | Default | Over limit |
+| --- | --- | --- | --- |
+| `maxSize` | Whole-body size cap; bytes as number or strings like `'2mb'` | `'2mb'` | HTTP **413** |
+
+```typescript
+body: {
+  payload: {
+    maxSize: '1mb', // [!code highlight]
+  },
+},
+```
+
+::: tip
+Before open webhooks or large JSON, check the default quota: the whole body is buffered in memory; over limit is **413**, not validation **400**. Changing only the route without app-level `body.payload` is often not enough.
+:::
+
+### formData
+
+Multipart uploads. If route `body()` declares file fields, the stricter of route vs app `formData` wins. Details: [File upload](/en/web/attach).
+
+| Property | What it does | Default |
 | --- | --- | --- |
-| `payload` | JSON, urlencoded, text in memory | ~`2mb`, overflow → **413** |
-| `formData` | `multipart/form-data` | ~`50mb` per file, caps on file/field count |
+| `maxFileSize` | Per-file size cap (bytes or `'20mb'`) | `50mb` (`52428800` bytes) |
+| `maxFiles` | Max files per request | `10` |
+| `maxFields` | Max text + file fields combined | `100` |
 
 ```typescript
 import { logger } from '@/services/logger.service';
@@ -214,12 +327,12 @@ import { logger } from '@/services/logger.service';
 const app = new WebApp({
   services,
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   body: { // [!code focus:8]
-    payload: { maxSize: '1mb' }, // [!code highlight]
+    payload: { maxSize: '1mb' },
     formData: {
-      maxFileSize: '20mb',
+      maxFileSize: '20mb', // [!code highlight]
       maxFiles: 5,
       maxFields: 50,
     },
@@ -228,23 +341,79 @@ const app = new WebApp({
 });
 ```
 
-Route [body()](/en/web/body) file fields and app `formData` use the **stricter** limit. Upload details: [File uploads](/en/web/attach).
-
-Public webhooks or large JSON: whole body loads in memory; overflow is **413**, not validation **400**—route-only changes may be insufficient without app `body.payload`.
-
 ## envelope
 
-When success and failure share one JSON wrapper with outer HTTP **200** (real status inside body), set `envelope` on `new WebApp`. Routes still `send` / `throw`; framework wraps at flush.
+When success and failure should share one JSON shell with outer HTTP fixed at **200** (real status in the body), set `envelope` on `new WebApp`. Routes still `send` / `throw`; the framework wraps before flush.
 
-Tree uses `envelope.success` / `envelope.payload` / `envelope.statusCode` and optional `envelope.slot`; often with [formatError](/en/web/errors). For bare responses on specific statuses use `response({ skipEnvelope: true })`. Details and auto-skip rules (redirect, 204, SSE, etc.): [Response envelope](/en/web/envelope).
+| Property | Required | What it does |
+| --- | --- | --- |
+| `content` | yes | Envelope declaration tree: built-in slots / `envelope.slot` build the final JSON shape |
+| `description` | no | Description text for OpenAPI |
+
+`content` leaves must be built-in slots or `envelope.slot`, or nested plain objects—do not put bare `rule.string()` (no runtime value source).
+
+| Built-in slot | Runtime meaning |
+| --- | --- |
+| `envelope.success` | Whether original status was `< 400` |
+| `envelope.payload` | Response body before wrapping |
+| `envelope.statusCode` | HTTP status before wrapping (outer stays 200) |
+
+Field names (`data`, `result`, `payload`) are yours—attach slots to whichever keys you want. Often paired with [formatError](/en/web/errors). For a bare response on some statuses, use `response({ skipEnvelope: true })`. Full rules (custom slots, auto-skip redirects / 204 / SSE): [Response envelope](/en/web/envelope).
+
+```typescript
+import { rule } from '@aomex/common';
+import { envelope, formatError, routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+import { services } from '@/services';
+
+const app = new WebApp({
+  services,
+  logger,
+  language: { mode: 'fixed', language: 'en-US' },
+  proxyIP: { mode: 'detect' },
+  envelope: { // [!code focus:8]
+    content: {
+      success: envelope.success,
+      statusCode: envelope.statusCode,
+      data: envelope.payload,
+    },
+    // description: 'Unified business envelope',
+  },
+  mount: [
+    formatError({
+      content: { code: rule.string(), message: rule.string() },
+      handler(err) {
+        return {
+          code: err.code ?? 'ERROR',
+          message: err.message,
+        };
+      },
+    }),
+    routers('./src/routers'),
+  ],
+});
+```
+
+With `envelope` set, the framework inserts wrap middleware at the outermost global layer (OpenAPI generation follows the 200 shell). You do not mount that layer yourself.
 
 ## listen, http, https
 
-`listen` binds the server; without it only an in-memory `App` exists. `app.listen(port)` equals `app.http({}).listen(port)` for plain HTTP.
+`listen` binds the HTTP server to a port; without it you only have an App object. `app.listen(port)` equals `app.http({}).listen(port)`—plain HTTP.
+
+`http(options)` / `https(options)` create Node `http.Server` / `https.Server` (not yet listening). `options` match Node’s; the framework injects its own `IncomingMessage` / `ServerResponse`—do not override those two.
+
+Common knobs:
+
+| Method | Often changed | What it does |
+| --- | --- | --- |
+| `http` | `keepAliveTimeout`, etc. | Keep-alive / timeouts (ms; same meaning as Node docs) |
+| `https` | `key`, `cert` (or `pfx`, …) | TLS key and cert; HTTPS will not start without them |
 
 ```typescript
 app.http({ keepAliveTimeout: 65_000 }).listen(3000);
 ```
+
+For same-process WebSocket or custom `Server` options, take `app.http({})` first, then `listen` (see [WebSocket app entry](/en/websocket/)).
 
 ```typescript
 import fs from 'node:fs';
@@ -252,112 +421,44 @@ import path from 'node:path';
 
 app
   .https({
-    key: fs.readFileSync(path.resolve('ca', 'cert.key')),
+    key: fs.readFileSync(path.resolve('ca', 'cert.key')), // [!code highlight]
     cert: fs.readFileSync(path.resolve('ca', 'cert.pem')),
-  }) // [!code highlight]
+  })
   .listen(443);
 ```
 
-Production often terminates TLS at Nginx / Caddy and proxies to Node HTTP—pair with correct `proxyIP`.
+Production more often terminates TLS at Nginx / Caddy and proxies plain HTTP to Node—then configure `proxyIP` correctly.
 
-Multi-process setups, Docker scale, K8s replicas, PM2, and `clusterListen`: [Multi-process and scaling](/en/advanced/cluster).
+Multiple `http()` / `https()` calls create multiple Servers sharing one signal shutdown; services destroy when the last Server closes. Multi-process, Docker scale, K8s, PM2, `clusterListen`: [Clustering & scale-out](/en/advanced/cluster).
 
-## ctx.send
+## app.on('error')
 
-In route actions or global middleware, omit status → default **200**; 201, 204, etc. need explicit first argument.
+Uncaught errors in actions / middleware `emit('error', err, ctx)`. Callback args:
+
+| Arg | Meaning |
+| --- | --- |
+| `err` | Uncaught `HttpError` (`statusCode`, `expose`, `code`, …) |
+| `ctx` | Current request context (path, headers, services for side-channel reporting) |
+
+By default `expose` decides whether to `logger.error` (`expose: true` public 4xx stay quiet). Extra listeners are for Sentry, chat ops, and similar side channels.
 
 ```typescript
-router.get('/ping', {
-  action: async (ctx) => {
-    ctx.send('plain text'); // [!code highlight]
-  },
+app.on('error', (err, ctx) => {
+  // Side-channel only; do not mutate the response body here
+  void reportToSentry(err, ctx);
 });
 ```
 
-```typescript
-router.post('/users', {
-  action: async (ctx) => {
-    const user = await createUser(ctx.body);
-    ctx.send(201, { id: user.id }); // [!code highlight]
-  },
-});
-```
-
-```typescript
-router.delete('/sessions/current', {
-  action: async (ctx) => {
-    await revokeSession(ctx);
-    ctx.send(204); // [!code highlight]
-  },
-});
-```
-
-## ctx.throw
-
-Use **4xx / 5xx** only. Business rejection → `ctx.throw`, not `throw new Error`—exposed 4xx does not pollute logs as 5xx.
-
-```typescript
-router.get('/users/:id', { // [!code focus:12]
-  mount: [params({ id: rule.int().min(1) })],
-  action: async (ctx) => {
-    const user = await findUser(ctx.params.id);
-    if (!user) {
-      ctx.throw(404); // [!code highlight]
-    }
-    if (!canView(ctx, user)) {
-      ctx.throw(403, { code: 'FORBIDDEN' });
-    }
-    ctx.send(user);
-  },
-});
-```
-
-```typescript
-ctx.throw(500, 'payment gateway timeout', { expose: true });
-```
-
-With `expose: true`, the response may include `message`—no SQL or internal paths.
-
-## ctx.redirect
-
-Permanent **301**; temporary often **302** (default when status omitted).
-
-```typescript
-router.get('/old-profile', {
-  action: async (ctx) => {
-    ctx.redirect(301, '/profile'); // [!code highlight]
-  },
-});
-```
-
-```typescript
-router.get('/login-done', {
-  action: async (ctx) => {
-    ctx.redirect('/dashboard'); // [!code highlight]
-  },
-});
-```
-
-## download, sse, logger
-
-Other exits—details on dedicated pages:
-
-- `ctx.download`: stream files to client; Promise settles after stream ends—good for delete-after-download temps.
-- `ctx.sse()`: server-sent events—[SSE](/en/web/sse).
-- App logs: `import { logger } from '@/services/logger.service'` (same reference as `ctx.logger`; `ctx.logger` is for third-party and in-app middleware). For `requestId` and friends, see [Logging · withBindings](/en/core/logger#request-scoped-context-withbindings).
-
-### app.on('error')
-
-Uncaught exceptions in actions/middleware emit `error` on the app. Default logging respects `expose`; add listeners for Sentry, chat bots, etc.
-
-**Do not mutate the response body here**—often too late. Unified JSON errors: [Error format](/en/web/errors); unified wrapper with HTTP 200: [Response envelope](/en/web/envelope).
+::: warning
+**Do not change the response body here**—it is usually too late and fights an already-written response. Unified JSON errors: [formatError](/en/web/errors). Same outer shell with HTTP 200: [Response envelope](/en/web/envelope).
+:::
 
 ## Next steps
 
-- [HTTP routing](/en/web/router): split URLs and verbs by file
+- [HTTP routers](/en/web/router): split URLs and verbs by file; `send` / `throw` / `redirect` in actions
+- [Response constraints](/en/web/response): declare status and body shapes; narrow types and OpenAPI
 - [query](/en/web/query) / [params](/en/web/params) / [body](/en/web/body): input validation trio
-- [Response constraints](/en/web/response): TypeScript and OpenAPI alignment
 - [SSE](/en/web/sse): `ctx.sse` / stream / resume
-- [Error format](/en/web/errors): JSON after `ctx.throw`
-- [Response envelope](/en/web/envelope): unified JSON shell, HTTP 200
-- [Multi-process and scaling](/en/advanced/cluster): Docker / K8s / PM2 / `clusterListen`
+- [Error format](/en/web/errors): JSON body after `ctx.throw`
+- [Response envelope](/en/web/envelope): unified JSON shell, outer HTTP 200
+- [Clustering & scale-out](/en/advanced/cluster): Docker / K8s / PM2 / `clusterListen`

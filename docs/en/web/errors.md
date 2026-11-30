@@ -95,13 +95,21 @@ ctx.throw(400, 'name required');
 ctx.throw(403, { code: 'FORBIDDEN' });
 ```
 
-If headers or body were written before throwing, let `formatError` replace the whole response—do not half-build error JSON in the action.
+To expose a 5xx `message` to the client (hidden by default):
+
+```typescript
+ctx.throw(500, 'payment gateway timeout', { expose: true });
+```
+
+With `expose: true` the response body shows `message`—never put SQL or internal paths there. If headers or body were written before throwing, let `formatError` replace the whole response—do not half-build error JSON in the action.
+
+Uncaught errors in actions / middleware `app.emit('error', err, ctx)`. By default `expose` decides whether to `logger.error`; extra listeners are for Sentry and similar side channels. **Do not mutate the response body in `app.on('error')`**—too late, fights an already-written response. See [App entry · app.on('error')](/en/web/#apponerror).
 
 To wrap success and errors in `{ success, data, statusCode }` with outer HTTP 200, see [Response envelope](/en/web/envelope) (often paired with `formatError`).
 
 ## Next steps
 
 - [Response envelope](/en/web/envelope) (unified wrapper and HTTP 200)
-- [Response constraints](/en/web/response) (per-route 400/404 declarations)
+- [Response constraints](/en/web/response) (how to send / throw / redirect, and per-route status declarations)
 - [App entry](/en/web/) (global services / logger / language)
 - [WebApp.language](/en/web/#language) (validation and error message locale)

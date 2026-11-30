@@ -4,17 +4,19 @@ outline: deep
 
 # エラー形式
 
-サイト全体（またはモジュール）の `ctx.throw` を統一 JSON にする：`mount` に `formatError` を掛け、`handler` で最終 body、`content` で型と OpenAPI を固定する。形状の変更はここで行い、`app.on('error')` で body を無理に書き換えない——タイミングが遅く、既に書き出した応答と衝突しやすい。
+サイト全体（またはモジュール）の `ctx.throw` を統一 JSON エンベロープにする——既定のプレーンテキストではなく：`mount` に `formatError` を掛け、`handler` で最終 body、`content` で型と OpenAPI を固定する。形状の変更はここで行い、`app.on('error')` で body を無理に書き換えない——タイミングが遅く、既に書き出した応答と衝突しやすい。
 
 ```typescript
 import { rule } from '@aomex/common';
 import { formatError, routers, WebApp } from '@aomex/web';
 
 new WebApp({
-  // services / logger / language / proxyIP —— [アプリ入口](/ja/web/) 参照
+  // services / logger / language / proxyIP — see [アプリ入口](/ja/web/)
   mount: [
-    formatError({ // [!code focus:13]
-      content: { // [!code highlight]
+    formatError({
+      // [!code focus:13]
+      content: {
+        // [!code highlight]
         code: rule.string(),
         message: rule.string(),
       },
@@ -30,25 +32,27 @@ new WebApp({
 });
 ```
 
-`formatError` は `routers` の**外側・手前**に掛ける。内側で捕まえられない限り、任意ルートの throw がこの handler に入る。
+`formatError` は `routers` の**外側・手前**に掛ける。より内側で捕まえられない限り、任意ルートの throw がこの handler に入る。
 
 handler の戻り値は `content` の形に合わせる。`ctx.throw(403, { code: 'FORBIDDEN' })` では業務コードは多く `err.code`、文言はサニタイズ済み `err.message`。`statusCodes` を省略すると、この層が**すべて**の 4xx / 5xx を扱う。ルートの `response({ statusCode: 400 })` で `content` 未指定のとき、ドキュメント生成は外側 `formatError` のエラー形状を借りることが多い。`formatError` なしではクライアントはフレームワーク既定のプレーンテキストエラー。
 
-引き継ぎ時は現在の応答ヘッダーをクリアし、エラーコードに合わせてステータスを付け直して新 body を send する。`err.raw`、スタック、SQL を handler の戻り値に入れない——外部にはサニタイズ済み情報だけ。
+引き継ぎ時は現在の応答に付いているヘッダーをクリアし、エラーコードに合わせてステータスを付け直して新 body を send する。`err.raw`、スタック、SQL を handler の戻り値に入れない——外部にはサニタイズ済み情報だけ。
 
 ## モジュール内側のエンベロープ
 
-グローバル `formatError` がサイト既定の形。`/admin` や公開 API サブドメインで別フィールド名（`error` / `detail` で `code` / `message` 以外）なら、対応する `Router({ mount: [formatError(...)] })` にもう一層。オニオンの内側が先に throw を捕まえ、そのプレフィックス配下は内側、他は外側。
+グローバル `formatError` がサイト既定の形。`/admin` や公開 API サブドメインで別フィールド名（`error` / `detail` で `code` / `message` 以外）なら、対応する `Router({ mount: [formatError(...)] })` にもう一層。オニオンの内側が先に throw を捕まえ、そのプレフィックス配下は内側エンベロープ、他パスは外側。
 
 /admin で別フィールド名のとき、Router 内にもう一層：
 
 ```typescript
 import { formatError, Router } from '@aomex/web';
 
-const adminRouter = new Router({ // [!code focus:18]
+const adminRouter = new Router({
+  // [!code focus:18]
   prefix: '/admin',
   mount: [
-    formatError({ // [!code highlight]
+    formatError({
+      // [!code highlight]
       content: {
         error: rule.string(),
         detail: rule.string().optional(),
@@ -65,11 +69,11 @@ const adminRouter = new Router({ // [!code focus:18]
 });
 ```
 
-オニオンでは**内側が先に catch**：`/admin/*` は内側の形、他ルートはグローバル兜底。
+オニオンでは**内側が先に catch**：`/admin/*` は内側の形、その他ルートはグローバル既定の形。
 
 ## statusCodes で部分的に引き受け
 
-`statusCodes` は**この層**の `formatError` が扱う HTTP コードを限定する（よく 400、422 など検証系だけ）。他 4xx / 5xx は外側へバブル。「検証だけ統一 JSON、業務 403 はグローバル」の分担に向く。
+`statusCodes` は**この層**の `formatError` が扱う HTTP ステータスコードを限定する（よく 400、422 など検証系だけ）。他の 4xx / 5xx は外側 handler へバブル。「検証エラーだけ統一 JSON、業務 403 はグローバルエンベロープ」の分担に向く。
 
 検証系だけここで、他は外層へ：
 
@@ -91,7 +95,7 @@ formatError({ // [!code highlight]
 
 ## ルートの throw との組み合わせ
 
-ルートで `ctx.throw(status, …)` によりリクエストを終了しエラーチェーンへ：リソースなし **404**、業務検証 **400**、権限 **403** など。第二引数は文字列または `code` 付きオブジェクト。`formatError` の handler が `err` からコードと文言を取り `content` に組み込む。
+ルートで `ctx.throw(status, …)` によりリクエストを終了しエラーチェーンへ：リソースなし **404**、パラメータ業務検証 **400**、権限 **403** など。第二引数は文字列または `code` 付きオブジェクト。`formatError` の handler が `err` からコードと文言を取り `content` に組み込む。
 
 ```typescript
 ctx.throw(404);
@@ -99,13 +103,21 @@ ctx.throw(400, 'name required');
 ctx.throw(403, { code: 'FORBIDDEN' });
 ```
 
-誤ってヘッダや body を書いたあと throw する場合は `formatError` に任せて丸ごと置き換え、action でエラー JSON を半分だけ組み立てない。
+5xx の `message` をクライアントに見せる必要があるとき（既定では非公開）：
 
-成功体・失敗体をさらに `{ success, data, statusCode }` で包み、外側 HTTP を 200 固定にするなら [レスポンスのエンベロープ](/ja/web/envelope)（`formatError` と併用が多い）。
+```typescript
+ctx.throw(500, 'payment gateway timeout', { expose: true });
+```
+
+`expose: true` のときレスポンス body に `message` が出る——SQL や内部パスを入れない。業務で誤ってヘッダや body を書いたあと throw する場合は `formatError` に任せて丸ごと置き換え、action でエラー JSON を半分だけ組み立てない。
+
+action／ミドルウェアで捕まえられない例外はフレームワークが `app.emit('error', err, ctx)` する。既定では `expose` に応じて `logger.error` するか決まっている。このイベントの購読は Sentry などサイドチャネル向け。**`app.on('error')` でレスポンス body を変えない**——タイミングが遅く、既に書き出した応答と衝突しやすい。[アプリ入口 · app.on('error')](/ja/web/#apponerror) 参照。
+
+成功体と失敗体をさらに `{ success, data, statusCode }` で包み、外側 HTTP を 200 固定にするなら [レスポンスのエンベロープ](/ja/web/envelope)（`formatError` と併用が多い）。
 
 ## 次のステップ
 
 - [レスポンスのエンベロープ](/ja/web/envelope)（統一外殻と HTTP 200）
-- [レスポンスの制約](/ja/web/response)（ルートごとに 400/404 などを宣言）
+- [レスポンスの制約](/ja/web/response)（send / throw / redirect の送り方とルートごとのステータス宣言）
 - [アプリ入口](/ja/web/)（services / logger / language などグローバル設定）
-- [WebApp.language](/ja/web/#language)（検証・エラー文言の言語）
+- [WebApp.language](/ja/web/#language)（検証とエラー文言の言語）
