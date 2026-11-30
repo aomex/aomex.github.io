@@ -23,7 +23,7 @@ export const batchSchema = schema({
 
 ### length(n | { min?, max? })
 
-**When to use:** at least one tag, batch cap 100, lat/lng pairs of length 2.
+**When to use:** at least one tag, batch cap 100; same-type numeric pairs can use `length(2)`. Different slot types (string + number, start/end dates) use [tuple](./tuple).
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -62,7 +62,8 @@ rule.array({ sku: rule.string(), qty: rule.int() }).unique('sku');
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.array(rule.string()).unique((s) => { // [!code highlight]
+rule.array(rule.string()).unique((s) => {
+  // [!code highlight]
   return s.toLowerCase();
 });
 // ['Ada', 'ada'] → fail
@@ -92,4 +93,4 @@ rule.array(rule.string()).forceToArray('block');
 
 Without `forceToArray` on query arrays, single vs multiple shapes diverge and 400s are easy to hit.
 
-For shared chains see [Common chains](../chain); see also [object](./object), [string](./string), [int](./int).
+For shared chains see [Common chains](../chain); see also [tuple](./tuple), [object](./object), [string](./string), [int](./int).

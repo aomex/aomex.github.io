@@ -690,6 +690,7 @@ const makeSidebar = (
             { text: 'object', link: p('/validators/rules/object') },
             { text: 'record', link: p('/validators/rules/record') },
             { text: 'array', link: p('/validators/rules/array') },
+            { text: 'tuple', link: p('/validators/rules/tuple') },
             { text: 'buffer', link: p('/validators/rules/buffer') },
             { text: 'stream', link: p('/validators/rules/stream') },
             { text: 'oneOf', link: p('/validators/rules/one-of') },

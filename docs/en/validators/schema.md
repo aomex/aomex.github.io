@@ -10,7 +10,8 @@ Bundle field tables for users, orders, pagination into reusable units in `src/sc
 // src/schemas/user.schema.ts
 import { schema, rule, type Validator } from '@aomex/common';
 
-export const userSchema = schema({ // [!code highlight]
+export const userSchema = schema({
+  // [!code highlight]
   id: rule.int(),
   name: rule.string().trim().length({ min: 1 }),
   email: rule.email(),
@@ -43,15 +44,15 @@ Per-field `optional` / `default` still live in [Common chains](./chain); below c
 - `partial()` makes fields optional; bare `partial()` may be blocked at the type level if any field has `transform`—use named `partial('name', 'bio')`.
 - `required()` tightens the other way; fields with `default` still get defaults when missing after tighten.
 
-| Method | When to use |
-| --- | --- |
-| `schema({ ... })` | First bundle into a unit |
-| `asName('User')` | `$ref` in OpenAPI `components.schemas` |
-| `pick('email', 'password')` | Login needs two fields only |
-| `omit('password')` | Public DTOs, registration must not send `id` |
-| `extend({ nickname: rule.string() })` | Registration adds fields on account base |
-| `partial()` / `partial('name')` | PATCH, draft updates |
-| `required()` / `required('name')` | Draft becomes formal submit |
+| Method                                | When to use                                  |
+| ------------------------------------- | -------------------------------------------- |
+| `schema({ ... })`                     | First bundle into a unit                     |
+| `asName('User')`                      | `$ref` in OpenAPI `components.schemas`       |
+| `pick('email', 'password')`           | Login needs two fields only                  |
+| `omit('password')`                    | Public DTOs, registration must not send `id` |
+| `extend({ nickname: rule.string() })` | Registration adds fields on account base     |
+| `partial()` / `partial('name')`       | PATCH, draft updates                         |
+| `required()` / `required('name')`     | Draft becomes formal submit                  |
 
 ### asName(name)
 
@@ -64,7 +65,9 @@ export const userSchema = schema({
   password: rule.string(),
 }).asName('User'); // [!code highlight]
 
-export const publicUserSchema = userSchema.omit('password').asName('PublicUser');
+export const publicUserSchema = userSchema
+  .omit('password')
+  .asName('PublicUser');
 ```
 
 ### pick / omit
@@ -88,7 +91,8 @@ export const accountSchema = schema({
   password: rule.string().length({ min: 8, max: 128 }),
 }).asName('Account');
 
-export const registerSchema = accountSchema.extend({ // [!code highlight]
+export const registerSchema = accountSchema.extend({
+  // [!code highlight]
   nickname: rule.string().trim().length({ min: 1, max: 32 }),
 });
 ```
@@ -113,7 +117,8 @@ Bare `partial()` with `transform` on a field may stall types or runtime—use na
 
 ```typescript
 // src/schemas/list-query.schema.ts
-export const listQuerySchema = schema({ // [!code highlight]
+export const listQuerySchema = schema({
+  // [!code highlight]
   page: rule.int().min(1).default(1),
   pageSize: rule.int().min(1).max(100).default(20),
   q: rule.string().trim().optional(),
@@ -129,5 +134,5 @@ Error message language follows app `language`—see [Web](/en/web/#language) · 
 ## Next steps
 
 - [Manual validation](./validate) (same schema in scripts and tests)
-- [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of)
+- [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of)
 - [Request body](/en/web/body) / [Query string](/en/web/query)

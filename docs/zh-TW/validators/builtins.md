@@ -20,7 +20,7 @@ export const task = schema({
 
 - 每個 rule.xxx() 工廠推斷出不同的鏈式型別；專頁方法和通用鏈是否可用，以編輯器補全為準。
 - rule.file() 只在 `@aomex/web` 專案裡註冊；Console 純 Node 入口一般沒有這條。
-- 組合類（oneOf、array…）的 Infer 是巢狀或聯合型別，見 [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of)。
+- 組合類（oneOf、array、tuple…）的 Infer 是巢狀、元組或聯合型別，見 [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of)。
 - 沒有現成工廠時走 [自定義驗證器](/zh-TW/advanced/validator)，別用 rule.any() 糊整個 API。
 
 分頁常用 default(1)，PATCH 常用 optional / [partial](./schema)——鏈式選項見 [通用鏈式](./chain)。
@@ -39,6 +39,7 @@ export const task = schema({
 | 固定列舉（角色、狀態） | [`rule.enum()`](./rules/enum) · [`rule.literal()`](./rules/literal) |
 | JSON body 巢狀物件 | [`rule.object()`](./rules/object) 或欄位表字面量 |
 | 標籤列表、批次 id | [`rule.array()`](./rules/array) |
+| 按位置異構陣列（起止對、argv） | [`rule.tuple()`](./rules/tuple) |
 | 動態鍵配置袋 | [`rule.record()`](./rules/record) |
 | 支付方式 / Webhook 多形態 | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of) |
 | 頭像、附件 multipart | [`rule.file()`](./rules/file) + [檔案上傳](/zh-TW/web/attach) |
@@ -54,7 +55,7 @@ export const task = schema({
 
 **列舉與字面量：** [enum](./rules/enum) · [literal](./rules/literal)
 
-**結構：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**結構：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
 
 **組合：** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 

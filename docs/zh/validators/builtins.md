@@ -20,7 +20,7 @@ export const task = schema({
 
 - 每个 rule.xxx() 工厂推断出不同的链式类型；专页方法和通用链是否可用，以编辑器补全为准。
 - rule.file() 只在 `@aomex/web` 项目里注册；Console 纯 Node 入口一般没有这条。
-- 组合类（oneOf、array…）的 Infer 是嵌套或联合类型，见 [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of)。
+- 组合类（oneOf、array、tuple…）的 Infer 是嵌套、元组或联合类型，见 [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of)。
 - 没有现成工厂时走 [自定义验证器](/zh/advanced/validator)，别用 rule.any() 糊整个 API。
 
 分页常用 default(1)，PATCH 常用 optional / [partial](./schema)——链式选项见 [通用链式](./chain)。
@@ -39,6 +39,7 @@ export const task = schema({
 | 固定枚举（角色、状态） | [`rule.enum()`](./rules/enum) · [`rule.literal()`](./rules/literal) |
 | JSON body 嵌套对象 | [`rule.object()`](./rules/object) 或字段表字面量 |
 | 标签列表、批量 id | [`rule.array()`](./rules/array) |
+| 按位置异构数组（起止对、argv） | [`rule.tuple()`](./rules/tuple) |
 | 动态键配置袋 | [`rule.record()`](./rules/record) |
 | 支付方式 / Webhook 多形态 | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of) |
 | 头像、附件 multipart | [`rule.file()`](./rules/file) + [文件上传](/zh/web/attach) |
@@ -54,7 +55,7 @@ export const task = schema({
 
 **枚举与字面量：** [enum](./rules/enum) · [literal](./rules/literal)
 
-**结构：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**结构：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
 
 **组合：** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 

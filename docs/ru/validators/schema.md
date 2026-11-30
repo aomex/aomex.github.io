@@ -10,7 +10,8 @@ outline: deep
 // src/schemas/user.schema.ts
 import { schema, rule, type Validator } from '@aomex/common';
 
-export const userSchema = schema({ // [!code highlight]
+export const userSchema = schema({
+  // [!code highlight]
   id: rule.int(),
   name: rule.string().trim().length({ min: 1 }),
   email: rule.email(),
@@ -43,15 +44,15 @@ optional / default на полях — как в [общей цепочке](./c
 - partial() делает поля опциональными; безаргументный partial() при transform на полях может быть запрещён типом — используйте `partial('name', 'bio')`.
 - required() ужесточает; при default на поле пропуск всё равно идёт в default.
 
-| Метод | Когда |
-| --- | --- |
-| `schema({ ... })` | Первичная сборка |
-| `asName('User')` | `$ref` в OpenAPI `components.schemas` |
-| `pick('email', 'password')` | Логин — два поля |
-| `omit('password')` | Внешний DTO, регистрация без `id` |
-| `extend({ nickname: rule.string() })` | Регистрация — доп. поля |
-| `partial()` / `partial('name')` | PATCH, черновики |
-| `required()` / `required('name')` | Черновик → финальная отправка |
+| Метод                                 | Когда                                 |
+| ------------------------------------- | ------------------------------------- |
+| `schema({ ... })`                     | Первичная сборка                      |
+| `asName('User')`                      | `$ref` в OpenAPI `components.schemas` |
+| `pick('email', 'password')`           | Логин — два поля                      |
+| `omit('password')`                    | Внешний DTO, регистрация без `id`     |
+| `extend({ nickname: rule.string() })` | Регистрация — доп. поля               |
+| `partial()` / `partial('name')`       | PATCH, черновики                      |
+| `required()` / `required('name')`     | Черновик → финальная отправка         |
 
 ### asName(name)
 
@@ -64,7 +65,9 @@ export const userSchema = schema({
   password: rule.string(),
 }).asName('User'); // [!code highlight]
 
-export const publicUserSchema = userSchema.omit('password').asName('PublicUser');
+export const publicUserSchema = userSchema
+  .omit('password')
+  .asName('PublicUser');
 ```
 
 ### pick / omit
@@ -88,7 +91,8 @@ export const accountSchema = schema({
   password: rule.string().length({ min: 8, max: 128 }),
 }).asName('Account');
 
-export const registerSchema = accountSchema.extend({ // [!code highlight]
+export const registerSchema = accountSchema.extend({
+  // [!code highlight]
   nickname: rule.string().trim().length({ min: 1, max: 32 }),
 });
 ```
@@ -113,7 +117,8 @@ draftSchema.required('name', 'email');
 
 ```typescript
 // src/schemas/list-query.schema.ts
-export const listQuerySchema = schema({ // [!code highlight]
+export const listQuerySchema = schema({
+  // [!code highlight]
   page: rule.int().min(1).default(1),
   pageSize: rule.int().min(1).max(100).default(20),
   q: rule.string().trim().optional(),
@@ -129,5 +134,5 @@ export const listQuerySchema = schema({ // [!code highlight]
 ## Дальше
 
 - [validate](./validate) (скрипты, тесты — та же schema)
-- [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of)
+- [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of)
 - [body](/ru/web/body) / [query](/ru/web/query)

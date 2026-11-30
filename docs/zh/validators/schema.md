@@ -129,5 +129,5 @@ Web 路由里能挂 body / query 就别手写 validate 再自己抛 400——类
 ## 下一步
 
 - [手动校验](./validate)（脚本、单测里跑同一套 schema）
-- [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of)
+- [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of)
 - [请求实体](/zh/web/body) / [查询参数](/zh/web/query)

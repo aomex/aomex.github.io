@@ -42,7 +42,7 @@ await doSomething(user);
 | 单个字段 | `rule.string()` / `rule.int()` … → [验证器列表](./builtins) |
 | 一堆字段要复用 / PATCH 派生 | [`schema`](./schema)，放 `src/schemas/xxx.schema.ts` |
 | 脚本 / 测试里验一把 | [手动校验](./validate) |
-| 嵌套、数组、二选一 | [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of) |
+| 嵌套、数组、元组、二选一 | [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of) |
 | 「传没传 / 默认值 / 文档备注」 | [通用链式](./chain) |
 
 真要透传任意键，用 [rule.record()](./rules/record) 说清楚，别指望未声明字段会自动保留。

@@ -23,7 +23,7 @@ export const batchSchema = schema({
 
 ### length(n | { min?, max? })
 
-**什么时候用：** 至少一个标签、批量最多 100 条、经纬度固定 2 元。
+**什么时候用：** 至少一个标签、批量最多 100 条；两位都是同类型数字时也可用 `length(2)`。位置含义不同（字符串 + 数字、起止时间）用 [tuple](./tuple)。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -92,4 +92,4 @@ rule.array(rule.string()).forceToArray('block');
 
 query 数组忘了 forceToArray 时，单值和多值形态不一致容易 400。
 
-通用链见 [通用链式](../chain)；[object](./object)、[string](./string)、[int](./int)。
+通用链见 [通用链式](../chain)；[tuple](./tuple)、[object](./object)、[string](./string)、[int](./int)。

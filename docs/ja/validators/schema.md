@@ -10,7 +10,8 @@ outline: deep
 // src/schemas/user.schema.ts
 import { schema, rule, type Validator } from '@aomex/common';
 
-export const userSchema = schema({ // [!code highlight]
+export const userSchema = schema({
+  // [!code highlight]
   id: rule.int(),
   name: rule.string().trim().length({ min: 1 }),
   email: rule.email(),
@@ -43,15 +44,15 @@ router.post('/register', {
 - partial() で各フィールドが optional に。無引数 partial() で schema 内に transform があると型上呼べない場合あり——`partial('name', 'bio')` を使う。
 - required() で逆に必須化。フィールドに default があると、必須化後も欠落は default へ。
 
-| メソッド | いつ使う |
-| --- | --- |
-| `schema({ ... })` | 最初のユニット化 |
-| `asName('User')` | OpenAPI `components.schemas` で `$ref` したい |
-| `pick('email', 'password')` | ログインは二フィールドだけ |
-| `omit('password')` | 対外 DTO、登録で `id` 不可 |
-| `extend({ nickname: rule.string() })` | 登録でアカウントにフィールド追加 |
-| `partial()` / `partial('name')` | PATCH、下書き |
-| `required()` / `required('name')` | 下書きを本提出に |
+| メソッド                              | いつ使う                                      |
+| ------------------------------------- | --------------------------------------------- |
+| `schema({ ... })`                     | 最初のユニット化                              |
+| `asName('User')`                      | OpenAPI `components.schemas` で `$ref` したい |
+| `pick('email', 'password')`           | ログインは二フィールドだけ                    |
+| `omit('password')`                    | 対外 DTO、登録で `id` 不可                    |
+| `extend({ nickname: rule.string() })` | 登録でアカウントにフィールド追加              |
+| `partial()` / `partial('name')`       | PATCH、下書き                                 |
+| `required()` / `required('name')`     | 下書きを本提出に                              |
 
 ### asName(name)
 
@@ -64,7 +65,9 @@ export const userSchema = schema({
   password: rule.string(),
 }).asName('User'); // [!code highlight]
 
-export const publicUserSchema = userSchema.omit('password').asName('PublicUser');
+export const publicUserSchema = userSchema
+  .omit('password')
+  .asName('PublicUser');
 ```
 
 ### pick / omit
@@ -88,7 +91,8 @@ export const accountSchema = schema({
   password: rule.string().length({ min: 8, max: 128 }),
 }).asName('Account');
 
-export const registerSchema = accountSchema.extend({ // [!code highlight]
+export const registerSchema = accountSchema.extend({
+  // [!code highlight]
   nickname: rule.string().trim().length({ min: 1, max: 32 }),
 });
 ```
@@ -113,7 +117,8 @@ draftSchema.required('name', 'email');
 
 ```typescript
 // src/schemas/list-query.schema.ts
-export const listQuerySchema = schema({ // [!code highlight]
+export const listQuerySchema = schema({
+  // [!code highlight]
   page: rule.int().min(1).default(1),
   pageSize: rule.int().min(1).max(100).default(20),
   q: rule.string().trim().optional(),
@@ -129,5 +134,5 @@ Web ルートでは body / query を掛けられるなら手書き validate + �
 ## 次に
 
 - [手動検証](./validate)（スクリプト・単体テストで同じ schema）
-- [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of)
+- [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of)
 - [リクエスト body](/ja/web/body) / [クエリ](/ja/web/query)

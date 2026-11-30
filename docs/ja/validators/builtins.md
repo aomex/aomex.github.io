@@ -20,32 +20,33 @@ export const task = schema({
 
 - 各 rule.xxx() ファクトリは異なるチェーン型を推論；専用メソッドと共通チェーンの可否はエディタ補完に従う。
 - rule.file() は `@aomex/web` プロジェクトでのみ登録；Console の純 Node エントリには通常ない。
-- 組み合わせ（oneOf、array…）の Infer はネストまたはユニオン。[object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of) を参照。
+- 組み合わせ（oneOf、array、tuple…）の Infer はネスト・タプルまたはユニオン。[object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of) を参照。
 - 既成ファクトリがなければ [カスタムバリデーター](/ja/advanced/validator)；rule.any() で API 全体を糊塗にしない。
 
 ページングは default(1)、PATCH は optional / [partial](./schema) が多い——チェーンは [共通チェーン](./chain)。
 
 ## タスクでファクトリを選ぶ
 
-| やりたいこと | まず見るページ |
-| --- | --- |
-| ユーザー名、備考、検索語 | [`rule.string()`](./rules/string) |
-| ページング、数量、採番 id | [`rule.int()`](./rules/int) |
-| 金額、比率（小数） | [`rule.decimal()`](./rules/decimal) または [`rule.number()`](./rules/number) |
-| スイッチ、規約同意 | [`rule.boolean()`](./rules/boolean) |
-| 登録メール、ログイン ID | [`rule.email()`](./rules/email) |
-| コールバック URL、リンク | [`rule.url()`](./rules/url) |
-| リソース id（UUID / ULID） | [`rule.uuid()`](./rules/uuid) · [`rule.ulid()`](./rules/ulid) |
-| 有効時刻、予約枠 | [`rule.date()`](./rules/date) |
-| 固定列挙（ロール、状態） | [`rule.enum()`](./rules/enum) · [`rule.literal()`](./rules/literal) |
-| JSON body のネストオブジェクト | [`rule.object()`](./rules/object) またはフィールド表リテラル |
-| タグ一覧、一括 id | [`rule.array()`](./rules/array) |
-| 動的キーの設定袋 | [`rule.record()`](./rules/record) |
-| 支払い / Webhook 複数形 | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of) |
-| アバター、添付 multipart | [`rule.file()`](./rules/file) + [ファイルアップロード](/ja/web/attach) |
-| 大整数、ハッシュ、IP | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip) |
-| Buffer / ストリーム | [`rule.buffer()`](./rules/buffer) · [`rule.stream()`](./rules/stream) |
-| どうしても拘束したくない（過渡） | [`rule.any()`](./rules/any)（外部 API に長期置かない） |
+| やりたいこと                       | まず見るページ                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| ユーザー名、備考、検索語           | [`rule.string()`](./rules/string)                                                             |
+| ページング、数量、採番 id          | [`rule.int()`](./rules/int)                                                                   |
+| 金額、比率（小数）                 | [`rule.decimal()`](./rules/decimal) または [`rule.number()`](./rules/number)                  |
+| スイッチ、規約同意                 | [`rule.boolean()`](./rules/boolean)                                                           |
+| 登録メール、ログイン ID            | [`rule.email()`](./rules/email)                                                               |
+| コールバック URL、リンク           | [`rule.url()`](./rules/url)                                                                   |
+| リソース id（UUID / ULID）         | [`rule.uuid()`](./rules/uuid) · [`rule.ulid()`](./rules/ulid)                                 |
+| 有効時刻、予約枠                   | [`rule.date()`](./rules/date)                                                                 |
+| 固定列挙（ロール、状態）           | [`rule.enum()`](./rules/enum) · [`rule.literal()`](./rules/literal)                           |
+| JSON body のネストオブジェクト     | [`rule.object()`](./rules/object) またはフィールド表リテラル                                  |
+| タグ一覧、一括 id                  | [`rule.array()`](./rules/array)                                                               |
+| 位置ごとに異質な配列（期間、argv） | [`rule.tuple()`](./rules/tuple)                                                               |
+| 動的キーの設定袋                   | [`rule.record()`](./rules/record)                                                             |
+| 支払い / Webhook 複数形            | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of)                           |
+| アバター、添付 multipart           | [`rule.file()`](./rules/file) + [ファイルアップロード](/ja/web/attach)                        |
+| 大整数、ハッシュ、IP               | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip) |
+| Buffer / ストリーム                | [`rule.buffer()`](./rules/buffer) · [`rule.stream()`](./rules/stream)                         |
+| どうしても拘束したくない（過渡）   | [`rule.any()`](./rules/any)（外部 API に長期置かない）                                        |
 
 ### 索引：ファクトリグループ（参照用）
 
@@ -55,7 +56,7 @@ export const task = schema({
 
 **列挙とリテラル：** [enum](./rules/enum) · [literal](./rules/literal)
 
-**構造：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**構造：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
 
 **組み合わせ：** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 

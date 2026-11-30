@@ -15,7 +15,8 @@ import { rule, validate } from '@aomex/common';
 
 const input = { name: '  Ada  ', age: '18', hack: true };
 
-const user = await validate(input, { // [!code highlight]
+const user = await validate(input, {
+  // [!code highlight]
   name: rule.string().trim().length({ min: 1, max: 32 }),
   age: rule.int().min(0).optional(),
 });
@@ -37,13 +38,13 @@ await doSomething(user);
 
 ## Что выбрать
 
-| Задача | Что использовать |
-| --- | --- |
-| Одно поле | `rule.string()` / `rule.int()` … → [Список валидаторов](./builtins) |
-| Переиспользуемые поля / PATCH | [`schema`](./schema) в `src/schemas/xxx.schema.ts` |
-| Разовая проверка в скрипте / тесте | [Ручная валидация](./validate) |
-| Вложение, массивы, ветвление | [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of) |
-| Наличие / default / заметки в docs | [Общие цепочки](./chain) |
+| Задача                                | Что использовать                                                                                     |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Одно поле                             | `rule.string()` / `rule.int()` … → [Список валидаторов](./builtins)                                  |
+| Переиспользуемые поля / PATCH         | [`schema`](./schema) в `src/schemas/xxx.schema.ts`                                                   |
+| Разовая проверка в скрипте / тесте    | [Ручная валидация](./validate)                                                                       |
+| Вложение, массивы, кортежи, ветвление | [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of) |
+| Наличие / default / заметки в docs    | [Общие цепочки](./chain)                                                                             |
 
 Произвольные ключи — явно [rule.record()](./rules/record); необъявленные поля сами не сохранятся.
 
@@ -53,11 +54,11 @@ await doSomething(user);
 
 ## В этом разделе
 
-| Страница | Когда открывать |
-| --- | --- |
-| [Список валидаторов](./builtins) | Найти конкретный `rule.xxx` |
-| [Общие цепочки](./chain) | `optional` / `default` / `transform`… |
-| [schema](./schema) | pick / omit / partial |
-| [Prisma](/ru/plugins/prisma) | проверка из схемы таблицы |
-| [Ручная валидация](./validate) | `validate` в скриптах / тестах |
+| Страница                                       | Когда открывать                              |
+| ---------------------------------------------- | -------------------------------------------- |
+| [Список валидаторов](./builtins)               | Найти конкретный `rule.xxx`                  |
+| [Общие цепочки](./chain)                       | `optional` / `default` / `transform`…        |
+| [schema](./schema)                             | pick / omit / partial                        |
+| [Prisma](/ru/plugins/prisma)                   | проверка из схемы таблицы                    |
+| [Ручная валидация](./validate)                 | `validate` в скриптах / тестах               |
 | [Кастомные валидаторы](/ru/advanced/validator) | когда встроенного мало (продвинутый уровень) |

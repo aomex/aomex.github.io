@@ -23,7 +23,7 @@ export const batchSchema = schema({
 
 ### length(n | { min?, max? })
 
-**いつ使うか：** タグ最低 1 件、一括最大 100 件、緯度経度 2 要素固定。
+**いつ使うか：** タグ最低 1 件、一括最大 100 件；同じ型の数値 2 要素なら `length(2)` でも可。位置ごとに型が違う（文字列 + 数値、開始・終了）は [tuple](./tuple)。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -62,7 +62,8 @@ rule.array({ sku: rule.string(), qty: rule.int() }).unique('sku');
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.array(rule.string()).unique((s) => { // [!code highlight]
+rule.array(rule.string()).unique((s) => {
+  // [!code highlight]
   return s.toLowerCase();
 });
 // ['Ada', 'ada'] → 失败
@@ -92,4 +93,4 @@ rule.array(rule.string()).forceToArray('block');
 
 query 配列で forceToArray を忘れると、単一値と複数値で形が揃わず 400 になりやすい。
 
-共通チェーンは [共通チェーン](../chain)；[object](./object)、[string](./string)、[int](./int)。
+共通チェーンは [共通チェーン](../chain)；[tuple](./tuple)、[object](./object)、[string](./string)、[int](./int)。

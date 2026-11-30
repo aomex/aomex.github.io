@@ -23,7 +23,7 @@ export const batchSchema = schema({
 
 ### length(n | { min?, max? })
 
-**Когда использовать:** хотя бы один тег, ограничение пакета 100, пары широты и долготы длиной 2.
+**Когда использовать:** хотя бы один тег, ограничение пакета 100; однотипные числовые пары — `length(2)`. Разные типы по слотам (строка + число, начало/конец) — [tuple](./tuple).
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -62,7 +62,8 @@ rule.array({ sku: rule.string(), qty: rule.int() }).unique('sku');
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.array(rule.string()).unique((s) => { // [!code highlight]
+rule.array(rule.string()).unique((s) => {
+  // [!code highlight]
   return s.toLowerCase();
 });
 // ['Ada', 'ada'] → 失败
@@ -92,4 +93,4 @@ rule.array(rule.string()).forceToArray('block');
 
 Без `forceToArray` в массивах запросов одиночные и множественные фигуры расходятся, и 400-е легко найти.
 
-Для общих цепочек см. [Общие цепочки](../chain); см. также [object](./object), [string](./string), [int](./int).
+Для общих цепочек см. [Общие цепочки](../chain); см. также [tuple](./tuple), [object](./object), [string](./string), [int](./int).

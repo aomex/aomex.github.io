@@ -129,5 +129,5 @@ Web 路由裡能掛 body / query 就別手寫 validate 再自己拋 400——型
 ## 下一步
 
 - [手動校驗](./validate)（指令碼、單測裡跑同一套 schema）
-- [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of)
+- [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of)
 - [請求實體](/zh-TW/web/body) / [查詢引數](/zh-TW/web/query)

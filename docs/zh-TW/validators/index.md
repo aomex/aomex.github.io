@@ -42,7 +42,7 @@ await doSomething(user);
 | 單個欄位 | `rule.string()` / `rule.int()` … → [驗證器列表](./builtins) |
 | 一堆欄位要複用 / PATCH 派生 | [`schema`](./schema)，放 `src/schemas/xxx.schema.ts` |
 | 指令碼 / 測試裡驗一把 | [手動校驗](./validate) |
-| 巢狀、陣列、二選一 | [object](./rules/object) / [array](./rules/array) / [oneOf](./rules/one-of) |
+| 巢狀、陣列、元組、二選一 | [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of) |
 | 「傳沒傳 / 預設值 / 文件備註」 | [通用鏈式](./chain) |
 
 真要透傳任意鍵，用 [rule.record()](./rules/record) 說清楚，別指望未宣告欄位會自動保留。
