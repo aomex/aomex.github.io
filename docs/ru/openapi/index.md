@@ -58,10 +58,10 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` ожидает **экземпляр `WebApp`**: из `app` берутся глобальные middleware и [обёртка ответа](/ru/web/envelope) — единый источник для инъекции в OpenAPI.
 
-Когда CLI, тесты или скрипты **импортируют** модуль, раздели `new WebApp(...)` и `app.listen(...)` (или слушай порт только в entry процесса), иначе import поднимет сервер и займёт порт.
+CLI, тесты и скрипты делают `import { app }`. Оберните `app.listen()` в `if (import.meta.main) { … }`: сервер поднимается только при прямом запуске файла; `aomex openapi` и прочие import не займут порт побочным эффектом.
 
 ```typescript
-// src/app.ts —— 只创建并导出，不 listen
+// src/web.ts
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
@@ -70,7 +70,7 @@ export const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:12]
+  mount: [
     formatError({
       content: { code: rule.string(), message: rule.string() },
       handler(err) {
@@ -83,22 +83,19 @@ export const app = new WebApp({
     routers('./src/routers'),
   ],
 });
-```
 
-```typescript
-// src/main.ts —— 进程入口才听端口
-import { app } from '@/app';
-
-app.on('exit', (code) => {
-  process.exit(code);
-});
-app.listen(3000);
+if (import.meta.main) { // [!code focus:6]
+  app.on('exit', (code) => {
+    process.exit(code);
+  });
+  app.listen(3000);
+}
 ```
 
 ```typescript
 import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
 const document = await generateOpenapi({ // [!code focus:11]
   routers: './src/routers',
@@ -179,7 +176,7 @@ export const openapiBinaryFile = middleware.web({ // [!code focus:18]
 Динамическая отдача спеки (свой `/openapi.json`):
 
 ```typescript
-import { app } from '@/app';
+import { app } from '@/web';
 
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
@@ -207,7 +204,7 @@ router.get('/openapi.json', {
 // src/cli.ts
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
-import { app } from '@/app';
+import { app } from '@/web';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
@@ -242,7 +239,7 @@ npx aomex openapi
 После успеха в текущей рабочей директории (или по заданному пути) появится файл контракта. `routers` / `app` / `docs` / `fix` означают то же, что у `generateOpenapi`; дополнительно — `saveToFile` (по умолчанию `openapi.json`).
 
 ::: tip
-Запись из Console и скрипты генерации импортируют Web-модуль: раздели `new WebApp` и `app.listen`, чтобы CLI при запуске не поднимал HTTP.
+Запись из Console и скрипты генерации импортируют Web-модуль: оберните `app.listen()` в `import.meta.main`, чтобы CLI при запуске не поднимал HTTP.
 :::
 
 ::: warning

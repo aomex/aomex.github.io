@@ -58,10 +58,10 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` expects a **`WebApp` instance**: it reads global middleware and the [response envelope](/en/web/envelope) from `app` as the single source for OpenAPI injection.
 
-When CLI, tests, or scripts `import` this module, **split** `new WebApp(...)` from `app.listen(...)` (or only call `listen` in the real process entry); otherwise import side effects start the server and grab the port.
+When CLI, tests, or scripts `import { app }` this module, wrap `app.listen()` in `if (import.meta.main) { … }`: the server starts only when you run the file directly; `aomex openapi` and other imports will not grab the port as a side effect.
 
 ```typescript
-// src/app.ts —— 只创建并导出，不 listen
+// src/web.ts
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
@@ -70,7 +70,7 @@ export const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:12]
+  mount: [
     formatError({
       content: { code: rule.string(), message: rule.string() },
       handler(err) {
@@ -83,22 +83,19 @@ export const app = new WebApp({
     routers('./src/routers'),
   ],
 });
-```
 
-```typescript
-// src/main.ts — listen only from the process entry
-import { app } from '@/app';
-
-app.on('exit', (code) => {
-  process.exit(code);
-});
-app.listen(3000);
+if (import.meta.main) { // [!code focus:6]
+  app.on('exit', (code) => {
+    process.exit(code);
+  });
+  app.listen(3000);
+}
 ```
 
 ```typescript
 import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
 const document = await generateOpenapi({ // [!code focus:11]
   routers: './src/routers',
@@ -182,7 +179,7 @@ The export version is set by `docs.openapi`. Prefer `3.2.1`, or choose `3.2.0`, 
 Serve the spec dynamically at runtime (custom `/openapi.json`):
 
 ```typescript
-import { app } from '@/app';
+import { app } from '@/web';
 
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
@@ -211,7 +208,7 @@ When you only need the contract as a **file** without changing the HTTP process,
 // src/cli.ts
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
-import { app } from '@/app';
+import { app } from '@/web';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
@@ -247,7 +244,7 @@ npx aomex openapi
 After success, the contract file appears in the current working directory (or the path you configured). `routers` / `app` / `docs` / `fix` mean the same as on `generateOpenapi`; the extra option is `saveToFile` (default `openapi.json`).
 
 ::: tip
-Console export and script generation both `import` your Web module: split `new WebApp` from `app.listen` so the CLI does not start HTTP when it runs.
+Console export and script generation both `import` your Web module: wrap `app.listen()` with `import.meta.main` so the CLI does not start HTTP when it runs.
 :::
 
 ::: warning

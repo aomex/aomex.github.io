@@ -34,7 +34,7 @@ YAML / yml paths work too. Browser: `/scalar`; `openapi.json` is usually served 
 ```typescript
 import { scalarUI } from '@aomex/scalar-ui';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
 mount: [ // [!code focus:12]
   scalarUI({

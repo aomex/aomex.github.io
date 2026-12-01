@@ -19,7 +19,7 @@ pnpm add @aomex/redoc-ui
 ```typescript
 import { redocUI } from '@aomex/redoc-ui';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
 mount: [ // [!code focus:13]
   redocUI({

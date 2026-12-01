@@ -14,7 +14,7 @@ outline: deep
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
 await generateOpenapi({
   routers: './src/routers',

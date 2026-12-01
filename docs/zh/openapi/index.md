@@ -38,10 +38,12 @@ router.get('/', {
   },
 });
 
-router.get('/:id', { // [!code focus:14]
+router.get('/:id', {
+  // [!code focus:14]
   docs: { summary: '用户详情' },
   mount: [
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       description: '找到用户',
       content: { id: rule.int(), name: rule.string() },
@@ -58,10 +60,10 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` 要的是 **`WebApp` 实例**：从 `app` 上读取全局中间件和 [响应体套壳](/zh/web/envelope)，作为 OpenAPI 注入的单一真源。
 
-CLI、测试、脚本会 `import` 这份模块时，请把 `new WebApp(...)` 与 `app.listen(...)` **拆开**（或只在真正的进程入口 listen），否则一 import 就副作用起服、抢端口。
+CLI、测试、脚本会 `import { app }` 这份模块。把 `app.listen()` 包进 `if (import.meta.main) { … }`：只有直接跑本文件才起服，被 `aomex openapi` 等 import 时不会副作用抢端口。
 
 ```typescript
-// src/app.ts —— 只创建并导出，不 listen
+// src/web.ts
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
@@ -70,7 +72,7 @@ export const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:12]
+  mount: [
     formatError({
       content: { code: rule.string(), message: rule.string() },
       handler(err) {
@@ -83,24 +85,23 @@ export const app = new WebApp({
     routers('./src/routers'),
   ],
 });
-```
 
-```typescript
-// src/main.ts —— 进程入口才听端口
-import { app } from '@/app';
-
-app.on('exit', (code) => {
-  process.exit(code);
-});
-app.listen(3000);
+if (import.meta.main) {
+  // [!code focus:6]
+  app.on('exit', (code) => {
+    process.exit(code);
+  });
+  app.listen(3000);
+}
 ```
 
 ```typescript
 import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
-const document = await generateOpenapi({ // [!code focus:11]
+const document = await generateOpenapi({
+  // [!code focus:11]
   routers: './src/routers',
   app, // [!code highlight]
   docs: {
@@ -122,13 +123,13 @@ await writeFile('openapi.json', JSON.stringify(document, null, 2));
 
 `response()` 常用字段：
 
-| 字段 | 什么时候用 |
-| --- | --- |
-| `statusCode` | 每个出口挂一次（200 / 201 / 204 / 404…） |
-| `content` | JSON 成功体；顺带收窄 `ctx.send` |
-| `contentType` | CSV、HTML、二进制等非默认 JSON |
-| `headers` | 要文档化 `X-Request-Id` 等 |
-| `example` | 文档站示例，不影响运行时 |
+| 字段          | 什么时候用                               |
+| ------------- | ---------------------------------------- |
+| `statusCode`  | 每个出口挂一次（200 / 201 / 204 / 404…） |
+| `content`     | JSON 成功体；顺带收窄 `ctx.send`         |
+| `contentType` | CSV、HTML、二进制等非默认 JSON           |
+| `headers`     | 要文档化 `X-Request-Id` 等               |
+| `example`     | 文档站示例，不影响运行时                 |
 
 非 JSON 示例：
 
@@ -146,12 +147,14 @@ response({
 ```typescript
 import { middleware } from '@aomex/common';
 
-export const openapiBinaryFile = middleware.web({ // [!code focus:18]
+export const openapiBinaryFile = middleware.web({
+  // [!code focus:18]
   fn: async (_ctx, next) => {
     return next();
   },
   openapi: {
-    onMethod(methodItem) { // [!code highlight]
+    onMethod(methodItem) {
+      // [!code highlight]
       methodItem.responses ||= {};
       methodItem.responses['200'] = {
         description: '文件流',
@@ -170,24 +173,25 @@ export const openapiBinaryFile = middleware.web({ // [!code focus:18]
 
 `generateOpenapi` 读路由目录，并从 `app` 取出全局 `mount` / `envelope`，在内存里拼出 OpenAPI Document；可写文件、挂进 Swagger/ReDoc，或给 CI diff。它**不启动 HTTP**，也不会自动收窄运行时 ctx——收窄仍靠路由上的 mount。
 
-| `generateOpenapi` 选项 | 什么时候用 |
-| --- | --- |
-| `routers` | 必填；与 Web 扫路由同一 glob |
-| `app` | 与线上同一 `WebApp` 实例（带出 mount、envelope） |
-| `docs` | 必填；`openapi` 选导出版本，`info` 填标题、版本、说明等 |
-| `fix` | 补 `servers`、联系人、厂商扩展；单条响应优先在路由上 `response()` |
+| `generateOpenapi` 选项 | 什么时候用                                                        |
+| ---------------------- | ----------------------------------------------------------------- |
+| `routers`              | 必填；与 Web 扫路由同一 glob                                      |
+| `app`                  | 与线上同一 `WebApp` 实例（带出 mount、envelope）                  |
+| `docs`                 | 必填；`openapi` 选导出版本，`info` 填标题、版本、说明等           |
+| `fix`                  | 补 `servers`、联系人、厂商扩展；单条响应优先在路由上 `response()` |
 
 导出版本由 `docs.openapi` 决定。推荐用 `3.2.1`，或按工具兼容性选择 `3.2.0`、`3.1.2`、`3.1.1`、`3.1.0`；生成器会保留主要文档结构并在必要时降级到目标 3.1 版本。省略 `docs.openapi` 已不能通过类型检查。
 
 运行时动态吐规范（自建 `/openapi.json`）：
 
 ```typescript
-import { app } from '@/app';
+import { app } from '@/web';
 
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
   action: async (ctx) => {
-    const document = await generateOpenapi({ // [!code highlight]
+    const document = await generateOpenapi({
+      // [!code highlight]
       routers: './src/routers',
       app,
       docs: { openapi: '3.2.1' },
@@ -211,14 +215,15 @@ router.get('/openapi.json', {
 // src/cli.ts
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
-import { app } from '@/app';
+import { app } from '@/web';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
   logger,
   language: 'zh-CN',
   mount: [
-    openapi({ // [!code focus:18]
+    openapi({
+      // [!code focus:18]
       routers: './src/routers',
       app, // [!code highlight]
       saveToFile: 'openapi.json',
@@ -247,7 +252,7 @@ npx aomex openapi
 成功后当前工作目录（或你配置的路径）会出现契约文件。`routers` / `app` / `docs` / `fix` 含义与 `generateOpenapi` 相同；多出来的是 `saveToFile`（默认 `openapi.json`）。
 
 ::: tip
-Console 落盘、脚本生成都会 `import` 你的 Web 模块：`new WebApp` 与 `app.listen` 拆开，避免 CLI 一跑就起 HTTP。
+Console 落盘、脚本生成都会 `import` 你的 Web 模块：用 `import.meta.main` 包住 `app.listen()`，避免 CLI 一跑就起 HTTP。
 :::
 
 ::: warning
@@ -268,12 +273,12 @@ openapi({
 });
 ```
 
-| 场景 | 做法 |
-| --- | --- |
-| CI 每次构建归档契约 | `openapi()` + `aomex openapi` |
-| 改完路由本地更新文件 | 同上，手动跑一遍 |
-| 运行时按请求吐最新 JSON | Web 路由调 `generateOpenapi({ routers, app })` |
-| 开发期点开试调 | 先看 [怎么选文档 UI](/zh/openapi/choose-ui)，再挂 [Swagger](/zh/openapi/swagger-ui) / [Redoc](/zh/openapi/redoc-ui) / [Scalar](/zh/openapi/scalar-ui) 读落盘或动态 `generateOpenapi` |
+| 场景                    | 做法                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CI 每次构建归档契约     | `openapi()` + `aomex openapi`                                                                                                                                                        |
+| 改完路由本地更新文件    | 同上，手动跑一遍                                                                                                                                                                     |
+| 运行时按请求吐最新 JSON | Web 路由调 `generateOpenapi({ routers, app })`                                                                                                                                       |
+| 开发期点开试调          | 先看 [怎么选文档 UI](/zh/openapi/choose-ui)，再挂 [Swagger](/zh/openapi/swagger-ui) / [Redoc](/zh/openapi/redoc-ui) / [Scalar](/zh/openapi/scalar-ui) 读落盘或动态 `generateOpenapi` |
 
 落盘和运行时动态吐 `/openapi.json` 不是一回事：高频在线扫描费 CPU，生产文档站多数用落盘 + 静态或 UI 插件读文件。
 

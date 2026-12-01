@@ -58,10 +58,10 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` が要るのは **`WebApp` インスタンス**：`app` からグローバルミドルウェアと [レスポンスエンベロープ](/ja/web/envelope) を読み、OpenAPI 注入の単一の真実の源にする。
 
-CLI・テスト・スクリプトがモジュールを `import` するときは、`new WebApp(...)` と `app.listen(...)` を**分ける**（listen はプロセス入口だけ）。さもないと import 時に副作用でサーバが立ち、ポートを奪う。
+CLI・テスト・スクリプトは `import { app }` する。`app.listen()` を `if (import.meta.main) { … }` で包む：直接本ファイルを実行したときだけ起動し、`aomex openapi` などの import では副作用でポートを取らない。
 
 ```typescript
-// src/app.ts —— 只创建并导出，不 listen
+// src/web.ts
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
@@ -70,7 +70,7 @@ export const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:12]
+  mount: [
     formatError({
       content: { code: rule.string(), message: rule.string() },
       handler(err) {
@@ -83,22 +83,19 @@ export const app = new WebApp({
     routers('./src/routers'),
   ],
 });
-```
 
-```typescript
-// src/main.ts —— 进程入口才听端口
-import { app } from '@/app';
-
-app.on('exit', (code) => {
-  process.exit(code);
-});
-app.listen(3000);
+if (import.meta.main) { // [!code focus:6]
+  app.on('exit', (code) => {
+    process.exit(code);
+  });
+  app.listen(3000);
+}
 ```
 
 ```typescript
 import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
 const document = await generateOpenapi({ // [!code focus:11]
   routers: './src/routers',
@@ -179,7 +176,7 @@ export const openapiBinaryFile = middleware.web({ // [!code focus:18]
 実行時に動的に仕様を返す（自前の `/openapi.json`）：
 
 ```typescript
-import { app } from '@/app';
+import { app } from '@/web';
 
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
@@ -207,7 +204,7 @@ HTTP プロセスを変えず、契約を**ファイルに書きたい**とき�
 // src/cli.ts
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
-import { app } from '@/app';
+import { app } from '@/web';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
@@ -242,7 +239,7 @@ npx aomex openapi
 成功すると、カレントディレクトリ（または設定したパス）に契約ファイルができる。`routers` / `app` / `docs` / `fix` の意味は `generateOpenapi` と同じ。追加されるのは `saveToFile`（既定は `openapi.json`）。
 
 ::: tip
-Console 落としやスクリプト生成は Web モジュールを import する。`new WebApp` と `app.listen` を分け、CLI 実行で HTTP が立ち上がらないようにする。
+Console 落としやスクリプト生成は Web モジュールを import する。`import.meta.main` で `app.listen()` を包み、CLI 実行で HTTP が立ち上がらないようにする。
 :::
 
 ::: warning

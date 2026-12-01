@@ -31,7 +31,7 @@ export const router = new Router({
 });
 
 router.get('/', {
-  docs: { summary: '用户列表' },
+  docs: { summary: '使用者列表' },
   mount: [query({ page: rule.int().min(1).default(1) })],
   action: async (ctx) => {
     ctx.send([]);
@@ -39,11 +39,11 @@ router.get('/', {
 });
 
 router.get('/:id', { // [!code focus:14]
-  docs: { summary: '用户详情' },
+  docs: { summary: '使用者詳情' },
   mount: [
     response({ // [!code highlight]
       statusCode: 200,
-      description: '找到用户',
+      description: '找到使用者',
       content: { id: rule.int(), name: rule.string() },
     }),
     response({ statusCode: 404, description: '不存在' }),
@@ -58,10 +58,10 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` 要的是 **`WebApp` 例項**：從 `app` 上讀取全域性中介軟體和 [響應體套殼](/zh-TW/web/envelope)，作為 OpenAPI 注入的單一真源。
 
-CLI、測試、指令碼會 `import` 這份模組時，請把 `new WebApp(...)` 與 `app.listen(...)` **拆開**（或只在真正的程序入口 listen），否則一 import 就副作用起服、搶埠。
+CLI、測試、指令碼會 `import { app }` 這份模組。把 `app.listen()` 包進 `if (import.meta.main) { … }`：只有直接跑本檔案才起服，被 `aomex openapi` 等 import 時不會副作用搶埠。
 
 ```typescript
-// src/app.ts —— 只建立並匯出，不 listen
+// src/web.ts
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
@@ -70,7 +70,7 @@ export const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:12]
+  mount: [
     formatError({
       content: { code: rule.string(), message: rule.string() },
       handler(err) {
@@ -83,22 +83,19 @@ export const app = new WebApp({
     routers('./src/routers'),
   ],
 });
-```
 
-```typescript
-// src/main.ts —— 程序入口才聽埠
-import { app } from '@/app';
-
-app.on('exit', (code) => {
-  process.exit(code);
-});
-app.listen(3000);
+if (import.meta.main) { // [!code focus:6]
+  app.on('exit', (code) => {
+    process.exit(code);
+  });
+  app.listen(3000);
+}
 ```
 
 ```typescript
 import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/app';
+import { app } from '@/web';
 
 const document = await generateOpenapi({ // [!code focus:11]
   routers: './src/routers',
@@ -118,7 +115,7 @@ await writeFile('openapi.json', JSON.stringify(document, null, 2));
 
 - 路由上掛 body / query / params 後，ctx.body、ctx.query 等在 action 裡已是收窄後的型別——和文件 schema 同源。
 - 掛 `response({ statusCode, content })` 後，`ctx.send(200, …)` 的第二個引數要對上 content；聲明瞭 200 卻 send(201) 通常會型別報錯。
-- 只用手寫 `openapi.onMethod` 補某條響應時，**一般只影響生成的 JSON**，不會自動收窄 ctx.send——那種場景要自己盯型別。
+- 只用手寫 `openapi.onMethod` 補某條響應時，**一般隻影響生成的 JSON**，不會自動收窄 ctx.send——那種場景要自己盯型別。
 
 `response()` 常用欄位：
 
@@ -137,7 +134,7 @@ response({
   statusCode: 200,
   contentType: 'text/csv', // [!code highlight]
   content: rule.string(),
-  description: '导出 CSV',
+  description: '匯出 CSV',
 });
 ```
 
@@ -154,7 +151,7 @@ export const openapiBinaryFile = middleware.web({ // [!code focus:18]
     onMethod(methodItem) { // [!code highlight]
       methodItem.responses ||= {};
       methodItem.responses['200'] = {
-        description: '文件流',
+        description: '檔案流',
         content: {
           'application/octet-stream': {
             schema: { type: 'string', format: 'binary' },
@@ -182,7 +179,7 @@ export const openapiBinaryFile = middleware.web({ // [!code focus:18]
 執行時動態吐規範（自建 `/openapi.json`）：
 
 ```typescript
-import { app } from '@/app';
+import { app } from '@/web';
 
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
@@ -211,7 +208,7 @@ router.get('/openapi.json', {
 // src/cli.ts
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
-import { app } from '@/app';
+import { app } from '@/web';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
@@ -241,13 +238,13 @@ new ConsoleApp({
 
 ```bash
 npx aomex openapi
-# 脚手架里常见：pnpm aomex openapi
+# 腳手架裡常見：pnpm aomex openapi
 ```
 
 成功後當前工作目錄（或你配置的路徑）會出現契約檔案。`routers` / `app` / `docs` / `fix` 含義與 `generateOpenapi` 相同；多出來的是 `saveToFile`（預設 `openapi.json`）。
 
 ::: tip
-Console 落盤、指令碼生成都會 `import` 你的 Web 模組：`new WebApp` 與 `app.listen` 拆開，避免 CLI 一跑就起 HTTP。
+Console 落盤、指令碼生成都會 `import` 你的 Web 模組：用 `import.meta.main` 包住 `app.listen()`，避免 CLI 一跑就起 HTTP。
 :::
 
 ::: warning
@@ -277,7 +274,7 @@ openapi({
 
 落盤和執行時動態吐 `/openapi.json` 不是一回事：高頻線上掃描費 CPU，生產文件站多數用落盤 + 靜態或 UI 外掛讀檔案。
 
-能掛在路由上的 response 儘量用 `response()` 維護，別只靠 fix 手改每一條。忘記 `docs.summary` / tags 時生成仍能用，對接方翻文件會痛苦——分組與文案分別見 [Tags](/zh-TW/openapi/tags) · [Markdown](/zh-TW/openapi/markdown)。提供 JSON 的那條路由通常設 `docs.showInOpenapi: false`，避免遞迴描述自己。
+能掛在路由上的 response 儘量用 `response()` 維護，別隻靠 fix 手改每一條。忘記 `docs.summary` / tags 時生成仍能用，對接方翻文件會痛苦——分組與文案分別見 [Tags](/zh-TW/openapi/tags) · [Markdown](/zh-TW/openapi/markdown)。提供 JSON 的那條路由通常設 `docs.showInOpenapi: false`，避免遞迴描述自己。
 
 ## 相關
 
