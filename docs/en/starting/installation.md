@@ -4,7 +4,7 @@ outline: deep
 
 # Quick install
 
-Spin up a runnable aomex project from scratch: HTTP works and the terminal can run commands. The scaffold wires required pieces like logger, language, and shutdown so you are not assembling from nothing. The scaffold requires **Node.js `^22.22.2 || ^24.15.0 || >=26`**.
+Spin up a runnable aomex project from scratch: HTTP works and the terminal can run commands. The scaffold wires required pieces like logger, language, and shutdown so you are not assembling from nothing. The scaffold requires **Node.js `>=26.13.0`**.
 
 Whichever create command you use picks that package manager (override with `--pm`).
 
@@ -36,7 +36,7 @@ Every option can be passed as a CLI flag to skip prompts (handy for scripts / CI
 | Flag | Meaning | Example |
 | --- | --- | --- |
 | `--project` | Project directory name | `--project=my-api` |
-| `--node` | Node version (omit to pick LTS interactively, ≥24) | `--node=24.22.0` |
+| `--node` | Node version (omit to pick LTS interactively, ≥26.13.0) | `--node=26.13.0` |
 | `--pm` | Package manager (defaults to the create command’s) | `--pm=pnpm` \| `yarn` \| `npm` |
 | `--orm` | ORM | `--orm=prisma` \| `mongoose` \| `none` |
 | `--db` | Prisma database (only with `--orm=prisma`) | `--db=mysql` \| `postgresql` \| … |

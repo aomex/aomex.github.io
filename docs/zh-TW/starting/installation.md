@@ -4,7 +4,7 @@ outline: deep
 
 # 快速安裝
 
-從零拉起一個能跑的 aomex 專案：HTTP 能訪問，終端也能跑指令。腳手架把 logger / language / 關停等必填項帶好，比空手搭省事。腳手架要求 **Node.js `^22.22.2 || ^24.15.0 || >=26`**。
+從零拉起一個能跑的 aomex 專案：HTTP 能訪問，終端也能跑指令。腳手架把 logger / language / 關停等必填項帶好，比空手搭省事。腳手架要求 **Node.js `>=26.13.0`**。
 
 用哪條命令啟動，就會自動選用對應包管理器（也可用 `--pm` 覆蓋）。
 
@@ -36,7 +36,7 @@ pnpm aomex -h
 | 引數 | 說明 | 示例 |
 | --- | --- | --- |
 | `--project` | 專案目錄名 | `--project=my-api` |
-| `--node` | Node 版本（不傳則互動選擇 LTS，≥24） | `--node=24.22.0` |
+| `--node` | Node 版本（不傳則互動選擇 LTS，≥26.13.0） | `--node=26.13.0` |
 | `--pm` | 包管理器（預設跟 create 命令走） | `--pm=pnpm` \| `yarn` \| `npm` |
 | `--orm` | ORM | `--orm=prisma` \| `mongoose` \| `none` |
 | `--db` | Prisma 資料庫（僅 `--orm=prisma`） | `--db=mysql` \| `postgresql` \| … |
