@@ -13,7 +13,7 @@ import { rule } from '@aomex/common';
 import { envelope, formatError, routers, WebApp } from '@aomex/web';
 
 new WebApp({
-  // services / logger / language / proxyIP —— 见 [应用入口](/zh-TW/web/)
+  // services / logger / language / proxyIP —— 見 [應用入口](/zh/web/)
   envelope: { // [!code focus:7]
     content: {
       success: envelope.success, // [!code highlight]
@@ -164,7 +164,7 @@ action: async (ctx) => {
 
 若同一 operation 既有「skip 的 200」又有需要套殼的成敗支，生成器會在該 `200` 的 `application/json` 上把裸 schema 與套殼 schema 做成 `oneOf`，其它 media（如 `text/html`）原樣留下。
 
-`envelope.description` 會寫到收攏後的 `200` 響應說明上。不必再手傳一份 `mount` 陣列，也別漏傳 `app`——否則契約仍是「201 + 裸 body」、線上卻是「200 + 外殼」。詳見 [生成OpenAPI](/zh-TW/openapi/)。
+`envelope.description` 會寫到收攏後的 `200` 響應說明上。生成時把這份配了 envelope 的 `app` 傳進去——漏傳的話契約還是「201 + 裸 body」、線上卻是「200 + 外殼」。詳見 [生成OpenAPI](/zh-TW/openapi/)。
 
 ## 下一步
 

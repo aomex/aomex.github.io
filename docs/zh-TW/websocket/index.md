@@ -8,7 +8,7 @@ outline: deep
 
 先說清楚一件事：訊息是**盡力送達**。`await ws.room(...).send(...)` 結束，只表示框架已經往外寫（或丟給 Redis），**不保證**對方一定收到，也沒有自動重發、離線信箱。重要資料照樣落庫；客戶端重連後用 HTTP 把漏掉的狀態補回來。
 
-## 裝好依賴，寫出第一份實例
+## 裝好依賴，寫出第一份例項
 
 假定你已經有一個能跑的 [Web 應用](/zh-TW/web/)。再裝即時相關包：
 
@@ -35,7 +35,7 @@ export const ws = new WebsocketApp({ // [!code focus:8]
 
 `logger`、`language`、`transport` 都是必填；漏了編譯器會攔。
 
-- `logger`：和 Web / Console 傳**同一個** `Logger` 實例。傳輸層初始化失敗、往房間扇出時出錯，都會打到這裡。
+- `logger`：和 Web / Console 傳**同一個** `Logger` 例項。傳輸層初始化失敗、往房間扇出時出錯，都會打到這裡。
 - `language`：管這條連線上的框架文案（握手失敗、非法幀關閉原因、限流 / 校驗失敗回推的話）。上面用的是 `fixed`——後臺、內網、單語種最省事。
 - `mount`：先掛 `channels('./src/channels')`，和 Web 裡掛 `routers('./src/routers')` 是同一類事。Channel 怎麼寫見 [事件路由](/zh-TW/websocket/channel)。
 
@@ -62,16 +62,18 @@ WebSocket 不能自己再開一個埠聽——它要借 Web 那個 `http.Server`
 ```typescript
 // src/web.ts —— 真正启动进程的入口
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { ws } from '@/ws';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 const server = app.http({}); // [!code focus:3]
@@ -81,7 +83,7 @@ server.listen(3000, () => {
 });
 ```
 
-`attach` 必須在 `listen` **之前**；同一份 `ws` 只能 attach 一次，再調會直接拋錯。程序收到關停訊號時，框架會一邊關 HTTP，一邊把 WebSocket 連線排空，你不用自己寫兩套清理。
+`attach` 必須在 `listen` **之前**；同一份 `ws` 只能 attach 一次，再調會直接拋錯。程序收到關停訊號時，框架會一邊關 HTTP，一邊把 WebSocket 連線排空，最後觸發 `exit`——你不用自己寫兩套清理。
 
 ::: warning
 別在 `src/ws.ts` 模組頂層寫 `ws.attach(...)`。Console 指令也會 import `ws`，一 import 就會再走一遍 attach，兩個程序各搞各的，推送全亂。

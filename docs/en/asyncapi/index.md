@@ -98,7 +98,6 @@ import { commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
 
 const app = new ConsoleApp({
-  services,
   logger,
   language: 'en-US',
   mount: [ // [!code focus:12]

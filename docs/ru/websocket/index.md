@@ -62,26 +62,27 @@ WebSocket сам порт не слушает — upgrade через `http.Serve
 ```typescript
 // src/web.ts — точка входа процесса
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { ws } from '@/ws';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
 
-const server = app.http({}); // [!code focus:3]
+const server = app.http({}); // [!code focus:5]
 ws.attach(app, server); // [!code highlight]
+app.on('exit', (code) => {
+  process.exit(code);
+});
 server.listen(3000, () => {
-  console.log('HTTP + WebSocket 已启动');
+  console.log('HTTP + WebSocket started');
 });
 ```
 
-`attach` **до** `listen`. Один `ws` — один attach, повтор бросит ошибку. При shutdown фреймворк гасит HTTP и WS вместе — свою вторую очистку писать не нужно.
+`attach` **до** `listen`. Один `ws` — один attach, повтор бросит ошибку. При shutdown фреймворк сливает HTTP и WS, в конце срабатывает `exit` — свою вторую очистку писать не нужно.
 
 ::: warning
 Не вызывай `ws.attach(...)` на верхнем уровне `src/ws.ts`. Console тоже импортирует `ws` — attach при import в каждом процессе, push разъедется.

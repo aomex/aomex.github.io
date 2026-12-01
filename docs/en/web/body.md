@@ -40,7 +40,6 @@ Do not read the request stream yourself for `JSON.parse`—conflicts with framew
 import { logger } from '@/services/logger.service';
 
 new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },

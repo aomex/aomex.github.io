@@ -56,7 +56,7 @@ router.get('/:id', { // [!code focus:14]
 
 ## Передай app и сгенерируй Document
 
-`generateOpenapi` ожидает **экземпляр `WebApp`**, отдельный массив `mount` передавать не нужно. Из `app` берутся глобальные middleware и [обёртка ответа](/ru/web/envelope) — единый источник для инъекции в OpenAPI.
+`generateOpenapi` ожидает **экземпляр `WebApp`**: из `app` берутся глобальные middleware и [обёртка ответа](/ru/web/envelope) — единый источник для инъекции в OpenAPI.
 
 Когда CLI, тесты или скрипты **импортируют** модуль, раздели `new WebApp(...)` и `app.listen(...)` (или слушай порт только в entry процесса), иначе import поднимет сервер и займёт порт.
 
@@ -64,11 +64,9 @@ router.get('/:id', { // [!code focus:14]
 // src/app.ts —— 只创建并导出，不 listen
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -91,6 +89,9 @@ export const app = new WebApp({
 // src/main.ts —— 进程入口才听端口
 import { app } from '@/app';
 
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.listen(3000);
 ```
 
@@ -207,11 +208,9 @@ router.get('/openapi.json', {
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
 import { app } from '@/app';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN',
   mount: [

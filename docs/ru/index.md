@@ -21,7 +21,7 @@ features:
   - title: Сначала проверка ввода
     details: Валидаторы покрывают строки до ULID, файлы до Decimal. В код попадают только данные, прошедшие проверку, и типы сужаются соответственно.
   - title: Ленивая загрузка сервисов
-    details: combineServices использует dynamic import и Proxy — инициализация по требованию, методы всегда возвращают Promise, при остановке вызывается onDestroy.
+    details: combineServices — dynamic import и Proxy: инициализация по требованию, методы всегда Promise, при создании регистрируется на shutdown.
   - title: Экосистема из коробки
     details: Auth, кэш, логирование, rate limit, сжатие, CORS, Cron, OpenAPI / Swagger / Redoc — ставите только то, что нужно.
   - title: Node ≥ 24

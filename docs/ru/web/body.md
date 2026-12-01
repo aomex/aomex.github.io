@@ -42,7 +42,6 @@ router.post('/users', { // [!code focus:13]
 import { logger } from '@/services/logger.service';
 
 new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },

@@ -11,7 +11,7 @@ export default class UserService extends Service {
   private cache = new Map<number, { name: string }>();
 
   protected override async onInit(): Promise<void> { // [!code highlight]
-    // 预热连接、读配置…
+    // 預熱連線、讀配置…
   }
 
   protected override async onDestroy(): Promise<void> {
@@ -27,6 +27,7 @@ export default class UserService extends Service {
 用工廠 + combineServices 註冊；**需要程序一起來就連上的服務**寫進 eager（如 Prisma / 外部 SDK）：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
 export const services = await combineServices( // [!code highlight]
@@ -37,34 +38,27 @@ export const services = await combineServices( // [!code highlight]
 );
 ```
 
-接到 Web 後，services 的型別直接來自 combineServices 的鍵名和各個 Service 的**公開方法**：await services.user.findById(1) 有完整引數、返回值補全；onInit、onDestroy、private 欄位**不會**出現在 services.user 上。同步寫的 Service 方法，從外面調時型別上仍按 **Promise** 走，統一寫 await 即可。
+`combineServices` **建立時就會登記關停**：WebApp / ConsoleApp 收到 `SIGINT` / `SIGTERM`（以及 Console 的 `beforeExit`）時，會銷燬**已載入**例項並跑 `onDestroy`。
 
-```typescript
-import { WebApp } from '@aomex/web';
-import { logger } from '@/services/logger.service';
+路由、指令或其它模組裡第一次 `import { services } from '@/services'` 時，袋才會建立（含 eager）。日常用法就是業務程式碼按需 import，不必在入口單獨寫副作用 import。
 
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
+services 的型別直接來自 combineServices 的鍵名和各個 Service 的**公開方法**：`await services.user.findById(1)` 有完整引數、返回值補全；onInit、onDestroy、private 欄位**不會**出現在 `services.user` 上。同步寫的 Service 方法，從外面調時型別上仍按 **Promise** 走，統一寫 await 即可。
 
 ::: tip
-別在業務裡自己 new UserService() 卻不交給 WebApp / ConsoleApp 的 services——關停時框架管不到，連線可能漏關。
+別在業務裡自己 `new UserService()` 卻不經 `combineServices`——關停時框架管不到，連線可能漏關。關停過程中再懶載入會直接拋錯。
 :::
 
 路由或中介軟體裡：
 
 ```typescript
+import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const user = await services.user.findById(1);
 logger.info(`用户已查询 ${user?.name ?? ''}`);
 ```
 
-在別的檔案 import { services } from '@/services'，不必再給模組做額外增強。
+在別的檔案 `import { services } from '@/services'` 即可，不必再給模組做額外增強。
 
 ## 懶載入與測試注入
 
@@ -88,7 +82,7 @@ user: async () => FakeUserService,
 
 ## eager
 
-預設服務是**懶載入**的：第一次 `await services.xxx` 才實例化、跑 `onInit`。`eager` 裡列出的名字會在 `combineServices` 返回前就建好——適合「程序一起來就要連上」的業務服務（例如 Prisma）。
+預設服務是**懶載入**的：第一次 `await services.xxx` 才例項化、跑 `onInit`。`eager` 裡列出的名字會在 `combineServices` 返回前就建好——適合「程序一起來就要連上」的業務服務（例如 Prisma）。
 
 ```typescript
 { eager: ['user', 'prisma'] },
@@ -100,7 +94,7 @@ user: async () => FakeUserService,
 
 有些資源不進 `services` 袋（例如模組級 PrismaClient、外掛內部的 Redis store），但仍要在程序啟動時連上、關停時斷開。這時用 `registerLifecycle`：登記時立刻跑 `onInit`，`WebApp` / `ConsoleApp` 關停時再跑 `onDestroy`。
 
-懶連線場景（適配器、自建客戶端）常見寫法是「門閂 + 失敗清空」，方便下次再試——本函式**不會**自動重試：
+懶連線場景（介面卡、自建客戶端）常見寫法是「門閂 + 失敗清空」，方便下次再試——本函式**不會**自動重試：
 
 ```typescript
 import { registerLifecycle } from '@aomex/common';
@@ -121,28 +115,29 @@ function ensureReady() {
 }
 ```
 
-一次性連上（啟動指令碼、模組頂層）也可以直接 `await registerLifecycle({ … })`。返回的函式用來**提前取消登記**（已關停或已取消後再調無效果）。`onInit` 失敗則不會進入銷毀佇列。限流等外掛內部也會用同一套鉤子，業務側一般不用再為它們登記一遍。
+一次性連上（啟動指令碼、模組頂層）也可以直接 `await registerLifecycle({ … })`。返回的函式用來**提前取消登記**（已關停或已取消後再調無效果）。`onInit` 失敗則不會進入銷燬佇列。限流等外掛內部也會用同一套鉤子，業務側一般不用再為它們登記一遍。
 
 已經放進 `combineServices` 的類繼續用 `onInit` / `onDestroy` 即可，不必再套一層 `registerLifecycle`。
 
-## 多袋合併
+## 多袋
 
-大倉按域拆多個 combineServices 再合併交給 App：
+大倉按域拆多個 `combineServices` 即可——每調一次都會登記關停，訊號到來時一併銷燬。業務側按域 `import` 對應袋：
 
 ```typescript
-import { logger } from '@/services/logger.service';
+// src/services/billing.ts
+export const billing = await combineServices({
+  invoice: () => import('@/services/invoice.service'),
+});
 
-const app = new WebApp({
-  services: [domainA, domainB], // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
+// src/services/identity.ts
+export const identity = await combineServices({
+  user: () => import('@/services/user.service'),
 });
 ```
 
-類名以 Service 結尾時，[`createRemember`](/zh-TW/core/cache#快取裝飾器) 等會用去掉字尾後的名字區分快取鍵（UserService → User）。
+入口裡把會用到的袋都 import 一遍（觸發建立與 eager）。類名以 Service 結尾時，[`createRemember`](/zh-TW/core/cache#快取裝飾器) 等會用去掉字尾後的名字區分快取鍵（UserService → User）。
 
-服務之間互相呼叫：在類裡 import { services } from '@/services'，再 await services.other.method() 即可。類內 this.foo() 照常寫；只有**跨類**才用 await services.other.foo()。
+服務之間互相呼叫：在類裡 `import { services } from '@/services'`，再 `await services.other.method()` 即可。類內 `this.foo()` 照常寫；只有**跨類**才用 `await services.other.foo()`。
 
 ## 下一步
 
@@ -150,3 +145,4 @@ const app = new WebApp({
 - 全站 `Logger`：[日誌](/zh-TW/core/logger)
 - 主題生產與消費：[Kafka](/zh-TW/core/kafka)
 - 路由怎麼寫薄：[介面路由](/zh-TW/web/router)
+- 關停與 `exit` 事件：[Web 應用入口 · shutdown](/zh-TW/web/#shutdown)

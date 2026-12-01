@@ -24,7 +24,6 @@ import { crons } from '@aomex/cron';
 import { logger } from '@/services/logger.service';
 
 const app = new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN',
   mount: [ // [!code focus:7]
@@ -38,6 +37,8 @@ const app = new ConsoleApp({
 ```
 
 `commanders` 要和下面的 `commanders()` **同目录**，调度才能扫到 `cron()`。`port` 给本机查状态、停任务用（有效范围 1–65535）。
+
+项目根若有 Node 官方默认配置 `node.config.json`，调度拉起子任务时会自动补上 `--config-file=node.config.json`（父进程已带 `--config-file` / `--config-file=...` 则不重复注入；cwd 没有该文件时也不注入，避免 Node 直接退出）。
 
 在指令上声明计划（与 [指令路由](/zh/console/commander) 同文件即可）：
 

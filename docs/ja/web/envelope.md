@@ -164,7 +164,7 @@ action: async (ctx) => {
 
 同一 operation に「skip の 200」とラップ対象の成否分支があると、その `200` の `application/json` で素 schema とラップ schema を `oneOf` に。他 media（`text/html` など）はそのまま。
 
-`envelope.description` は収束後の `200` 応答の説明に載る。`mount` 配列を手で二重に渡さない。`app` を渡し忘れると契約は「201 + 素 body」、本番は「200 + 外殻」のまま。詳細は [OpenAPI の生成](/ja/openapi/)。
+`envelope.description` は収束後の `200` 応答の説明に載る。生成時はこの envelope を配した `app` を渡す——忘れると契約は「201 + 素 body」、本番は「200 + 外殻」のまま。詳細は [OpenAPI の生成](/ja/openapi/)。
 
 ## 次のステップ
 

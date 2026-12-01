@@ -24,7 +24,6 @@ import { crons } from '@aomex/cron';
 import { logger } from '@/services/logger.service';
 
 const app = new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN',
   mount: [ // [!code focus:7]
@@ -38,6 +37,8 @@ const app = new ConsoleApp({
 ```
 
 `commanders` должен быть **тем же каталогом**, что и `commanders()` ниже, иначе планировщик не увидит `cron()`. `port` — для статуса и остановки на этой машине (диапазон 1–65535).
+
+Если в корне проекта лежит стандартный `node.config.json`, при запуске дочерних задач планировщик автоматически добавит `--config-file=node.config.json` (если у родителя уже есть `--config-file` / `--config-file=...`, не дублирует; если файла в cwd нет — не добавляет, чтобы Node не завершился сразу).
 
 Расписание объявляют на команде (можно в том же файле, что [маршрутизация команд](/ru/console/commander)):
 

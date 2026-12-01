@@ -8,7 +8,7 @@ hero:
   actions:
     - theme: brand
       text: 開始使用
-      link: /zh/starting/installation
+      link: /zh-TW/starting/installation
     - theme: alt
       text: GitHub
       link: https://github.com/aomex/aomex
@@ -21,7 +21,7 @@ features:
   - title: 輸入先驗，再談業務
     details: 驗證器覆蓋字串到 ULID、檔案到 Decimal。過關的資料才進入你的程式碼，型別也隨之收窄。
   - title: 服務層懶載入
-    details: combineServices 用動態 import + Proxy：按需初始化，方法一律 Promise，關停時自動 onDestroy。
+    details: combineServices 用動態 import + Proxy：按需初始化，方法一律 Promise，建立時登記關停。
   - title: 開箱生態
     details: 鑑權、快取、日誌出口、限流、壓縮、CORS、Cron、OpenAPI / Swagger / Redoc——按需安裝即可。
   - title: Node ≥ 24

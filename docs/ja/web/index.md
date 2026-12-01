@@ -15,15 +15,17 @@ pnpm add tsx -D
 // src/web.ts
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  // [!code focus:7]
-  services,
+  // [!code focus:5]
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')], // [!code highlight]
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 app.listen(3000, () => {
@@ -38,7 +40,7 @@ declare module '@aomex/web' {
 }
 ```
 
-`new WebApp({ ... })` で **services、logger、language、proxyIP** のいずれかを欠くとコンパイラがエラーになる。`mount`、`shutdown`、`body`、`envelope` は任意——未指定ならフレームワーク既定または空キュー。
+`new WebApp({ ... })` で **logger、language、proxyIP** のいずれかを欠くとコンパイラがエラーになる。`mount`、`shutdown`、`body`、`envelope` は任意——未指定ならフレームワーク既定または空キュー。業務サービスは [サービス層](/ja/core/service)。
 
 ::: warning
 グローバル `mount` で `middleware.web` が `ctx` にフィールドを載せたのに、上の `declare module` を書いていないと、実行時には値があるのに型にない——業務で `as` が増える。
@@ -52,24 +54,6 @@ node --import tsx/esm --watch src/web.ts
 
 以下のフィールドはすべて `new WebApp({ ... })` で触る。ルートは「このパスで何をするか」、ここは「サイト全体をどう回すか」。
 
-## services
-
-`services` は業務サービスコンテナ——DB 照会、メール送信、サードパーティ SDK はここに載せ、[combineServices](/ja/core/service) で組み立てて WebApp に渡す。ルートとミドルウェアは型拡張で同じインスタンスを参照し、ファイルごとに再 `new` しない。
-
-```typescript
-import { logger } from '@/services/logger.service';
-import { services } from '@/services';
-
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
-
-**単体**の `combineServices(...)` の戻り値でも **配列**（複数コンテナの結合）でもよい。プロセス終了時、フレームワークは**読み込み済み**サービスにだけ `destroy` を呼び、接続切断やポーリング停止に使う。「特定ルートで一度だけ使う」一時オブジェクトを services に入れない——それは action のローカル変数の領域。
-
 ## logger
 
 `logger` は [`Logger`](/ja/core/logger) インスタンス（`new Logger({ transports })`）。業務は `import { logger } from '@/services/logger.service'`；`ctx.logger` は**同一参照**で、サードパーティミドルウェアと app 内ミドルウェア向け。
@@ -78,7 +62,6 @@ const app = new WebApp({
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -240,7 +223,6 @@ import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -265,7 +247,7 @@ const app = new WebApp({
 
 ## shutdown
 
-プロセスが `SIGTERM` / `SIGINT`（`docker stop`、Ctrl+C、K8s ローリングなど）を受けると、WebApp は**グレースフルシャットダウン**：新規接続を止め、進行中リクエストをできるだけ完了させ、`services` を破棄し、終了コード 0 で終了。
+プロセスが `SIGTERM` / `SIGINT`（`docker stop`、Ctrl+C、K8s ローリングなど）を受けると、WebApp は**グレースフルシャットダウン**：`onShutdown` フックと `server.close()` を並行実行 → タイムアウトで強制切断 → 登録済み `combineServices` 袋と `registerLifecycle` を破棄 → **`exit` イベント**を発火。フレームワークは **`process.exit` しない**——`exit` を購読して自分で終了する。未解放のハンドルが残ればプロセスはハングし、ライフサイクル問題が見える。
 
 | サブプロパティ | 必須 | 役割                                                         | 既定             |
 | -------------- | ---- | ------------------------------------------------------------ | ---------------- |
@@ -274,12 +256,23 @@ const app = new WebApp({
 `timeout` は**ミリ秒の数値のみ**（例 `10_000`）。`'10s'` は書かない。ローカル開発ではめったに変更しない。本番でアップロード、ロングポーリング、遅いクエリがあるなら最悪のリクエスト時間に合わせて延ばす。
 
 ```typescript
-shutdown: {
-  timeout: 10_000, // [!code highlight]
-},
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  shutdown: {
+    timeout: 10_000, // [!code highlight]
+  },
+});
+
+app.on('exit', (code) => {
+  // [!code highlight]
+  // code: 正常終了は 0；onShutdown またはサービス破棄失敗は 1
+  process.exit(code);
+});
 ```
 
-シャットダウン中は新規リクエスト不可——ロードバランサは先にインスタンスを外してからシグナルを送る。[clusterListen](/ja/advanced/cluster#clusterlisten) 使用時、primary もシグナルを受け各 worker の終了を調整。
+シャットダウン中は新規リクエスト不可——ロードバランサは先にインスタンスを外してからシグナルを送る。[clusterListen](/ja/advanced/cluster#clusterlisten) 使用時、**各 worker** が `exit` を購読し `process.exit` する；primary はシグナル後に worker 終了を調整。
 
 WebSocket 使用時、`WebsocketApp.attach` がシャットダウンフックを登録し `server.close` と並行で接続を drain——自分でシグナルを二重に束ねる必要はない。
 
@@ -328,7 +321,6 @@ multipart アップロードを管轄。ルートの `body()` でファイルフ
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -368,10 +360,8 @@ const app = new WebApp({
 import { rule } from '@aomex/common';
 import { envelope, formatError, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -434,7 +424,7 @@ app
 
 本番では Nginx / Caddy が TLS を終端し Node HTTP にリバースプロキシすることが多い——`proxyIP` も合わせる。
 
-`http()` / `https()` を複数回呼ぶと複数 Server が作られ、同一のシグナルシャットダウンを共有する。最後の Server を閉じたときに初めて `services` が破棄される。マルチプロセス、Docker scale、K8s レプリカ、PM2、`clusterListen` は [マルチプロセスとスケール](/ja/advanced/cluster)。
+`http()` / `https()` を複数回呼ぶと複数 Server が作られ、同一のシグナルシャットダウンを共有する。最後の Server を閉じたときに登録済み services / lifecycle が破棄される。マルチプロセス、Docker scale、K8s レプリカ、PM2、`clusterListen` は [マルチプロセスとスケール](/ja/advanced/cluster)。
 
 ## app.on('error')
 

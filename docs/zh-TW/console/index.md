@@ -4,7 +4,7 @@ outline: deep
 
 # Console 應用入口
 
-做一個能在終端跑的指令入口：和 Web **共用** services、logger 與驗證器，但舞臺是 `aomex <命令>`。適合遷移、預熱快取、落盤 OpenAPI、Cron——跑完就退出，不必佔 HTTP 埠。
+做一個能在終端跑的指令入口：和 Web **共用** services 袋、logger 與驗證器，但舞臺是 `aomex <命令>`。適合遷移、預熱快取、落盤 OpenAPI、Cron——跑完就退出，不必佔 HTTP 埠。
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
@@ -13,7 +13,6 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 ```typescript
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const commander = new Commander();
 commander.create('hello', {
@@ -22,8 +21,7 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:6]
-  services,
+const app = new ConsoleApp({ // [!code focus:5]
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
@@ -44,7 +42,7 @@ declare module '@aomex/console' {
 npx aomex hello
 ```
 
-業務裡直接用上面引入的 `logger`（與 `ctx.logger` 同一引用；`ctx.logger` 給第三方中介軟體和 app 內中介軟體）。以後加上 options({ ... })，ctx.options 會收成你宣告的形狀。app.run() 返回的是**退出碼**（0 成功），框架不會替你 process.exit——測試裡好斷言。
+業務裡直接用上面引入的 `logger`（與 `ctx.logger` 同一引用；`ctx.logger` 給第三方中介軟體和 app 內中介軟體）。以後加上 options({ ... })，ctx.options 會收成你宣告的形狀。`app.run()` 返回的是**退出碼**（0 成功），框架不會替你 `process.exit`——測試裡好斷言。收到 `SIGINT` / `SIGTERM` 時會銷燬已登記的 services / lifecycle，同樣**不**強制 `process.exit`（事件迴圈空了會自然退出；有未釋放控制代碼則掛起）。
 
 ::: warning
 失敗時別靜默 return 卻仍是退出碼 0，CI 會當成功；應拋錯或讓 run 收到非零碼。
@@ -68,7 +66,6 @@ CLI **沒有** Accept-Language，language 只能是字串（如 `zh-CN`、`en-US
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN', // [!code highlight]
   mount: [commanders('./src/commanders')],
@@ -84,9 +81,9 @@ new ConsoleApp({
 | 匹配 | method + path | 指令名 |
 | 輸入 | query / body / params | `options()` |
 | 語言 | 可按請求協商 | 只能固定 |
-| 生命週期 | listen + 訊號關停 | `run` 結束就收工 |
+| 生命週期 | listen + 訊號關停 → `exit` | `run` 結束就收工；訊號只銷毀服務 |
 
-業務 service、mixin 中介軟體兩邊都能掛。通常把「運維向」的活放 Console。查庫、調第三方跟 Web 一樣放進 services/，別讓 HTTP 和 CLI 各維護一套。
+業務 service、mixin 中介軟體兩邊都能掛。通常把「運維向」的活放 Console。查庫、調第三方跟 Web 一樣放進 [services](/zh-TW/core/service)/，別讓 HTTP 和 CLI 各維護一套。
 
 ## 下一步
 

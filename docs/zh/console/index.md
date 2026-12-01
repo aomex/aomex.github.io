@@ -4,7 +4,7 @@ outline: deep
 
 # Console 应用入口
 
-做一个能在终端跑的指令入口：和 Web **共用** services、logger 与验证器，但舞台是 `aomex <命令>`。适合迁移、预热缓存、落盘 OpenAPI、Cron——跑完就退出，不必占 HTTP 端口。
+做一个能在终端跑的指令入口：和 Web **共用** services 袋、logger 与验证器，但舞台是 `aomex <命令>`。适合迁移、预热缓存、落盘 OpenAPI、Cron——跑完就退出，不必占 HTTP 端口。
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
@@ -13,7 +13,6 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 ```typescript
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const commander = new Commander();
 commander.create('hello', {
@@ -22,8 +21,7 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:6]
-  services,
+const app = new ConsoleApp({ // [!code focus:5]
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
@@ -44,7 +42,7 @@ declare module '@aomex/console' {
 npx aomex hello
 ```
 
-业务里直接用上面引入的 `logger`（与 `ctx.logger` 同一引用；`ctx.logger` 给第三方中间件和 app 内中间件）。以后加上 options({ ... })，ctx.options 会收成你声明的形状。app.run() 返回的是**退出码**（0 成功），框架不会替你 process.exit——测试里好断言。
+业务里直接用上面引入的 `logger`（与 `ctx.logger` 同一引用；`ctx.logger` 给第三方中间件和 app 内中间件）。以后加上 options({ ... })，ctx.options 会收成你声明的形状。`app.run()` 返回的是**退出码**（0 成功），框架不会替你 `process.exit`——测试里好断言。收到 `SIGINT` / `SIGTERM` 时会销毁已登记的 services / lifecycle，同样**不**强制 `process.exit`（事件循环空了会自然退出；有未释放句柄则挂起）。
 
 ::: warning
 失败时别静默 return 却仍是退出码 0，CI 会当成功；应抛错或让 run 收到非零码。
@@ -68,7 +66,6 @@ CLI **没有** Accept-Language，language 只能是字符串（如 `zh-CN`、`en
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN', // [!code highlight]
   mount: [commanders('./src/commanders')],
@@ -84,9 +81,9 @@ new ConsoleApp({
 | 匹配 | method + path | 指令名 |
 | 输入 | query / body / params | `options()` |
 | 语言 | 可按请求协商 | 只能固定 |
-| 生命周期 | listen + 信号关停 | `run` 结束就收工 |
+| 生命周期 | listen + 信号关停 → `exit` | `run` 结束就收工；信号只销毁服务 |
 
-业务 service、mixin 中间件两边都能挂。通常把「运维向」的活放 Console。查库、调第三方跟 Web 一样放进 services/，别让 HTTP 和 CLI 各维护一套。
+业务 service、mixin 中间件两边都能挂。通常把「运维向」的活放 Console。查库、调第三方跟 Web 一样放进 [services](/zh/core/service)/，别让 HTTP 和 CLI 各维护一套。
 
 ## 下一步
 

@@ -15,15 +15,17 @@ pnpm add tsx -D
 // src/web.ts
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  // [!code focus:7]
-  services,
+  // [!code focus:5]
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')], // [!code highlight]
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 app.listen(3000, () => {
@@ -38,7 +40,7 @@ declare module '@aomex/web' {
 }
 ```
 
-`new WebApp({ ... })` 里漏掉 **services、logger、language、proxyIP** 任一必填项，编译器会直接报错。`mount`、`shutdown`、`body`、`envelope` 是可选的——不写就用框架默认或空队列。
+`new WebApp({ ... })` 里漏掉 **logger、language、proxyIP** 任一必填项，编译器会直接报错。`mount`、`shutdown`、`body`、`envelope` 是可选的——不写就用框架默认或空队列。业务服务见 [服务层](/zh/core/service)。
 
 ::: warning
 全局 mount 里用 `middleware.web` 往 ctx 挂了字段，却没写上面的 `declare module` 时，运行时有值、类型里没有，业务里容易到处 as。
@@ -52,24 +54,6 @@ node --import tsx/esm --watch src/web.ts
 
 下面字段都在 `new WebApp({ ... })` 里动。路由只管「这条路径做什么」；这些是「整站怎么跑」。
 
-## services
-
-`services` 是业务服务容器：查库、发信、调第三方 SDK 都挂在这里，用 [combineServices](/zh/core/service) 组装后交给 WebApp。路由和中间件通过类型增强拿到同一份实例，不必在每个文件里再 `new` 一遍。
-
-```typescript
-import { logger } from '@/services/logger.service';
-import { services } from '@/services';
-
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
-
-可以传**单个** `combineServices(...)` 返回值，也可以传**数组**（多份容器拼在一起）。进程关停时，框架只对**已加载**的服务调 `destroy`，用来关连接、停轮询。别把「只在某条路由用一次」的临时对象塞进 services——那是 action 局部变量的事。
-
 ## logger
 
 `logger` 是 [`Logger`](/zh/core/logger) 实例（`new Logger({ transports })`）。业务代码直接 `import { logger } from '@/services/logger.service'`；`ctx.logger` 与它是**同一引用**，留给第三方中间件和 app 内中间件用。
@@ -78,7 +62,6 @@ const app = new WebApp({
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -240,7 +223,6 @@ import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -265,7 +247,7 @@ const app = new WebApp({
 
 ## shutdown
 
-进程收到 `SIGTERM` / `SIGINT`（例如 `docker stop`、Ctrl+C、K8s 滚动发布）时，WebApp 会做**优雅关停**：先停止接受新连接，等在途请求尽量跑完，再销毁 services，最后以退出码 0 结束进程。
+进程收到 `SIGTERM` / `SIGINT`（例如 `docker stop`、Ctrl+C、K8s 滚动发布）时，WebApp 会做**优雅关停**：`onShutdown` 钩子与 `server.close()` 并行 → 超时则强制断开 → 销毁 `combineServices` 已登记袋与 `registerLifecycle` → 触发 **`exit` 事件**。框架**不会**自动 `process.exit`——由你监听 `exit` 再退出；若仍有未释放句柄，进程会挂起，方便暴露生命周期问题。
 
 | 子属性    | 必填 | 做什么                                                 | 默认           |
 | --------- | ---- | ------------------------------------------------------ | -------------- |
@@ -274,12 +256,23 @@ const app = new WebApp({
 `timeout` 只接受**毫秒数字**（如 `10_000`），不要写 `'10s'`。本地开发很少改；生产若有上传、长轮询、慢查询，可按最坏请求耗时调大。
 
 ```typescript
-shutdown: {
-  timeout: 10_000, // [!code highlight]
-},
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  shutdown: {
+    timeout: 10_000, // [!code highlight]
+  },
+});
+
+app.on('exit', (code) => {
+  // [!code highlight]
+  // code：干净结束为 0；onShutdown 或服务销毁失败为 1
+  process.exit(code);
+});
 ```
 
-关停期间新请求进不来——负载均衡应先摘掉实例再发信号。用了 [clusterListen](/zh/advanced/cluster#clusterlisten) 时，primary 自己也会收信号并协调各 worker 退出。
+关停期间新请求进不来——负载均衡应先摘掉实例再发信号。用了 [clusterListen](/zh/advanced/cluster#clusterlisten) 时，**每个 worker** 都要自己听 `exit` 并 `process.exit`；primary 收信号后会协调各 worker 退出。
 
 挂了 WebSocket 时，`WebsocketApp.attach` 会登记关停钩子，与 `server.close` 并行排空连接——你不用自己再绑一套信号。
 
@@ -328,7 +321,6 @@ body: {
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -368,10 +360,8 @@ const app = new WebApp({
 import { rule } from '@aomex/common';
 import { envelope, formatError, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -434,7 +424,7 @@ app
 
 生产更常见的是 Nginx / Caddy 终结 TLS，反代到 Node HTTP——同时要配准 proxyIP。
 
-多次调用 `http()` / `https()` 会创建多个 Server，共用同一套信号关停；关掉最后一个 Server 时才会销毁 services。多进程、Docker scale、K8s 副本、PM2、`clusterListen` 见 [多进程与扩容](/zh/advanced/cluster)。
+多次调用 `http()` / `https()` 会创建多个 Server，共用同一套信号关停；关掉最后一个 Server 时才会销毁已登记的 services / lifecycle。多进程、Docker scale、K8s 副本、PM2、`clusterListen` 见 [多进程与扩容](/zh/advanced/cluster)。
 
 ## app.on('error')
 
@@ -443,7 +433,7 @@ action / 中间件里没接住的异常，框架会 `emit('error', err, ctx)`。
 | 参数  | 含义                                                         |
 | ----- | ------------------------------------------------------------ |
 | `err` | 未接住的 `HttpError`（含 `statusCode`、`expose`、`code` 等） |
-| `ctx` | 当前请求上下文（可取 path、headers、services 等做旁路上报）  |
+| `ctx` | 当前请求上下文（可取 path、headers 等做旁路上报）            |
 
 默认已按 `expose` 决定要不要打 `logger.error`（`expose: true` 的公开 4xx 不刷脏日志）；你再监听这个事件，适合接 Sentry、钉钉等旁路通知。
 

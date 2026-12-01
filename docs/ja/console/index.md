@@ -13,7 +13,6 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 ```typescript
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const commander = new Commander();
 commander.create('hello', {
@@ -23,7 +22,6 @@ commander.create('hello', {
 });
 
 const app = new ConsoleApp({ // [!code focus:6]
-  services,
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
@@ -44,7 +42,7 @@ declare module '@aomex/console' {
 npx aomex hello
 ```
 
-業務コードでは上で import した `logger` をそのまま使います（`ctx.logger` と同一参照；`ctx.logger` はサードパーティ middleware と app 内 middleware 向け）。後から `options({ ... })` を足せば `ctx.options` は宣言どおりの形に収まります。`app.run()` の戻り値は**終了コード**（0 は成功）。フレームワークは `process.exit` しません — テストでアサートしやすいです。
+業務コードでは上で import した `logger` をそのまま使います（`ctx.logger` と同一参照；`ctx.logger` はサードパーティ middleware と app 内 middleware 向け）。後から `options({ ... })` を足せば `ctx.options` は宣言どおりの形に収まります。`app.run()` の戻り値は**終了コード**（0 は成功）。フレームワークは `process.exit` しません — テストでアサートしやすいです。`SIGINT` / `SIGTERM` では登録済み services / lifecycle を破棄しますが、**`process.exit` は強制しません**（イベントループが空なら自然終了；未解放ハンドルは意図的にハング）。
 
 ::: warning
 失敗時に黙って return して終了コード 0 のままにしないでください — CI は成功と見なします。throw するか、run が非ゼロコードを受け取るようにしてください。
@@ -68,7 +66,6 @@ CLI に **Accept-Language はありません**。`language` は文字列のみ�
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN', // [!code highlight]
   mount: [commanders('./src/commanders')],
@@ -84,7 +81,7 @@ new ConsoleApp({
 | マッチ | method + path | コマンド名 |
 | 入力 | query / body / params | `options()` |
 | 言語 | リクエストで交渉可 | 固定のみ |
-| ライフサイクル | listen + シグナル shutdown | `run` 終了で終わり |
+| ライフサイクル | listen + シグナル shutdown → `exit` | `run` 終了で終わり；シグナルはサービス破棄のみ |
 
 業務 service、mixin middleware は両方に載せられます。運用向けの作業は Console に寄せることが多いです。DB・外部 API は Web と同様 services/ に置き、HTTP と CLI で二重保守しないでください。
 

@@ -15,14 +15,17 @@ pnpm add tsx -D
 // src/web.ts
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
-const app = new WebApp({ // [!code focus:7]
-  services,
+const app = new WebApp({
+  // [!code focus:5]
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')], // [!code highlight]
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 app.listen(3000, () => {
@@ -37,7 +40,7 @@ declare module '@aomex/web' {
 }
 ```
 
-Missing any required **services, logger, language, or proxyIP** on `new WebApp({ ... })` fails at compile time. `mount`, `shutdown`, `body`, and `envelope` are optional—omit them for framework defaults or an empty queue.
+Missing any required **logger, language, or proxyIP** on `new WebApp({ ... })` fails at compile time. `mount`, `shutdown`, `body`, and `envelope` are optional—omit them for framework defaults or an empty queue. Business services: [Service layer](/en/core/service).
 
 ::: warning
 If global `mount` uses `middleware.web` to attach fields on `ctx` but you skip the `declare module` above, values exist at runtime while TypeScript does not see them—easy to end up casting everywhere.
@@ -51,24 +54,6 @@ Open [http://localhost:3000](http://localhost:3000). Put the start command in pa
 
 Every field below lives on `new WebApp({ ... })`. Routes decide what one path does; these options decide how the whole site runs.
 
-## services
-
-`services` is the business service container: DB, mail, third-party SDKs go here. Build it with [combineServices](/en/core/service) and pass it to WebApp. Routes and middleware get the same typed instance—no `new` in every file.
-
-```typescript
-import { logger } from '@/services/logger.service';
-import { services } from '@/services';
-
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'en-US' },
-  proxyIP: { mode: 'detect' },
-});
-```
-
-Pass a **single** `combineServices(...)` return value or an **array** of containers. On shutdown, the framework calls `destroy` only on **already loaded** services—to close connections and stop polls. Do not put one-off route objects into services; those belong as action locals.
-
 ## logger
 
 `logger` is a [`Logger`](/en/core/logger) instance (`new Logger({ transports })`). Business code imports `import { logger } from '@/services/logger.service'` directly; `ctx.logger` is the **same reference**, for third-party and in-app middleware.
@@ -77,7 +62,6 @@ Pass a **single** `combineServices(...)` return value or an **array** of contain
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
@@ -92,12 +76,12 @@ Controls which language **body() / query() validation failures and built-in fram
 
 Nested properties:
 
-| Property | Where | What it does |
-| --- | --- | --- |
-| `mode` | required | `'fixed'` one language site-wide; `'dynamic'` negotiate from request headers |
-| `language` | `fixed` only | Fixed language tag (e.g. `en-US`) |
-| `header` | `dynamic` only, optional | Which request header to read; default `accept-language` |
-| `fallback` | `dynamic` only, required | Language when the header is missing or unmatched |
+| Property   | Where                    | What it does                                                                 |
+| ---------- | ------------------------ | ---------------------------------------------------------------------------- |
+| `mode`     | required                 | `'fixed'` one language site-wide; `'dynamic'` negotiate from request headers |
+| `language` | `fixed` only             | Fixed language tag (e.g. `en-US`)                                            |
+| `header`   | `dynamic` only, optional | Which request header to read; default `accept-language`                      |
+| `fallback` | `dynamic` only, required | Language when the header is missing or unmatched                             |
 
 Use hyphenated tags: `zh-CN`, `en-US` (not `zh_CN`). Aliases like `zh_CN` / `zh-cn` normalize to canonical tags.
 
@@ -118,9 +102,9 @@ Public multi-client APIs negotiate per request. Required: `fallback`. `header` m
 
 `header` picks which header and how it is parsed:
 
-| `header` | Parsing | When |
-| --- | --- | --- |
-| `'accept-language'` (default) | RFC `q` order | Browsers, standard clients |
+| `header`                          | Parsing                             | When                        |
+| --------------------------------- | ----------------------------------- | --------------------------- |
+| `'accept-language'` (default)     | RFC `q` order                       | Browsers, standard clients  |
 | `'x-language'` and custom headers | Comma-separated, usually ignore `q` | App-defined language header |
 
 Accept-Language:
@@ -157,11 +141,11 @@ Do not set language in a late middleware—body() / query() may already have fai
 
 Fills `ctx.request.ip`. Rate limits, abuse checks, and audit logs read this—wrong config means wrong identity.
 
-| Property | Where | What it does |
-| --- | --- | --- |
-| `mode` | required | `'detect'` probe common proxy headers; `'specify'` strict header + hop count |
-| `header` | `specify` only, required | Which proxy IP header to read |
-| `hops` | `specify` only, required | Number of reverse proxies in front (which segment to take) |
+| Property | Where                    | What it does                                                                 |
+| -------- | ------------------------ | ---------------------------------------------------------------------------- |
+| `mode`   | required                 | `'detect'` probe common proxy headers; `'specify'` strict header + hop count |
+| `header` | `specify` only, required | Which proxy IP header to read                                                |
+| `hops`   | `specify` only, required | Number of reverse proxies in front (which segment to take)                   |
 
 ### mode: 'detect'
 
@@ -181,22 +165,22 @@ Use this in public production. You must set both `header` and `hops`.
 
 Common `header` values:
 
-| `header` | Typical source |
-| --- | --- |
-| `x-forwarded-for` | Nginx / Caddy append (most common) |
-| `x-real-ip` | Proxy overwrite (e.g. `proxy_set_header X-Real-IP $remote_addr`) |
-| `cf-connecting-ip` | Cloudflare’s real client IP |
-| `forwarded` / `true-client-ip` / `fastly-client-ip` etc. | Other CDN / platform conventions |
+| `header`                                                 | Typical source                                                   |
+| -------------------------------------------------------- | ---------------------------------------------------------------- |
+| `x-forwarded-for`                                        | Nginx / Caddy append (most common)                               |
+| `x-real-ip`                                              | Proxy overwrite (e.g. `proxy_set_header X-Real-IP $remote_addr`) |
+| `cf-connecting-ip`                                       | Cloudflare’s real client IP                                      |
+| `forwarded` / `true-client-ip` / `fastly-client-ip` etc. | Other CDN / platform conventions                                 |
 
 Custom proxy header names are allowed too.
 
 `hops` is the reverse-proxy depth and must match real topology:
 
-| `hops` | Meaning |
-| --- | --- |
-| `0` | Ignore proxy headers; `request.ip` = `socket.remoteAddress` (direct; behind a proxy this is often the proxy itself) |
-| `1` | Single Nginx / Caddy appending `X-Forwarded-For` |
-| `2` | CDN + your Nginx both append |
+| `hops` | Meaning                                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------- |
+| `0`    | Ignore proxy headers; `request.ip` = `socket.remoteAddress` (direct; behind a proxy this is often the proxy itself) |
+| `1`    | Single Nginx / Caddy appending `X-Forwarded-For`                                                                    |
+| `2`    | CDN + your Nginx both append                                                                                        |
 
 The framework takes **n segments from the right** of the proxy header, then the leftmost valid IP—so clients cannot forge the left side. Wrong `hops` yields the previous hop’s private address or a CDN node; geo / login alerts go wrong.
 
@@ -210,12 +194,12 @@ proxyIP: {
 
 By topology:
 
-| Topology | Config |
-| --- | --- |
-| Node on the public net / direct local | `detect`, or `specify` with `hops: 0` |
-| Single Nginx → Node | `specify` + `x-forwarded-for`, `hops: 1` |
-| CDN + your Nginx | `x-forwarded-for`, `hops: 2` (adjust to real depth) |
-| Cloudflare only | `specify` + `cf-connecting-ip`, `hops: 1` |
+| Topology                              | Config                                              |
+| ------------------------------------- | --------------------------------------------------- |
+| Node on the public net / direct local | `detect`, or `specify` with `hops: 0`               |
+| Single Nginx → Node                   | `specify` + `x-forwarded-for`, `hops: 1`            |
+| CDN + your Nginx                      | `x-forwarded-for`, `hops: 2` (adjust to real depth) |
+| Cloudflare only                       | `specify` + `cf-connecting-ip`, `hops: 1`           |
 
 ```typescript
 proxyIP: {
@@ -239,12 +223,13 @@ import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:9]
-    middleware.web(async (ctx, next) => { // [!code highlight]
+  mount: [
+    // [!code focus:9]
+    middleware.web(async (ctx, next) => {
+      // [!code highlight]
       const start = Date.now();
       await next();
       const cost = Date.now() - start;
@@ -262,21 +247,32 @@ Omitting `mount` is an empty queue: the process starts, but nothing is routed.
 
 ## shutdown
 
-On `SIGTERM` / `SIGINT` (`docker stop`, Ctrl+C, K8s rolling update), WebApp **shuts down gracefully**: stop accepting new connections, drain in-flight requests, destroy services, exit with code 0.
+On `SIGTERM` / `SIGINT` (`docker stop`, Ctrl+C, K8s rolling update), WebApp **shuts down gracefully**: `onShutdown` hooks run in parallel with `server.close()` → force-disconnect on timeout → destroy `combineServices` bags and `registerLifecycle` → emit the **`exit` event**. The framework **does not** call `process.exit`—you listen for `exit` and exit yourself; leftover handles keep the process alive so lifecycle bugs surface.
 
-| Property | Required | What it does | Default |
-| --- | --- | --- | --- |
-| `timeout` | no | Max wait for in-flight requests; then force `closeAllConnections` | `5000` (ms) |
+| Property  | Required | What it does                                                      | Default     |
+| --------- | -------- | ----------------------------------------------------------------- | ----------- |
+| `timeout` | no       | Max wait for in-flight requests; then force `closeAllConnections` | `5000` (ms) |
 
 `timeout` is a **millisecond number** only (e.g. `10_000`)—not `'10s'`. Rarely changed locally; in production raise it for uploads, long polls, or slow queries.
 
 ```typescript
-shutdown: {
-  timeout: 10_000, // [!code highlight]
-},
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'en-US' },
+  proxyIP: { mode: 'detect' },
+  shutdown: {
+    timeout: 10_000, // [!code highlight]
+  },
+});
+
+app.on('exit', (code) => {
+  // [!code highlight]
+  // code: 0 on clean finish; 1 if onShutdown or service destroy failed
+  process.exit(code);
+});
 ```
 
-New requests are rejected during shutdown—LB should drain the instance before signaling. With [clusterListen](/en/advanced/cluster#clusterlisten), the primary also handles signals and coordinates workers.
+New requests are rejected during shutdown—LB should drain the instance before signaling. With [clusterListen](/en/advanced/cluster#clusterlisten), **each worker** must listen for `exit` and `process.exit`; the primary coordinates workers after its own signal.
 
 With WebSocket attached, `WebsocketApp.attach` registers a shutdown hook that drains connections in parallel with `server.close`—you do not need a second signal handler.
 
@@ -284,10 +280,10 @@ With WebSocket attached, `WebsocketApp.attach` registers a shutdown hook that dr
 
 Before upload endpoints or large JSON webhooks, check whether defaults are enough; tighten or raise them at the app level. This is the **site-wide** parse limit—separate from per-route [body()](/en/web/body) validation.
 
-| Property | What it does |
-| --- | --- |
-| `payload` | Limits for non-file bodies (JSON / urlencoded / text); whole body in memory |
-| `formData` | Limits for `multipart/form-data` uploads |
+| Property   | What it does                                                                |
+| ---------- | --------------------------------------------------------------------------- |
+| `payload`  | Limits for non-file bodies (JSON / urlencoded / text); whole body in memory |
+| `formData` | Limits for `multipart/form-data` uploads                                    |
 
 Both optional; omit for the defaults below.
 
@@ -295,8 +291,8 @@ Both optional; omit for the defaults below.
 
 Content-Types: `application/json`, `application/*+json`, `application/csp-report`, `application/x-www-form-urlencoded`, `text/*`.
 
-| Property | What it does | Default | Over limit |
-| --- | --- | --- | --- |
+| Property  | What it does                                                 | Default | Over limit   |
+| --------- | ------------------------------------------------------------ | ------- | ------------ |
 | `maxSize` | Whole-body size cap; bytes as number or strings like `'2mb'` | `'2mb'` | HTTP **413** |
 
 ```typescript
@@ -315,21 +311,21 @@ Before open webhooks or large JSON, check the default quota: the whole body is b
 
 Multipart uploads. If route `body()` declares file fields, the stricter of route vs app `formData` wins. Details: [File upload](/en/web/attach).
 
-| Property | What it does | Default |
-| --- | --- | --- |
+| Property      | What it does                          | Default                   |
+| ------------- | ------------------------------------- | ------------------------- |
 | `maxFileSize` | Per-file size cap (bytes or `'20mb'`) | `50mb` (`52428800` bytes) |
-| `maxFiles` | Max files per request | `10` |
-| `maxFields` | Max text + file fields combined | `100` |
+| `maxFiles`    | Max files per request                 | `10`                      |
+| `maxFields`   | Max text + file fields combined       | `100`                     |
 
 ```typescript
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  body: { // [!code focus:8]
+  body: {
+    // [!code focus:8]
     payload: { maxSize: '1mb' },
     formData: {
       maxFileSize: '20mb', // [!code highlight]
@@ -345,17 +341,17 @@ const app = new WebApp({
 
 When success and failure should share one JSON shell with outer HTTP fixed at **200** (real status in the body), set `envelope` on `new WebApp`. Routes still `send` / `throw`; the framework wraps before flush.
 
-| Property | Required | What it does |
-| --- | --- | --- |
-| `content` | yes | Envelope declaration tree: built-in slots / `envelope.slot` build the final JSON shape |
-| `description` | no | Description text for OpenAPI |
+| Property      | Required | What it does                                                                           |
+| ------------- | -------- | -------------------------------------------------------------------------------------- |
+| `content`     | yes      | Envelope declaration tree: built-in slots / `envelope.slot` build the final JSON shape |
+| `description` | no       | Description text for OpenAPI                                                           |
 
 `content` leaves must be built-in slots or `envelope.slot`, or nested plain objects—do not put bare `rule.string()` (no runtime value source).
 
-| Built-in slot | Runtime meaning |
-| --- | --- |
-| `envelope.success` | Whether original status was `< 400` |
-| `envelope.payload` | Response body before wrapping |
+| Built-in slot         | Runtime meaning                               |
+| --------------------- | --------------------------------------------- |
+| `envelope.success`    | Whether original status was `< 400`           |
+| `envelope.payload`    | Response body before wrapping                 |
 | `envelope.statusCode` | HTTP status before wrapping (outer stays 200) |
 
 Field names (`data`, `result`, `payload`) are yours—attach slots to whichever keys you want. Often paired with [formatError](/en/web/errors). For a bare response on some statuses, use `response({ skipEnvelope: true })`. Full rules (custom slots, auto-skip redirects / 204 / SSE): [Response envelope](/en/web/envelope).
@@ -364,14 +360,13 @@ Field names (`data`, `result`, `payload`) are yours—attach slots to whichever 
 import { rule } from '@aomex/common';
 import { envelope, formatError, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  envelope: { // [!code focus:8]
+  envelope: {
+    // [!code focus:8]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
@@ -404,10 +399,10 @@ With `envelope` set, the framework inserts wrap middleware at the outermost glob
 
 Common knobs:
 
-| Method | Often changed | What it does |
-| --- | --- | --- |
-| `http` | `keepAliveTimeout`, etc. | Keep-alive / timeouts (ms; same meaning as Node docs) |
-| `https` | `key`, `cert` (or `pfx`, …) | TLS key and cert; HTTPS will not start without them |
+| Method  | Often changed               | What it does                                          |
+| ------- | --------------------------- | ----------------------------------------------------- |
+| `http`  | `keepAliveTimeout`, etc.    | Keep-alive / timeouts (ms; same meaning as Node docs) |
+| `https` | `key`, `cert` (or `pfx`, …) | TLS key and cert; HTTPS will not start without them   |
 
 ```typescript
 app.http({ keepAliveTimeout: 65_000 }).listen(3000);
@@ -435,9 +430,9 @@ Multiple `http()` / `https()` calls create multiple Servers sharing one signal s
 
 Uncaught errors in actions / middleware `emit('error', err, ctx)`. Callback args:
 
-| Arg | Meaning |
-| --- | --- |
-| `err` | Uncaught `HttpError` (`statusCode`, `expose`, `code`, …) |
+| Arg   | Meaning                                                                      |
+| ----- | ---------------------------------------------------------------------------- |
+| `err` | Uncaught `HttpError` (`statusCode`, `expose`, `code`, …)                     |
 | `ctx` | Current request context (path, headers, services for side-channel reporting) |
 
 By default `expose` decides whether to `logger.error` (`expose: true` public 4xx stay quiet). Extra listeners are for Sentry, chat ops, and similar side channels.

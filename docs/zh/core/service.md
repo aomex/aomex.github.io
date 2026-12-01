@@ -10,7 +10,8 @@ import { Service } from '@aomex/common';
 export default class UserService extends Service {
   private cache = new Map<number, { name: string }>();
 
-  protected override async onInit(): Promise<void> { // [!code highlight]
+  protected override async onInit(): Promise<void> {
+    // [!code highlight]
     // 预热连接、读配置…
   }
 
@@ -27,9 +28,11 @@ export default class UserService extends Service {
 用工厂 + combineServices 注册；**需要进程一起来就连上的服务**写进 eager（如 Prisma / 外部 SDK）：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
-export const services = await combineServices( // [!code highlight]
+export const services = await combineServices(
+  // [!code highlight]
   {
     user: () => import('@/services/user.service'),
   },
@@ -37,34 +40,27 @@ export const services = await combineServices( // [!code highlight]
 );
 ```
 
-接到 Web 后，services 的类型直接来自 combineServices 的键名和各个 Service 的**公开方法**：await services.user.findById(1) 有完整参数、返回值补全；onInit、onDestroy、private 字段**不会**出现在 services.user 上。同步写的 Service 方法，从外面调时类型上仍按 **Promise** 走，统一写 await 即可。
+`combineServices` **创建时就会登记关停**：WebApp / ConsoleApp 收到 `SIGINT` / `SIGTERM`（以及 Console 的 `beforeExit`）时，会销毁**已加载**实例并跑 `onDestroy`。
 
-```typescript
-import { WebApp } from '@aomex/web';
-import { logger } from '@/services/logger.service';
+路由、指令或其它模块里第一次 `import { services } from '@/services'` 时，袋才会创建（含 eager）。日常用法就是业务代码按需 import，不必在入口单独写副作用 import。
 
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
+services 的类型直接来自 combineServices 的键名和各个 Service 的**公开方法**：`await services.user.findById(1)` 有完整参数、返回值补全；onInit、onDestroy、private 字段**不会**出现在 `services.user` 上。同步写的 Service 方法，从外面调时类型上仍按 **Promise** 走，统一写 await 即可。
 
 ::: tip
-别在业务里自己 new UserService() 却不交给 WebApp / ConsoleApp 的 services——关停时框架管不到，连接可能漏关。
+别在业务里自己 `new UserService()` 却不经 `combineServices`——关停时框架管不到，连接可能漏关。关停过程中再懒加载会直接抛错。
 :::
 
 路由或中间件里：
 
 ```typescript
+import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const user = await services.user.findById(1);
 logger.info(`用户已查询 ${user?.name ?? ''}`);
 ```
 
-在别的文件 import { services } from '@/services'，不必再给模块做额外增强。
+在别的文件 `import { services } from '@/services'` 即可，不必再给模块做额外增强。
 
 ## 懒加载与测试注入
 
@@ -110,7 +106,8 @@ const prisma = new PrismaClient();
 let ready: Promise<void> | undefined;
 
 function ensureReady() {
-  ready ??= registerLifecycle({ // [!code focus:7]
+  ready ??= registerLifecycle({
+    // [!code focus:7]
     onInit: () => prisma.$connect(),
     onDestroy: () => prisma.$disconnect(),
   }).catch((err) => {
@@ -125,24 +122,25 @@ function ensureReady() {
 
 已经放进 `combineServices` 的类继续用 `onInit` / `onDestroy` 即可，不必再套一层 `registerLifecycle`。
 
-## 多袋合并
+## 多袋
 
-大仓按域拆多个 combineServices 再合并交给 App：
+大仓按域拆多个 `combineServices` 即可——每调一次都会登记关停，信号到来时一并销毁。业务侧按域 `import` 对应袋：
 
 ```typescript
-import { logger } from '@/services/logger.service';
+// src/services/billing.ts
+export const billing = await combineServices({
+  invoice: () => import('@/services/invoice.service'),
+});
 
-const app = new WebApp({
-  services: [domainA, domainB], // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
+// src/services/identity.ts
+export const identity = await combineServices({
+  user: () => import('@/services/user.service'),
 });
 ```
 
-类名以 Service 结尾时，[`createRemember`](/zh/core/cache#缓存装饰器) 等会用去掉后缀后的名字区分缓存键（UserService → User）。
+入口里把会用到的袋都 import 一遍（触发创建与 eager）。类名以 Service 结尾时，[`createRemember`](/zh/core/cache#缓存装饰器) 等会用去掉后缀后的名字区分缓存键（UserService → User）。
 
-服务之间互相调用：在类里 import { services } from '@/services'，再 await services.other.method() 即可。类内 this.foo() 照常写；只有**跨类**才用 await services.other.foo()。
+服务之间互相调用：在类里 `import { services } from '@/services'`，再 `await services.other.method()` 即可。类内 `this.foo()` 照常写；只有**跨类**才用 `await services.other.foo()`。
 
 ## 下一步
 
@@ -150,3 +148,4 @@ const app = new WebApp({
 - 全站 `Logger`：[日志](/zh/core/logger)
 - 主题生产与消费：[Kafka](/zh/core/kafka)
 - 路由怎么写薄：[接口路由](/zh/web/router)
+- 关停与 `exit` 事件：[Web 应用入口 · shutdown](/zh/web/#shutdown)

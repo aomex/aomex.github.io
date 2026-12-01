@@ -8,25 +8,25 @@ outline: deep
 
 まず二層の役割を押さえます。
 
-| 層 | 役割 |
-| --- | --- |
-| **誰がプロセス／レプリカを管理するか** | Docker / K8s / PM2 / systemd / マネージドホスト… が起動数・再起動・ローリングを担当 |
-| **アプリのエントリに何を書くか** | ほとんどの場合：**1 プロセスで `app.listen` は 1 回だけ**。「単機で cluster を内蔵し、別マネージャなし」のときだけ `clusterListen` |
+| 層                                     | 役割                                                                                                                               |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **誰がプロセス／レプリカを管理するか** | Docker / K8s / PM2 / systemd / マネージドホスト… が起動数・再起動・ローリングを担当                                                |
+| **アプリのエントリに何を書くか**       | ほとんどの場合：**1 プロセスで `app.listen` は 1 回だけ**。「単機で cluster を内蔵し、別マネージャなし」のときだけ `clusterListen` |
 
 メモリ上のレート制限、memory キャッシュ、プロセス内 Map は**プロセス間で共有されません**。複数レプリカではカウントと session は Redis など外部ストアへ。 [レート制限](/ja/plugins/rate-limit) · [キャッシュ](/ja/core/cache) を参照。
 
 ## 選び方
 
-| 方式 | 向いている場面 |
-| --- | --- |
-| **リバースプロキシ + 複数インスタンス** | ベアメタル / 従来 VM：Nginx / Caddy / HAProxy の背後に複数 Node ポート |
-| **systemd**（複数 unit / テンプレート） | Linux 単機。システムサービスと同じ起停・ログで、Node 専用マネージャを使わない |
-| **PM2 `-i` / `instances`** | 単機 VM。プロセス管理・ログ集約・ゼロダウン reload |
-| **`clusterListen`** | 単機 / VM。Node 標準 `cluster` を使い、別プロセスマネージャなし |
-| **Docker Compose `scale` / Swarm + Nginx** | コンテナ化済み。同一スタックでプロキシ、DNS がレプリカをラウンドロビン |
-| **K8s `replicas` / HPA** | 本番オーケストレーション：ロールアウト、プローブ、クォータ、自動スケール |
+| 方式                                                                | 向いている場面                                                                      |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| **リバースプロキシ + 複数インスタンス**                             | ベアメタル / 従来 VM：Nginx / Caddy / HAProxy の背後に複数 Node ポート              |
+| **systemd**（複数 unit / テンプレート）                             | Linux 単機。システムサービスと同じ起停・ログで、Node 専用マネージャを使わない       |
+| **PM2 `-i` / `instances`**                                          | 単機 VM。プロセス管理・ログ集約・ゼロダウン reload                                  |
+| **`clusterListen`**                                                 | 単機 / VM。Node 標準 `cluster` を使い、別プロセスマネージャなし                     |
+| **Docker Compose `scale` / Swarm + Nginx**                          | コンテナ化済み。同一スタックでプロキシ、DNS がレプリカをラウンドロビン              |
+| **K8s `replicas` / HPA**                                            | 本番オーケストレーション：ロールアウト、プローブ、クォータ、自動スケール            |
 | **マネージドのレプリカ**（ECS/Fargate、Cloud Run、Container Apps…） | オーケストレーションを任せたい。「イメージ内単一プロセス × レプリカ数」と同じ意味論 |
-| **PaaS 水平スケール**（Fly.io、Render、Heroku dyno…） | プラットフォームが「インスタンス数」で拡張。エントリは単一プロセス listen のまま |
+| **PaaS 水平スケール**（Fly.io、Render、Heroku dyno…）               | プラットフォームが「インスタンス数」で拡張。エントリは単一プロセス listen のまま    |
 
 以下、シナリオ別に展開します。クラウドコンソールの「レプリカ / instances」も Docker / K8s と同じ原則で、ベンダーごとにコマンドは繰り返しません。
 
@@ -36,20 +36,21 @@ Docker、K8s、マネージドホスト、PaaS、systemd、Nginx 複数 upstream
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
 ```
 
-シャットダウンは [グレースフルシャットダウン](/ja/web/#shutdown) と揃えます。オーケストレータやプロセスマネージャが `SIGTERM` を送り、接続を捌いてから終了します。
+シャットダウンは [グレースフルシャットダウン](/ja/web/#shutdown) と揃えます。オーケストレータやプロセスマネージャが `SIGTERM` を送り、接続を捌いて `exit` が発火したあと、エントリで `process.exit(code)` します。
 
 ## リバースプロキシ + 複数インスタンス
 
@@ -112,22 +113,24 @@ pm2 start dist/main.js -i max
 
 PM2 / systemd 複数 unit を入れず、単機で Node 標準 `cluster` を使うときは `@aomex/web` の `clusterListen`：primary は `fork` とシグナル受信のみ、**実際の `listen` は worker だけ**。`WebApp.listen` 自体は変えず、worker 内は従来どおりのシャットダウン経路です。
 
-App の構築と `listen` を `listen` コールバックに入れます（必要なら `import` services）。primary で業務初期化を無駄に走らせないためです。
+App の構築と `listen` を `listen` コールバックに入れ、primary で業務初期化を無駄に走らせないようにします。**各 worker** は `WebApp` の `exit` を購読し自分で `process.exit(code)` する（フレームワークは自動終了しない）：
 
 ```typescript
 import { clusterListen, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-clusterListen({ // [!code focus:18]
+clusterListen({
+  // [!code focus:18]
   workers: 'max', // または具体的な数、例：4
   listen: async () => {
-    const { services } = await import('@/services');
     const app = new WebApp({
-      services,
       logger,
       language: { mode: 'fixed', language: 'zh-CN' },
       proxyIP: { mode: 'detect' },
       mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
     });
     app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
   },
@@ -136,15 +139,15 @@ clusterListen({ // [!code focus:18]
 
 `workers: 'max'` は `os.availableParallelism()` を使用。`Math.min(4, availableParallelism())` で上限をかけることもできます。primary が `SIGINT` / `SIGTERM` を受けると各 worker を `disconnect` し、終了を待ってから（タイムアウトで `SIGKILL`）`process.exit` します。
 
-| オプション | 役割 | デフォルト |
-| --- | --- | --- |
-| `workers` | 数、または `'max'` | （必須） |
-| `listen` | **worker のみ**で呼ぶ：App 構築と `listen` | （必須） |
-| `respawn` | worker が予期せず落ちたあと再 `fork` するか | `true` |
-| `respawnDelay` | 再 fork 前の待ち（ミリ秒） | `1000` |
-| `maxRespawns` | 意図しない再起動の上限；超過で primary がコード `1` で終了 | 制限なし |
-| `shutdownTimeout` | シャットダウン待ち、超過で強制終了 | `5000`（WebApp `shutdown.timeout` と同じ既定） |
-| `onListening` / `onExit` | primary で worker の listen / 終了を観察 | — |
+| オプション               | 役割                                                       | デフォルト                                     |
+| ------------------------ | ---------------------------------------------------------- | ---------------------------------------------- |
+| `workers`                | 数、または `'max'`                                         | （必須）                                       |
+| `listen`                 | **worker のみ**で呼ぶ：App 構築と `listen`                 | （必須）                                       |
+| `respawn`                | worker が予期せず落ちたあと再 `fork` するか                | `true`                                         |
+| `respawnDelay`           | 再 fork 前の待ち（ミリ秒）                                 | `1000`                                         |
+| `maxRespawns`            | 意図しない再起動の上限；超過で primary がコード `1` で終了 | 制限なし                                       |
+| `shutdownTimeout`        | シャットダウン待ち、超過で強制終了                         | `5000`（WebApp `shutdown.timeout` と同じ既定） |
+| `onListening` / `onExit` | primary で worker の listen / 終了を観察                   | —                                              |
 
 ::: warning
 リバースプロキシ複数インスタンス、systemd 複数 unit、Docker / マネージドレプリカ、K8s `replicas`、PM2 `-i`、PaaS 水平スケールを使っているときは **`clusterListen` を重ねない**。意図的シャットダウンや `disconnect` による終了は respawn されない。予期しないクラッシュだけが上記ポリシーで再起動される。

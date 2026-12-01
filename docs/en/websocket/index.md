@@ -62,16 +62,18 @@ WebSocket does not open a second listen port—it upgrades the same `http.Server
 ```typescript
 // src/web.ts — real process entry
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { ws } from '@/ws';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 const server = app.http({}); // [!code focus:3]
@@ -81,7 +83,7 @@ server.listen(3000, () => {
 });
 ```
 
-`attach` must run **before** `listen`; the same `ws` can attach only once—calling again throws. On shutdown signals the framework drains HTTP and WebSocket together; you do not write two cleanup paths.
+`attach` must run **before** `listen`; the same `ws` can attach only once—calling again throws. On shutdown signals the framework drains HTTP and WebSocket together, then emits `exit`—you do not write two cleanup paths.
 
 ::: warning
 Do not call `ws.attach(...)` at the top level of `src/ws.ts`. Console commands also import `ws`; a bare import would attach again in another process and scramble pushes.

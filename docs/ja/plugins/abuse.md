@@ -49,7 +49,6 @@ const abuse = new Abuse({ // [!code focus:18]
 });
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },

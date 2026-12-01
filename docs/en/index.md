@@ -21,7 +21,7 @@ features:
   - title: Validate input first
     details: Validators cover strings through ULID, files through Decimal. Only data that passes reaches your code, and types narrow accordingly.
   - title: Lazy-loaded services
-    details: combineServices uses dynamic import plus Proxy—init on demand, methods always return Promises, onDestroy on shutdown.
+    details: combineServices uses dynamic import plus Proxy—init on demand, methods always return Promises, registers for shutdown on create.
   - title: Batteries-included ecosystem
     details: Auth, cache, logging, rate limits, compression, CORS, Cron, OpenAPI / Swagger / Redoc—install what you need.
   - title: Node ≥ 24

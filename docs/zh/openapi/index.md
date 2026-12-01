@@ -56,7 +56,7 @@ router.get('/:id', { // [!code focus:14]
 
 ## 传入 app 生成 Document
 
-`generateOpenapi` 要的是 **`WebApp` 实例**，不再单独传一份 `mount` 数组。从 `app` 上读取全局中间件和 [响应体套壳](/zh/web/envelope)，作为 OpenAPI 注入的单一真源。
+`generateOpenapi` 要的是 **`WebApp` 实例**：从 `app` 上读取全局中间件和 [响应体套壳](/zh/web/envelope)，作为 OpenAPI 注入的单一真源。
 
 CLI、测试、脚本会 `import` 这份模块时，请把 `new WebApp(...)` 与 `app.listen(...)` **拆开**（或只在真正的进程入口 listen），否则一 import 就副作用起服、抢端口。
 
@@ -64,11 +64,9 @@ CLI、测试、脚本会 `import` 这份模块时，请把 `new WebApp(...)` 与
 // src/app.ts —— 只创建并导出，不 listen
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -91,6 +89,9 @@ export const app = new WebApp({
 // src/main.ts —— 进程入口才听端口
 import { app } from '@/app';
 
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.listen(3000);
 ```
 
@@ -211,11 +212,9 @@ router.get('/openapi.json', {
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
 import { app } from '@/app';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN',
   mount: [

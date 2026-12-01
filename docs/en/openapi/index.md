@@ -56,7 +56,7 @@ router.get('/:id', { // [!code focus:14]
 
 ## Pass app to build the Document
 
-`generateOpenapi` expects a **`WebApp` instance**—do not pass a separate `mount` array. It reads global middleware and the [response envelope](/en/web/envelope) from `app` as the single source for OpenAPI injection.
+`generateOpenapi` expects a **`WebApp` instance**: it reads global middleware and the [response envelope](/en/web/envelope) from `app` as the single source for OpenAPI injection.
 
 When CLI, tests, or scripts `import` this module, **split** `new WebApp(...)` from `app.listen(...)` (or only call `listen` in the real process entry); otherwise import side effects start the server and grab the port.
 
@@ -64,11 +64,9 @@ When CLI, tests, or scripts `import` this module, **split** `new WebApp(...)` fr
 // src/app.ts —— 只创建并导出，不 listen
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -88,9 +86,12 @@ export const app = new WebApp({
 ```
 
 ```typescript
-// src/main.ts —— 进程入口才听端口
+// src/main.ts — listen only from the process entry
 import { app } from '@/app';
 
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.listen(3000);
 ```
 
@@ -211,11 +212,9 @@ When you only need the contract as a **file** without changing the HTTP process,
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
 import { app } from '@/app';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN',
   mount: [

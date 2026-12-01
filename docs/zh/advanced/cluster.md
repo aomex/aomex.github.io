@@ -8,25 +8,25 @@ outline: deep
 
 先认清两层分工：
 
-| 层 | 干什么 |
-| --- | --- |
-| **进程 / 副本谁来管** | Docker / K8s / PM2 / systemd / 云托管… 负责起几份、挂了拉起、滚动发布 |
-| **应用入口写什么** | 绝大多数情况：**一份进程里只 `app.listen` 一次**；只有「单机自带 cluster、不另装管理器」才用 `clusterListen` |
+| 层                    | 干什么                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **进程 / 副本谁来管** | Docker / K8s / PM2 / systemd / 云托管… 负责起几份、挂了拉起、滚动发布                                        |
+| **应用入口写什么**    | 绝大多数情况：**一份进程里只 `app.listen` 一次**；只有「单机自带 cluster、不另装管理器」才用 `clusterListen` |
 
 内存限流、memory 缓存、进程内 Map **不会**跨进程共享——多副本时计数与 session 要换 Redis 等外置存储，见 [限流](/zh/plugins/rate-limit) · [缓存](/zh/core/cache)。
 
 ## 怎么选
 
-| 方式 | 适合什么 |
-| --- | --- |
-| **反向代理 + 多实例** | 裸机 / 传统 VM：Nginx / Caddy / HAProxy 后面挂多个 Node 端口 |
-| **systemd**（多 unit / 模板） | Linux 单机，想跟系统服务同一套启停与日志，不用 Node 专用进程管理器 |
-| **PM2 `-i` / `instances`** | 单机 VM，要进程管理、日志聚合、零停机重载 |
-| **`clusterListen`** | 单机 / VM，用 Node 自带 `cluster`，不另装进程管理器 |
-| **Docker Compose `scale` / Swarm + Nginx** | 已容器化；同栈反代，DNS 自动轮询副本 |
-| **K8s `replicas` / HPA** | 生产编排：滚动、探针、配额、自动扩缩 |
-| **云托管副本**（ECS/Fargate、Cloud Run、Container Apps…） | 要托管编排、少自建控制面；语义仍是「镜像内单进程 × 副本」 |
-| **PaaS 横向扩展**（Fly.io、Render、Heroku dyno…） | 平台按「实例数」扩；入口仍是单进程 listen |
+| 方式                                                      | 适合什么                                                           |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| **反向代理 + 多实例**                                     | 裸机 / 传统 VM：Nginx / Caddy / HAProxy 后面挂多个 Node 端口       |
+| **systemd**（多 unit / 模板）                             | Linux 单机，想跟系统服务同一套启停与日志，不用 Node 专用进程管理器 |
+| **PM2 `-i` / `instances`**                                | 单机 VM，要进程管理、日志聚合、零停机重载                          |
+| **`clusterListen`**                                       | 单机 / VM，用 Node 自带 `cluster`，不另装进程管理器                |
+| **Docker Compose `scale` / Swarm + Nginx**                | 已容器化；同栈反代，DNS 自动轮询副本                               |
+| **K8s `replicas` / HPA**                                  | 生产编排：滚动、探针、配额、自动扩缩                               |
+| **云托管副本**（ECS/Fargate、Cloud Run、Container Apps…） | 要托管编排、少自建控制面；语义仍是「镜像内单进程 × 副本」          |
+| **PaaS 横向扩展**（Fly.io、Render、Heroku dyno…）         | 平台按「实例数」扩；入口仍是单进程 listen                          |
 
 下面按场景展开。云厂商控制台点「副本 / instances」的，写法与 Docker / K8s 同一原则，不再逐家复述命令。
 
@@ -36,20 +36,21 @@ Docker、K8s、云托管、PaaS、systemd、Nginx 多 upstream、PM2 `-i`——�
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
 ```
 
-关停对接 [优雅关停](/zh/web/#shutdown)：编排或进程管理器发 `SIGTERM`，应用排空连接后再退出。
+关停对接 [优雅关停](/zh/web/#shutdown)：编排或进程管理器发 `SIGTERM`，应用排空连接后触发 `exit`；入口里要自己 `process.exit(code)`。
 
 ## 反向代理 + 多实例
 
@@ -112,22 +113,24 @@ pm2 start dist/main.js -i max
 
 不想装 PM2 / systemd 多 unit、又要在一台机器上用 Node 自带 `cluster` 时，用 `@aomex/web` 的 `clusterListen`：primary 只负责 `fork` / 收信号，**真正 `listen` 只在 worker 里跑**。不改 `WebApp.listen` 本身，worker 里仍走原来的关停链路。
 
-把建 App、`listen` 放进 `listen` 回调（需要时再 `import` services），避免 primary 白跑一遍业务初始化：
+把建 App、`listen` 放进 `listen` 回调，避免 primary 白跑一遍业务初始化。**每个 worker** 须监听 `WebApp` 的 `exit` 并自行 `process.exit(code)`（框架不自动退出进程）：
 
 ```typescript
 import { clusterListen, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-clusterListen({ // [!code focus:18]
+clusterListen({
+  // [!code focus:18]
   workers: 'max', // 或具体数字，如 4
   listen: async () => {
-    const { services } = await import('@/services');
     const app = new WebApp({
-      services,
       logger,
       language: { mode: 'fixed', language: 'zh-CN' },
       proxyIP: { mode: 'detect' },
       mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
     });
     app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
   },
@@ -136,15 +139,15 @@ clusterListen({ // [!code focus:18]
 
 `workers: 'max'` 用 `os.availableParallelism()`；也可以写成 `Math.min(4, availableParallelism())` 先封顶。primary 收到 `SIGINT` / `SIGTERM` 时会 `disconnect` 各 worker，等它们退出（超时 `SIGKILL`），再 `process.exit`。
 
-| 选项 | 干什么 | 默认 |
-| --- | --- | --- |
-| `workers` | 数量，或 `'max'` | （必填） |
-| `listen` | **仅 worker** 里调用：建 App 并 `listen` | （必填） |
-| `respawn` | worker 意外退出后是否再 `fork` | `true` |
-| `respawnDelay` | 再 fork 前等多少毫秒 | `1000` |
-| `maxRespawns` | 意外拉起次数上限；超限 primary 以码 `1` 关机 | 不限制 |
-| `shutdownTimeout` | 关机等多久，超时强杀 | `5000`（与 WebApp `shutdown.timeout` 默认一致） |
-| `onListening` / `onExit` | primary 上观察 worker 监听 / 退出 | — |
+| 选项                     | 干什么                                       | 默认                                            |
+| ------------------------ | -------------------------------------------- | ----------------------------------------------- |
+| `workers`                | 数量，或 `'max'`                             | （必填）                                        |
+| `listen`                 | **仅 worker** 里调用：建 App 并 `listen`     | （必填）                                        |
+| `respawn`                | worker 意外退出后是否再 `fork`               | `true`                                          |
+| `respawnDelay`           | 再 fork 前等多少毫秒                         | `1000`                                          |
+| `maxRespawns`            | 意外拉起次数上限；超限 primary 以码 `1` 关机 | 不限制                                          |
+| `shutdownTimeout`        | 关机等多久，超时强杀                         | `5000`（与 WebApp `shutdown.timeout` 默认一致） |
+| `onListening` / `onExit` | primary 上观察 worker 监听 / 退出            | —                                               |
 
 ::: warning
 已经用反向代理多实例、systemd 多 unit、Docker / 云托管副本、K8s `replicas`、PM2 `-i` 或 PaaS 横向扩展时，**不要再**套 `clusterListen`。主动关机、`disconnect` 导致的退出不会 respawn；只有意外挂掉才会按上面的策略拉起。

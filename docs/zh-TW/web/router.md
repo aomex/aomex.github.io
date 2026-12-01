@@ -36,12 +36,12 @@ router.get('/users/count', {
 import { routers, WebApp } from '@aomex/web';
 
 new WebApp({
-  // services、logger、language、proxyIP …
+  // logger、language、proxyIP …
   mount: [routers('./src/routers')], // [!code highlight]
 });
 ```
 
-測試或特性開關時，可傳具體實例，不必掃目錄：
+測試或特性開關時，可傳具體例項，不必掃目錄：
 
 ```typescript
 import { userRouter } from '@/routers/user';
@@ -50,7 +50,7 @@ import { postRouter } from '@/routers/post';
 mount: [routers([userRouter, postRouter])],
 ```
 
-單條路由的 mount 裡掛了 query() / body() / params() / response() 後，action 裡的 ctx 會合並對應欄位型別。**方法級** mount 隻影響當前介面；**路由級** `Router({ mount: [...] })` 對該檔案內所有方法生效。
+單條路由的 mount 裡掛了 query() / body() / params() / response() 後，action 裡的 ctx 會合並對應欄位型別。**方法級** mount 只影響當前介面；**路由級** `Router({ mount: [...] })` 對該檔案內所有方法生效。
 
 ```typescript
 router.get('/users', { // [!code focus:11]
@@ -96,7 +96,7 @@ router.get('/:id', {
 });
 ```
 
-最終路徑 = prefix + 註冊時的 uri（多餘斜槓會歸一）。聯調 404 時別隻看 `router.get('/:id')`，要先拼上 prefix 全路徑。
+最終路徑 = prefix + 註冊時的 uri（多餘斜槓會歸一）。聯調 404 時別只看 `router.get('/:id')`，要先拼上 prefix 全路徑。
 
 OpenAPI 按域分組用 `Router({ docs: { tags: ['User'] } })`；單路由 `docs.summary` 可覆蓋。
 

@@ -10,7 +10,8 @@ import { Service } from '@aomex/common';
 export default class UserService extends Service {
   private cache = new Map<number, { name: string }>();
 
-  protected override async onInit(): Promise<void> { // [!code highlight]
+  protected override async onInit(): Promise<void> {
+    // [!code highlight]
     // прогрев подключения, чтение конфига…
   }
 
@@ -27,9 +28,11 @@ export default class UserService extends Service {
 Регистрация через фабрики + `combineServices`. **Сервисы, которые должны подключиться при старте процесса**, — в eager (Prisma, внешние SDK):
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
-export const services = await combineServices( // [!code highlight]
+export const services = await combineServices(
+  // [!code highlight]
   {
     user: () => import('@/services/user.service'),
   },
@@ -37,31 +40,24 @@ export const services = await combineServices( // [!code highlight]
 );
 ```
 
-После передачи в Web тип `services` идёт из ключей combineServices и **публичных методов** каждого Service: `await services.user.findById(1)` с полным дополнением аргументов и результата; `onInit`, `onDestroy`, private **не** на `services.user`. Синхронные методы снаружи типизируются как **Promise** — пишите `await`.
+`combineServices` **регистрируется на shutdown при создании**: по `SIGINT` / `SIGTERM` (и `beforeExit` у Console) WebApp / ConsoleApp уничтожают **уже загруженные** экземпляры и вызывают `onDestroy`.
 
-```typescript
-import { WebApp } from '@aomex/web';
-import { logger } from '@/services/logger.service';
+Мешок (включая eager) создаётся при первом `import { services } from '@/services'` из маршрута, команды или другого модуля. В обычном коде импортируйте там, где нужно — побочный import во входном файле не обязателен.
 
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
+Тип `services` идёт из ключей combineServices и **публичных методов** каждого Service: `await services.user.findById(1)` с полным дополнением аргументов и результата; `onInit`, `onDestroy`, private **не** на `services.user`. Синхронные методы снаружи типизируются как **Promise** — пишите `await`.
 
 ::: tip
-Не делайте `new UserService()` в коде без передачи в `services` WebApp / ConsoleApp — при shutdown фреймворк не закроет ресурсы.
+Не делайте `new UserService()` в обход `combineServices` — при shutdown фреймворк не закроет такие соединения. Ленивая загрузка во время shutdown бросает исключение.
 :::
 
 В маршруте или middleware:
 
 ```typescript
+import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const user = await services.user.findById(1);
-logger.info(`用户已查询 ${user?.name ?? ''}`);
+logger.info(`Пользователь запрошен ${user?.name ?? ''}`);
 ```
 
 В других файлах: `import { services } from '@/services'`, без дополнительного augmentation модуля.
@@ -110,7 +106,8 @@ const prisma = new PrismaClient();
 let ready: Promise<void> | undefined;
 
 function ensureReady() {
-  ready ??= registerLifecycle({ // [!code focus:7]
+  ready ??= registerLifecycle({
+    // [!code focus:7]
     onInit: () => prisma.$connect(),
     onDestroy: () => prisma.$disconnect(),
   }).catch((err) => {
@@ -125,22 +122,23 @@ function ensureReady() {
 
 Классы уже в `combineServices` живут на `onInit` / `onDestroy` без лишнего `registerLifecycle`.
 
-## Слияние нескольких мешков
+## Несколько мешков
 
-В крупном репо — несколько combineServices по доменам, затем массив в App:
+В крупном репо разбейте по доменам на несколько `combineServices` — каждый вызов регистрируется на shutdown и уничтожается по сигналу. Импортируйте нужные мешки по домену:
 
 ```typescript
-import { logger } from '@/services/logger.service';
+// src/services/billing.ts
+export const billing = await combineServices({
+  invoice: () => import('@/services/invoice.service'),
+});
 
-const app = new WebApp({
-  services: [domainA, domainB], // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
+// src/services/identity.ts
+export const identity = await combineServices({
+  user: () => import('@/services/user.service'),
 });
 ```
 
-Для имён, оканчивающихся на Service, [`createRemember`](/ru/core/cache#декоратор-кэша) и подобное берут имя без суффикса в ключах кэша (UserService → User).
+В entry импортируйте все используемые мешки (чтобы сработали create и eager). Для имён, оканчивающихся на Service, [`createRemember`](/ru/core/cache#декоратор-кэша) и подобное берут имя без суффикса в ключах кэша (UserService → User).
 
 Межсервисные вызовы: в классе `import { services } from '@/services'`, `await services.other.method()`. Внутри класса — `this.foo()`; **между классами** — `await services.other.foo()`.
 
@@ -148,4 +146,6 @@ const app = new WebApp({
 
 - Общий `Caching`, `createRemember`: [кэш](/ru/core/cache)
 - Общий `Logger`: [логирование](/ru/core/logger)
+- Топики produce/consume: [Kafka](/ru/core/kafka)
 - Тонкие маршруты: [маршрутизация](/ru/web/router)
+- Shutdown и событие `exit`: [вход Web · shutdown](/ru/web/#shutdown)

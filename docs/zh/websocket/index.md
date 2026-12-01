@@ -62,16 +62,18 @@ WebSocket 不能自己再开一个端口听——它要借 Web 那个 `http.Serv
 ```typescript
 // src/web.ts —— 真正启动进程的入口
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { ws } from '@/ws';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 const server = app.http({}); // [!code focus:3]
@@ -81,7 +83,7 @@ server.listen(3000, () => {
 });
 ```
 
-`attach` 必须在 `listen` **之前**；同一份 `ws` 只能 attach 一次，再调会直接抛错。进程收到关停信号时，框架会一边关 HTTP，一边把 WebSocket 连接排空，你不用自己写两套清理。
+`attach` 必须在 `listen` **之前**；同一份 `ws` 只能 attach 一次，再调会直接抛错。进程收到关停信号时，框架会一边关 HTTP，一边把 WebSocket 连接排空，最后触发 `exit`——你不用自己写两套清理。
 
 ::: warning
 别在 `src/ws.ts` 模块顶层写 `ws.attach(...)`。Console 指令也会 import `ws`，一 import 就会再走一遍 attach，两个进程各搞各的，推送全乱。

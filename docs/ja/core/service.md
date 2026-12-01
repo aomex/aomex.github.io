@@ -10,7 +10,8 @@ import { Service } from '@aomex/common';
 export default class UserService extends Service {
   private cache = new Map<number, { name: string }>();
 
-  protected override async onInit(): Promise<void> { // [!code highlight]
+  protected override async onInit(): Promise<void> {
+    // [!code highlight]
     // 接続ウォームアップ、設定読み込み…
   }
 
@@ -27,9 +28,11 @@ export default class UserService extends Service {
 ファクトリ + `combineServices` で登録。**プロセス起動と同時に繋ぎたいサービス**は eager に（Prisma / 外部 SDK など）：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
-export const services = await combineServices( // [!code highlight]
+export const services = await combineServices(
+  // [!code highlight]
   {
     user: () => import('@/services/user.service'),
   },
@@ -37,31 +40,24 @@ export const services = await combineServices( // [!code highlight]
 );
 ```
 
-Web に渡すと、`services` の型は combineServices のキー名と各 Service の**公開メソッド**から直接決まります：`await services.user.findById(1)` は引数・戻り値が補完されます。`onInit`、`onDestroy`、private フィールドは **services.user に出ません**。同期メソッドでも外から呼ぶ型上は **Promise** として統一し、`await` で書きます。
+`combineServices` は**作成時にシャットダウンへ登録**します：`SIGINT` / `SIGTERM`（Console は `beforeExit` も）を受けると、WebApp / ConsoleApp は**読み込み済み**インスタンスを破棄し `onDestroy` を実行します。
 
-```typescript
-import { WebApp } from '@aomex/web';
-import { logger } from '@/services/logger.service';
+袋（eager 含む）は、ルート・コマンドなどから初めて `import { services } from '@/services'` したときに作られます。普段は使う側で import すればよく、エントリに副作用 import を置く必要はありません。
 
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
+`services` の型は combineServices のキー名と各 Service の**公開メソッド**から決まります：`await services.user.findById(1)` は引数・戻り値が補完されます。`onInit`、`onDestroy`、private フィールドは **services.user に出ません**。同期メソッドでも外から呼ぶ型上は **Promise** として統一し、`await` で書きます。
 
 ::: tip
-業務内で `new UserService()` だけして WebApp / ConsoleApp の `services` に渡さないと、シャットダウン時にフレームワークが追えず接続漏れの原因になります。
+業務内で `new UserService()` だけして `combineServices` を経由しないと、シャットダウン時にフレームワークが追えず接続漏れの原因になります。シャットダウン中の遅延読み込みは即 throw します。
 :::
 
 ルートやミドルウェア内：
 
 ```typescript
+import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const user = await services.user.findById(1);
-logger.info(`用户已查询 ${user?.name ?? ''}`);
+logger.info(`ユーザー照会 ${user?.name ?? ''}`);
 ```
 
 別ファイルでは `import { services } from '@/services'` で十分。モジュール拡張は不要です。
@@ -110,7 +106,8 @@ const prisma = new PrismaClient();
 let ready: Promise<void> | undefined;
 
 function ensureReady() {
-  ready ??= registerLifecycle({ // [!code focus:7]
+  ready ??= registerLifecycle({
+    // [!code focus:7]
     onInit: () => prisma.$connect(),
     onDestroy: () => prisma.$disconnect(),
   }).catch((err) => {
@@ -125,22 +122,23 @@ function ensureReady() {
 
 `combineServices` に入れたクラスは `onInit` / `onDestroy` のままでよく、`registerLifecycle` を重ねる必要はありません。
 
-## 複数袋のマージ
+## 複数袋
 
-大規模リポジトリでドメインごとに combineServices を分け、App にマージ：
+大規模リポジトリではドメインごとに `combineServices` を分けます——呼び出しごとにシャットダウンへ登録し、シグナル時にまとめて破棄。業務側はドメインごとに袋を `import` します：
 
 ```typescript
-import { logger } from '@/services/logger.service';
+// src/services/billing.ts
+export const billing = await combineServices({
+  invoice: () => import('@/services/invoice.service'),
+});
 
-const app = new WebApp({
-  services: [domainA, domainB], // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
+// src/services/identity.ts
+export const identity = await combineServices({
+  user: () => import('@/services/user.service'),
 });
 ```
 
-クラス名が `Service` 終わりのとき、[`createRemember`](/ja/core/cache#キャッシュデコレータ) などはサフィックス除去後の名前でキャッシュキーを区別します（UserService → User）。
+エントリでは使う袋をすべて import する（作成と eager を走らせる）。クラス名が `Service` 終わりのとき、[`createRemember`](/ja/core/cache#キャッシュデコレータ) などはサフィックス除去後の名前でキャッシュキーを区別します（UserService → User）。
 
 サービス間呼び出し：クラス内で `import { services } from '@/services'` し `await services.other.method()`。クラス内 `this.foo()` はそのまま；**クラス跨ぎ**だけ `await services.other.foo()`。
 
@@ -148,4 +146,6 @@ const app = new WebApp({
 
 - 共有 `Caching`、`createRemember`：[キャッシュ](/ja/core/cache)
 - 全站 `Logger`：[ログ](/ja/core/logger)
+- トピックの生産・消費：[Kafka](/ja/core/kafka)
 - ルートを薄く：[ルーティング](/ja/web/router)
+- シャットダウンと `exit` イベント：[Web アプリ入口 · shutdown](/ja/web/#shutdown)

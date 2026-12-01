@@ -15,15 +15,17 @@ pnpm add tsx -D
 // src/web.ts
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  // [!code focus:7]
-  services,
+  // [!code focus:5]
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')], // [!code highlight]
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 app.listen(3000, () => {
@@ -38,7 +40,7 @@ declare module '@aomex/web' {
 }
 ```
 
-Пропуск **services, logger, language, proxyIP** в `new WebApp({ ... })` — сразу ошибка компиляции. `mount`, `shutdown`, `body`, `envelope` необязательны: без них — дефолты фреймворка или пустая очередь.
+Пропуск **logger, language, proxyIP** в `new WebApp({ ... })` — сразу ошибка компиляции. `mount`, `shutdown`, `body`, `envelope` необязательны: без них — дефолты фреймворка или пустая очередь. Бизнес-сервисы: [сервисный слой](/ru/core/service).
 
 ::: warning
 Если в глобальном `mount` через `middleware.web` повесили поля на `ctx`, а `declare module` выше не написали — в рантайме значения есть, в типах нет, в бизнес-коде придётся везде писать `as`.
@@ -52,24 +54,6 @@ node --import tsx/esm --watch src/web.ts
 
 Все поля ниже настраиваются в `new WebApp({ ... })`. Маршруты отвечают за «что делать на пути»; здесь — «как крутится весь сайт».
 
-## services
-
-`services` — контейнер бизнес-сервисов: БД, почта, сторонние SDK. Собери через [combineServices](/ru/core/service) и передай в WebApp. Маршруты и middleware получают те же экземпляры через расширение типов, без повторного `new` в каждом файле.
-
-```typescript
-import { logger } from '@/services/logger.service';
-import { services } from '@/services';
-
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
-
-Можно передать **один** результат `combineServices(...)` или **массив** (несколько контейнеров). При остановке процесса фреймворк вызывает `destroy` только у **уже загруженных** сервисов — закрыть соединения, остановить опрос. Не клади в `services` одноразовые объекты «только для одного маршрута» — это локальные переменные в `action`.
-
 ## logger
 
 `logger` — экземпляр [`Logger`](/ru/core/logger) (`new Logger({ transports })`). В коде — `import { logger } from '@/services/logger.service'`; `ctx.logger` — **та же ссылка**, для сторонних и внутренних middleware.
@@ -78,7 +62,6 @@ const app = new WebApp({
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -240,7 +223,6 @@ import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -265,7 +247,7 @@ const app = new WebApp({
 
 ## shutdown
 
-На `SIGTERM` / `SIGINT` (например `docker stop`, Ctrl+C, rolling в K8s) WebApp делает **graceful shutdown**: перестаёт принимать новые соединения, ждёт завершения текущих запросов, уничтожает services, выходит с кодом 0.
+На `SIGTERM` / `SIGINT` (например `docker stop`, Ctrl+C, rolling в K8s) WebApp делает **graceful shutdown**: хуки `onShutdown` параллельно с `server.close()` → по таймауту принудительный разрыв → уничтожение зарегистрированных мешков `combineServices` и `registerLifecycle` → событие **`exit`**. Фреймворк **не** вызывает `process.exit` — слушайте `exit` и выходите сами; незакрытые хендлы держат процесс живым, чтобы проявились ошибки жизненного цикла.
 
 | Свойство  | Обяз. | Назначение                                                            | По умолчанию |
 | --------- | ----- | --------------------------------------------------------------------- | ------------ |
@@ -274,12 +256,23 @@ const app = new WebApp({
 `timeout` — только **число миллисекунд** (например `10_000`), не строка `'10s'`. Локально редко меняют; на проде с upload, long poll и медленными запросами увеличь под худший кейс.
 
 ```typescript
-shutdown: {
-  timeout: 10_000, // [!code highlight]
-},
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  shutdown: {
+    timeout: 10_000, // [!code highlight]
+  },
+});
+
+app.on('exit', (code) => {
+  // [!code highlight]
+  // code: 0 при чистом завершении; 1 если onShutdown или destroy сервисов failed
+  process.exit(code);
+});
 ```
 
-Во время shutdown новые запросы не принимаются — балансировщик сначала снимает инстанс, потом шлёт сигнал. С [clusterListen](/ru/advanced/cluster#clusterlisten) primary тоже ловит сигнал и координирует workers.
+Во время shutdown новые запросы не принимаются — балансировщик сначала снимает инстанс, потом шлёт сигнал. С [clusterListen](/ru/advanced/cluster#clusterlisten) **каждый worker** слушает `exit` и вызывает `process.exit`; primary координирует workers после своего сигнала.
 
 При подключённом WebSocket `WebsocketApp.attach` регистрирует хук shutdown и параллельно с `server.close` сливает соединения — отдельно вешать сигналы не нужно.
 
@@ -328,7 +321,6 @@ Multipart upload. Если на маршруте `body()` объявляет ф�
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -368,10 +360,8 @@ const app = new WebApp({
 import { rule } from '@aomex/common';
 import { envelope, formatError, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -434,7 +424,7 @@ app
 
 На проде TLS чаще на Nginx / Caddy с прокси на Node HTTP — настрой `proxyIP` точно.
 
-Повторные вызовы `http()` / `https()` создают несколько Server с общим shutdown по сигналам; `destroy` у services — когда закроется последний Server. Docker scale, K8s, PM2, `clusterListen` — [кластер и масштаб](/ru/advanced/cluster).
+Повторные вызовы `http()` / `https()` создают несколько Server с общим shutdown по сигналам; зарегистрированные services / lifecycle уничтожаются при закрытии последнего Server. Docker scale, K8s, PM2, `clusterListen` — [кластер и масштаб](/ru/advanced/cluster).
 
 ## app.on('error')
 

@@ -21,7 +21,7 @@ features:
   - title: 入力を先に検証してからビジネスへ
     details: バリデータは文字列から ULID、ファイルから Decimal までをカバー。通過したデータだけがコードに入り、型も絞り込まれる。
   - title: サービス層の遅延ロード
-    details: combineServices は動的 import と Proxy で、必要なときだけ初期化。メソッドはすべて Promise で、停止時に自動 onDestroy。
+    details: combineServices は動的 import と Proxy：必要なときだけ初期化、メソッドはすべて Promise、作成時にシャットダウンへ登録。
   - title: すぐ使えるエコシステム
     details: 認証、キャッシュ、ログ出力、レート制限、圧縮、CORS、Cron、OpenAPI / Swagger / Redoc——必要なものだけインストールすればよい。
   - title: Node ≥ 24

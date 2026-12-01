@@ -21,7 +21,7 @@ features:
   - title: 输入先验，再谈业务
     details: 验证器覆盖字符串到 ULID、文件到 Decimal。过关的数据才进入你的代码，类型也随之收窄。
   - title: 服务层懒加载
-    details: combineServices 用动态 import + Proxy：按需初始化，方法一律 Promise，关停时自动 onDestroy。
+    details: combineServices 用动态 import + Proxy：按需初始化，方法一律 Promise，创建时登记关停。
   - title: 开箱生态
     details: 鉴权、缓存、日志出口、限流、压缩、CORS、Cron、OpenAPI / Swagger / Redoc——按需安装即可。
   - title: Node ≥ 24

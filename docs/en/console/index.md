@@ -4,7 +4,7 @@ outline: deep
 
 # Console app entry
 
-Build a terminal command entry that **shares** services, logger, and validators with Web, but runs as `aomex <command>`. Good for migrations, cache warm-up, OpenAPI export, Cron—exit when done without holding an HTTP port.
+Build a terminal command entry that **shares** the services bag, logger, and validators with Web, but the stage is `aomex <command>`. Fits migrations, cache warm-ups, OpenAPI dump, Cron—run and exit, no HTTP port.
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
@@ -13,7 +13,6 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 ```typescript
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const commander = new Commander();
 commander.create('hello', {
@@ -22,8 +21,7 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:6]
-  services,
+const app = new ConsoleApp({ // [!code focus:5]
   logger, // [!code highlight]
   language: 'en-US',
   mount: [commanders([commander])], // [!code highlight]
@@ -44,15 +42,15 @@ declare module '@aomex/console' {
 npx aomex hello
 ```
 
-Use the imported `logger` above in app code (same reference as `ctx.logger`; `ctx.logger` is for third-party and in-app middleware). With `options({ ... })`, `ctx.options` narrows to your declared shape. `app.run()` returns an **exit code** (0 success); the framework does not call `process.exit` for you—easy to assert in tests.
+Business code uses the imported `logger` directly (same reference as `ctx.logger`; `ctx.logger` is for third-party and in-app middleware). With `options({ ... })`, `ctx.options` matches your shape. `app.run()` returns an **exit code** (0 = success); the framework does not call `process.exit` for you—easy to assert in tests. On `SIGINT` / `SIGTERM` it destroys registered services / lifecycles and still **does not** force `process.exit` (empty event loop exits naturally; leftover handles hang on purpose).
 
 ::: warning
-On failure, do not silently `return` with exit code 0—CI will treat it as success. Throw or ensure `run` sees a non-zero code.
+Do not silently `return` on failure with exit code 0—CI treats that as success. Throw or let `run` return a non-zero code.
 :::
 
-## Passing a subcommand to `run`
+## run with an explicit command
 
-`app.run()` parses and runs one command, returning the exit code. With no args it reads `process.argv` (like `npx aomex cache:warm` in the shell); in tests or scripts you can pass the command name and args directly:
+`app.run()` parses and runs one command, returning the exit code. With no args it reads `process.argv` (same as `npx aomex cache:warm`); tests and scripts can pass the command name and args without mutating argv:
 
 ```typescript
 await app.run();
@@ -62,35 +60,34 @@ await app.run('export', '--out', 'a.csv');
 
 ## language
 
-CLI has **no** `Accept-Language`; `language` must be a string (e.g. `zh-CN`, `en-US`), same effect as Web `fixed`: `options()` validation errors and framework messages use that locale. Do not pass Web’s `{ mode, header }` object.
+CLI has **no** Accept-Language: `language` is a string only (`en-US`, `zh-CN`), like Web’s fixed mode—`options()` failures and framework messages use that one language. Do not pass Web’s `{ mode, header }` object.
 
 ```typescript
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
-  language: 'zh-CN', // [!code highlight]
+  language: 'en-US', // [!code highlight]
   mount: [commanders('./src/commanders')],
 });
 ```
 
-Use hyphenated locale codes, not `zh_CN`. For Web header negotiation see [Web app entry · language](/en/web/#language). Your own copy still lives in [Advanced: app i18n](/en/advanced/i18n).
+Use hyphenated codes, not `en_US`. For Web negotiation see [Web app entry · language](/en/web/#language). Product copy still goes through [Advanced: business i18n](/en/advanced/i18n).
 
-## Web vs Console
+## Compared with Web
 
 | | Web | Console |
 | --- | --- | --- |
 | Match | method + path | command name |
 | Input | query / body / params | `options()` |
 | Language | can negotiate per request | fixed only |
-| Lifecycle | listen + signal shutdown | ends when `run` finishes |
+| Lifecycle | listen + signal shutdown → `exit` | `run` finishes the job; signals only destroy services |
 
-Business services and mixin middleware work on both sides. Put ops-style work on Console. DB and third-party calls belong in `services/` like Web—do not maintain two copies for HTTP and CLI.
+Business services and mixin middleware work on both sides. Put ops-facing work on Console. Keep DB / third-party access in [services](/en/core/service)/—do not maintain separate HTTP and CLI stacks.
 
 ## Next steps
 
-- [Command routing](/en/console/commander)
-- [Input options](/en/console/options)
+- [Commands](/en/console/commander)
+- [CLI options](/en/console/options)
 - [Generate OpenAPI](/en/openapi/)
 - [Cron](/en/plugins/cron)

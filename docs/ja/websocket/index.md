@@ -62,26 +62,27 @@ WebSocket は単独ポートで listen しない——Web の `http.Server` で�
 ```typescript
 // src/web.ts — プロセス起動の入口
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { ws } from '@/ws';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
 
-const server = app.http({}); // [!code focus:3]
+const server = app.http({}); // [!code focus:5]
 ws.attach(app, server); // [!code highlight]
+app.on('exit', (code) => {
+  process.exit(code);
+});
 server.listen(3000, () => {
-  console.log('HTTP + WebSocket 已启动');
+  console.log('HTTP + WebSocket started');
 });
 ```
 
-`attach` は `listen` **より前**。同じ `ws` は一度だけ attach、再呼び出しは throw。シャットダウン時は HTTP と同時に WebSocket を排水——二重クリーンアップは不要。
+`attach` は `listen` **より前**。同じ `ws` は一度だけ attach、再呼び出しは throw。シャットダウン時は HTTP と同時に WebSocket を排水し、最後に `exit` が発火——二重クリーンアップは不要。
 
 ::: warning
 `src/ws.ts` のモジュールトップで `ws.attach(...)` を書かない。Console も `ws` を import し、import 時に再 attach するとプロセスごとに乱れ、push が壊れる。

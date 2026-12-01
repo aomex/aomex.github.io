@@ -4,7 +4,7 @@ outline: deep
 
 # 日誌
 
-用 `new Logger({ transports })` 宣告往哪兒打；把**同一個實例**傳給 Web / Console / WebSocket 的 `logger`。首次寫日誌時懶連線，關停時經內部 `registerLifecycle` 自動銷毀。
+用 `new Logger({ transports })` 宣告往哪兒打；把**同一個例項**傳給 Web / Console / WebSocket 的 `logger`。首次寫日誌時懶連線，關停時經內部 `registerLifecycle` 自動銷燬。
 
 ```bash
 pnpm add @aomex/logger
@@ -28,10 +28,8 @@ export const logger = new Logger({ // [!code focus:9]
 ```typescript
 import { WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 new WebApp({
-  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },

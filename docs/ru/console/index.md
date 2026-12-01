@@ -13,7 +13,6 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 ```typescript
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const commander = new Commander();
 commander.create('hello', {
@@ -23,7 +22,6 @@ commander.create('hello', {
 });
 
 const app = new ConsoleApp({ // [!code focus:6]
-  services,
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
@@ -44,7 +42,7 @@ declare module '@aomex/console' {
 npx aomex hello
 ```
 
-В бизнес-коде используйте импортированный `logger` (тот же объект, что `ctx.logger`; `ctx.logger` — для стороннего middleware и middleware внутри app). После `options({ ... })` `ctx.options` сойдётся с объявленной формой. `app.run()` возвращает **код выхода** (0 — успех); фреймворк сам `process.exit` не вызывает — удобно в тестах.
+В бизнес-коде используйте импортированный `logger` (тот же объект, что `ctx.logger`; `ctx.logger` — для стороннего middleware и middleware внутри app). После `options({ ... })` `ctx.options` сойдётся с объявленной формой. `app.run()` возвращает **код выхода** (0 — успех); фреймворк сам `process.exit` не вызывает — удобно в тестах. По `SIGINT` / `SIGTERM` уничтожаются зарегистрированные services / lifecycle, но **`process.exit` не форсируется** (пустой event loop завершится сам; незакрытые хендлы специально оставляют процесс висеть).
 
 ::: warning
 При ошибке не делайте тихий return с кодом 0 — CI посчитает успехом. Бросайте исключение или добейтесь ненулевого кода от run.
@@ -68,7 +66,6 @@ await app.run('export', '--out', 'a.csv');
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN', // [!code highlight]
   mount: [commanders('./src/commanders')],
@@ -84,7 +81,7 @@ new ConsoleApp({
 | Совпадение | method + path | имя команды |
 | Ввод | query / body / params | `options()` |
 | Язык | можно по запросу | только фиксированный |
-| Жизненный цикл | listen + сигналы | завершение после `run` |
+| Жизненный цикл | listen + сигналы → `exit` | после `run`; сигналы только destroy сервисов |
 
 Бизнес-сервисы и mixin-middleware работают в обоих сценах. Операционные задачи чаще в Console. Доступ к БД и внешним API — в services/, как в Web, без двух параллельных наборов.
 

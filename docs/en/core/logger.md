@@ -28,10 +28,8 @@ export const logger = new Logger({ // [!code focus:9]
 ```typescript
 import { WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 new WebApp({
-  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },

@@ -89,7 +89,6 @@ Parsing is two layers: **WebApp.body.formData** sets site defaults (per-file siz
 import { logger } from '@/services/logger.service';
 
 new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },

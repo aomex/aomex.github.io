@@ -164,7 +164,7 @@ Pass the **same `WebApp` (`app`) with `envelope` configured** to `generateOpenap
 
 When one operation has both a skipped `200` and wrapped success/error branches, the generator builds `oneOf` on that `200` `application/json` between bare and wrapped schemas; other media (e.g. `text/html`) stay as declared.
 
-`envelope.description` lands on the collapsed `200` response docs. Do not hand-copy a `mount` array or omit `app`—contract stays “201 + bare body” while production is “200 + wrapper”. See [Generate OpenAPI](/en/openapi/).
+`envelope.description` lands on the collapsed `200` response docs. Pass this same `app` (with envelope configured) into generation—omit it and the contract stays “201 + bare body” while production is “200 + wrapper”. See [Generate OpenAPI](/en/openapi/).
 
 ## Next steps
 

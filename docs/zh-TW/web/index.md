@@ -15,14 +15,17 @@ pnpm add tsx -D
 // src/web.ts
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
-const app = new WebApp({ // [!code focus:7]
-  services,
+const app = new WebApp({
+  // [!code focus:5]
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')], // [!code highlight]
+});
+
+app.on('exit', (code) => {
+  process.exit(code);
 });
 
 app.listen(3000, () => {
@@ -37,7 +40,7 @@ declare module '@aomex/web' {
 }
 ```
 
-`new WebApp({ ... })` 裡漏掉 **services、logger、language、proxyIP** 任一必填項，編譯器會直接報錯。`mount`、`shutdown`、`body`、`envelope` 是可選的——不寫就用框架預設或空佇列。
+`new WebApp({ ... })` 裡漏掉 **logger、language、proxyIP** 任一必填項，編譯器會直接報錯。`mount`、`shutdown`、`body`、`envelope` 是可選的——不寫就用框架預設或空佇列。業務服務見 [服務層](/zh-TW/core/service)。
 
 ::: warning
 全域性 mount 裡用 `middleware.web` 往 ctx 掛了欄位，卻沒寫上面的 `declare module` 時，執行時有值、型別裡沒有，業務裡容易到處 as。
@@ -51,24 +54,6 @@ node --import tsx/esm --watch src/web.ts
 
 下面欄位都在 `new WebApp({ ... })` 裡動。路由只管「這條路徑做什麼」；這些是「整站怎麼跑」。
 
-## services
-
-`services` 是業務服務容器：查庫、發信、調第三方 SDK 都掛在這裡，用 [combineServices](/zh-TW/core/service) 組裝後交給 WebApp。路由和中介軟體通過型別增強拿到同一份例項，不必在每個檔案裡再 `new` 一遍。
-
-```typescript
-import { logger } from '@/services/logger.service';
-import { services } from '@/services';
-
-const app = new WebApp({
-  services, // [!code highlight]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-});
-```
-
-可以傳**單個** `combineServices(...)` 返回值，也可以傳**陣列**（多份容器拼在一起）。程序關停時，框架只對**已載入**的服務調 `destroy`，用來關連線、停輪詢。別把「只在某條路由用一次」的臨時物件塞進 services——那是 action 區域性變數的事。
-
 ## logger
 
 `logger` 是 [`Logger`](/zh-TW/core/logger) 例項（`new Logger({ transports })`）。業務程式碼直接 `import { logger } from '@/services/logger.service'`；`ctx.logger` 與它是**同一引用**，留給第三方中介軟體和 app 內中介軟體用。
@@ -77,7 +62,6 @@ const app = new WebApp({
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -92,12 +76,12 @@ const app = new WebApp({
 
 物件裡有這些子屬性：
 
-| 子屬性 | 出現在 | 做什麼 |
-| --- | --- | --- |
-| `mode` | 必填 | `'fixed'` 整站一種語；`'dynamic'` 按請求頭協商 |
-| `language` | 僅 `fixed` | 固定使用的語言碼（如 `zh-CN`） |
-| `header` | 僅 `dynamic`，可選 | 讀哪個請求頭；預設 `accept-language` |
-| `fallback` | 僅 `dynamic`，必填 | 頭缺失或都不認識時的兜底語言碼 |
+| 子屬性     | 出現在             | 做什麼                                         |
+| ---------- | ------------------ | ---------------------------------------------- |
+| `mode`     | 必填               | `'fixed'` 整站一種語；`'dynamic'` 按請求頭協商 |
+| `language` | 僅 `fixed`         | 固定使用的語言碼（如 `zh-CN`）                 |
+| `header`   | 僅 `dynamic`，可選 | 讀哪個請求頭；預設 `accept-language`           |
+| `fallback` | 僅 `dynamic`，必填 | 頭缺失或都不認識時的兜底語言碼                 |
 
 語言碼寫連字元：`zh-CN`、`en-US`（別寫 `zh_CN`）。`zh_CN`、`zh-cn` 等別名會歸一到規範碼。
 
@@ -118,10 +102,10 @@ language: {
 
 `header` 決定讀哪個頭、以及怎麼解析：
 
-| `header` | 怎麼解析 | 什麼時候用 |
-| --- | --- | --- |
-| `'accept-language'`（預設） | 按 RFC `q` 排序 | 瀏覽器、標準客戶端 |
-| `'x-language'` 等自定義頭 | 逗號分隔，一般忽略 `q` | App 自己約定的語言頭 |
+| `header`                    | 怎麼解析               | 什麼時候用           |
+| --------------------------- | ---------------------- | -------------------- |
+| `'accept-language'`（預設） | 按 RFC `q` 排序        | 瀏覽器、標準客戶端   |
+| `'x-language'` 等自定義頭   | 逗號分隔，一般忽略 `q` | App 自己約定的語言頭 |
 
 按 Accept-Language：
 
@@ -157,11 +141,11 @@ curl -H 'Accept-Language: en-US' http://localhost:3000/users
 
 填充 `ctx.request.ip`。限流、風控、審計都讀這個欄位——配錯等於看錯人。
 
-| 子屬性 | 出現在 | 做什麼 |
-| --- | --- | --- |
-| `mode` | 必填 | `'detect'` 探測常見代理頭；`'specify'` 按指定頭與層數嚴格取值 |
-| `header` | 僅 `specify`，必填 | 讀哪個代理 IP 頭 |
-| `hops` | 僅 `specify`，必填 | 前置反向代理層數（決定從代理頭裡取哪一段） |
+| 子屬性   | 出現在             | 做什麼                                                        |
+| -------- | ------------------ | ------------------------------------------------------------- |
+| `mode`   | 必填               | `'detect'` 探測常見代理頭；`'specify'` 按指定頭與層數嚴格取值 |
+| `header` | 僅 `specify`，必填 | 讀哪個代理 IP 頭                                              |
+| `hops`   | 僅 `specify`，必填 | 前置反向代理層數（決定從代理頭裡取哪一段）                    |
 
 ### mode: 'detect'
 
@@ -181,22 +165,22 @@ proxyIP: { mode: 'detect' },
 
 `header` 常用取值：
 
-| `header` | 典型來源 |
-| --- | --- |
-| `x-forwarded-for` | Nginx / Caddy 追加（最常見） |
-| `x-real-ip` | 反代覆蓋寫入（如 `proxy_set_header X-Real-IP $remote_addr`） |
-| `cf-connecting-ip` | Cloudflare 透傳的真實客戶端 IP |
-| `forwarded` / `true-client-ip` / `fastly-client-ip` 等 | 其它 CDN / 平臺約定 |
+| `header`                                               | 典型來源                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------ |
+| `x-forwarded-for`                                      | Nginx / Caddy 追加（最常見）                                 |
+| `x-real-ip`                                            | 反代覆蓋寫入（如 `proxy_set_header X-Real-IP $remote_addr`） |
+| `cf-connecting-ip`                                     | Cloudflare 透傳的真實客戶端 IP                               |
+| `forwarded` / `true-client-ip` / `fastly-client-ip` 等 | 其它 CDN / 平臺約定                                          |
 
 也可以寫你們反代自定義的頭名。
 
 `hops` 是前置反向代理層數，要和真實拓撲一致：
 
-| `hops` | 含義 |
-| --- | --- |
-| `0` | 忽略代理頭，`request.ip` = `socket.remoteAddress`（直連；若經反代則多半是代理本機 IP） |
-| `1` | 單層 Nginx / Caddy 追加 `X-Forwarded-For` |
-| `2` | CDN + 自家 Nginx 兩層都追加 |
+| `hops` | 含義                                                                                   |
+| ------ | -------------------------------------------------------------------------------------- |
+| `0`    | 忽略代理頭，`request.ip` = `socket.remoteAddress`（直連；若經反代則多半是代理本機 IP） |
+| `1`    | 單層 Nginx / Caddy 追加 `X-Forwarded-For`                                              |
+| `2`    | CDN + 自家 Nginx 兩層都追加                                                            |
 
 從代理頭**右側**擷取 n 段，再取其中最左的合法 IP，用來防客戶端在左側偽造。配錯 hops 會讀到上一跳內網地址或 CDN 節點，登入異地提醒等風控都會歪。
 
@@ -210,12 +194,12 @@ proxyIP: {
 
 按拓撲對照：
 
-| 拓撲 | 怎麼配 |
-| --- | --- |
-| Node 直連公網 / 開發機直連 | `detect`，或 `specify` 且 `hops: 0` |
-| 單層 Nginx → Node | `specify` + `x-forwarded-for`，`hops: 1` |
-| CDN + 自家 Nginx | `x-forwarded-for`，`hops: 2`（按實際層數改） |
-| 流量只經 Cloudflare | `specify` + `cf-connecting-ip`，`hops: 1` |
+| 拓撲                       | 怎麼配                                       |
+| -------------------------- | -------------------------------------------- |
+| Node 直連公網 / 開發機直連 | `detect`，或 `specify` 且 `hops: 0`          |
+| 單層 Nginx → Node          | `specify` + `x-forwarded-for`，`hops: 1`     |
+| CDN + 自家 Nginx           | `x-forwarded-for`，`hops: 2`（按實際層數改） |
+| 流量只經 Cloudflare        | `specify` + `cf-connecting-ip`，`hops: 1`    |
 
 ```typescript
 proxyIP: {
@@ -239,12 +223,13 @@ import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:9]
-    middleware.web(async (ctx, next) => { // [!code highlight]
+  mount: [
+    // [!code focus:9]
+    middleware.web(async (ctx, next) => {
+      // [!code highlight]
       const start = Date.now();
       await next();
       const cost = Date.now() - start;
@@ -262,21 +247,31 @@ const app = new WebApp({
 
 ## shutdown
 
-程序收到 `SIGTERM` / `SIGINT`（例如 `docker stop`、Ctrl+C、K8s 滾動釋出）時，WebApp 會做**優雅關停**：先停止接受新連線，等在途請求儘量跑完，再銷燬 services，最後以退出碼 0 結束程序。
+程序收到 `SIGTERM` / `SIGINT`（例如 `docker stop`、Ctrl+C、K8s 滾動釋出）時，WebApp 會做**優雅關停**：`onShutdown` 鉤子與 `server.close()` 並行 → 超時則強制斷開 → 銷燬 `combineServices` 已登記袋與 `registerLifecycle` → 觸發 **`exit` 事件**。框架**不會**自動 `process.exit`——由你監聽 `exit` 再退出；若仍有未釋放控制代碼，程序會掛起，方便暴露生命週期問題。
 
-| 子屬性 | 必填 | 做什麼 | 預設 |
-| --- | --- | --- | --- |
-| `timeout` | 否 | 等待在途請求結束的上限；到期強制 `closeAllConnections` | `5000`（毫秒） |
+| 子屬性    | 必填 | 做什麼                                                 | 預設           |
+| --------- | ---- | ------------------------------------------------------ | -------------- |
+| `timeout` | 否   | 等待在途請求結束的上限；到期強制 `closeAllConnections` | `5000`（毫秒） |
 
 `timeout` 只接受**毫秒數字**（如 `10_000`），不要寫 `'10s'`。本地開發很少改；生產若有上傳、長輪詢、慢查詢，可按最壞請求耗時調大。
 
 ```typescript
-shutdown: {
-  timeout: 10_000, // [!code highlight]
-},
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  shutdown: {
+    timeout: 10_000, // [!code highlight]
+  },
+});
+
+app.on('exit', (code) => { // [!code highlight]
+  // code：乾淨結束為 0；onShutdown 或服務銷燬失敗為 1
+  process.exit(code);
+});
 ```
 
-關停期間新請求進不來——負載均衡應先摘掉例項再發訊號。用了 [clusterListen](/zh-TW/advanced/cluster#clusterlisten) 時，primary 自己也會收訊號並協調各 worker 退出。
+關停期間新請求進不來——負載均衡應先摘掉例項再發訊號。用了 [clusterListen](/zh-TW/advanced/cluster#clusterlisten) 時，**每個 worker** 都要自己聽 `exit` 並 `process.exit`；primary 收訊號後會協調各 worker 退出。
 
 掛了 WebSocket 時，`WebsocketApp.attach` 會登記關停鉤子，與 `server.close` 並行排空連線——你不用自己再綁一套訊號。
 
@@ -284,10 +279,10 @@ shutdown: {
 
 上傳介面或開放大 JSON 的 webhook 前，先看預設夠不夠；不夠就在應用級收緊或放寬。這是**整站**請求體解析上限，和路由上的 [body()](/zh-TW/web/body) 校驗是兩層事。
 
-| 子屬性 | 做什麼 |
-| --- | --- |
-| `payload` | 非檔案請求體（JSON / urlencoded / text）的限制；整包進記憶體 |
-| `formData` | `multipart/form-data` 上傳限制 |
+| 子屬性     | 做什麼                                                     |
+| ---------- | ---------------------------------------------------------- |
+| `payload`  | 非檔案請求體（JSON / urlencoded / text）的限制；整包進記憶體 |
+| `formData` | `multipart/form-data` 上傳限制                             |
 
 兩者都可選；不寫就用下表預設。
 
@@ -295,8 +290,8 @@ shutdown: {
 
 適用 Content-Type：`application/json`、`application/*+json`、`application/csp-report`、`application/x-www-form-urlencoded`、`text/*`。
 
-| 子屬性 | 做什麼 | 預設 | 超限 |
-| --- | --- | --- | --- |
+| 子屬性    | 做什麼                                          | 預設    | 超限         |
+| --------- | ----------------------------------------------- | ------- | ------------ |
 | `maxSize` | 整包大小上限；數字為位元組，或 `'2mb'` 這類字串 | `'2mb'` | HTTP **413** |
 
 ```typescript
@@ -313,23 +308,23 @@ body: {
 
 ### formData
 
-管 multipart 上傳。路由上的 body() 若聲明了檔案欄位，會與這裡的上限**取更嚴**的一方。上傳細節見 [檔案上傳](/zh-TW/web/attach)。
+管 multipart 上傳。路由上的 body() 若聲明瞭檔案欄位，會與這裡的上限**取更嚴**的一方。上傳細節見 [檔案上傳](/zh-TW/web/attach)。
 
-| 子屬性 | 做什麼 | 預設 |
-| --- | --- | --- |
+| 子屬性        | 做什麼                                | 預設                      |
+| ------------- | ------------------------------------- | ------------------------- |
 | `maxFileSize` | 單個檔案大小上限（位元組數或 `'20mb'`） | `50mb`（`52428800` 位元組） |
-| `maxFiles` | 單次請求允許的檔案個數上限 | `10` |
-| `maxFields` | 文本欄位 + 檔案欄位合計個數上限 | `100` |
+| `maxFiles`    | 單次請求允許的檔案個數上限            | `10`                      |
+| `maxFields`   | 文本欄位 + 檔案欄位合計個數上限       | `100`                     |
 
 ```typescript
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  body: { // [!code focus:8]
+  body: {
+    // [!code focus:8]
     payload: { maxSize: '1mb' },
     formData: {
       maxFileSize: '20mb', // [!code highlight]
@@ -345,17 +340,17 @@ const app = new WebApp({
 
 需要**成功和失敗共用同一種 JSON 外殼**、外層 HTTP 固定 **200**（真實狀態碼寫在 body 裡）時，在 `new WebApp` 上配 `envelope`。路由裡仍照常 `send` / `throw`，框架在寫出前套殼。
 
-| 子屬性 | 必填 | 做什麼 |
-| --- | --- | --- |
-| `content` | 是 | 套殼結構宣告樹：用內建槽位 / `envelope.slot` 拼出最終 JSON 形狀 |
-| `description` | 否 | 寫進 OpenAPI 的說明文案 |
+| 子屬性        | 必填 | 做什麼                                                          |
+| ------------- | ---- | --------------------------------------------------------------- |
+| `content`     | 是   | 套殼結構宣告樹：用內建槽位 / `envelope.slot` 拼出最終 JSON 形狀 |
+| `description` | 否   | 寫進 OpenAPI 的說明文案                                         |
 
 `content` 的葉子只能是內建槽或 `envelope.slot`，也可以巢狀普通物件；別直接塞 `rule.string()`——沒有執行時取值來源。
 
-| 內建槽 | 執行時含義 |
-| --- | --- |
-| `envelope.success` | 原狀態碼是否 `< 400` |
-| `envelope.payload` | 套殼前的響應 body |
+| 內建槽                | 執行時含義                                 |
+| --------------------- | ------------------------------------------ |
+| `envelope.success`    | 原狀態碼是否 `< 400`                       |
+| `envelope.payload`    | 套殼前的響應 body                          |
 | `envelope.statusCode` | 套殼前的 HTTP 狀態碼（寫出後外層仍是 200） |
 
 欄位名叫 `data`、`result` 還是 `payload` 由你定：把內建槽掛到哪個鍵上即可。常與 [formatError](/zh-TW/web/errors) 一起用。個別狀態要裸響應時用 `response({ skipEnvelope: true })`。完整規則（自定義 slot、自動跳過重定向 / 204 / SSE 等）見 [響應體套殼](/zh-TW/web/envelope)。
@@ -364,20 +359,19 @@ const app = new WebApp({
 import { rule } from '@aomex/common';
 import { envelope, formatError, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
-import { services } from '@/services';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  envelope: { // [!code focus:8]
+  envelope: {
+    // [!code focus:8]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    // description: '统一业务外壳',
+    // description: '統一業務外殼',
   },
   mount: [
     formatError({
@@ -404,10 +398,10 @@ const app = new WebApp({
 
 常見會動的項：
 
-| 方法 | 常改選項 | 做什麼 |
-| --- | --- | --- |
-| `http` | `keepAliveTimeout` 等 | 連線保活、超時等（單位毫秒，含義同 Node 文件） |
-| `https` | `key`、`cert`（或 `pfx` 等） | TLS 私鑰與證書；缺了起不來 HTTPS |
+| 方法    | 常改選項                     | 做什麼                                         |
+| ------- | ---------------------------- | ---------------------------------------------- |
+| `http`  | `keepAliveTimeout` 等        | 連線保活、超時等（單位毫秒，含義同 Node 文件） |
+| `https` | `key`、`cert`（或 `pfx` 等） | TLS 私鑰與證書；缺了起不來 HTTPS               |
 
 ```typescript
 app.http({ keepAliveTimeout: 65_000 }).listen(3000);
@@ -429,22 +423,22 @@ app
 
 生產更常見的是 Nginx / Caddy 終結 TLS，反代到 Node HTTP——同時要配準 proxyIP。
 
-多次呼叫 `http()` / `https()` 會建立多個 Server，共用同一套訊號關停；關掉最後一個 Server 時才會銷燬 services。多程序、Docker scale、K8s 副本、PM2、`clusterListen` 見 [多程序與擴容](/zh-TW/advanced/cluster)。
+多次呼叫 `http()` / `https()` 會建立多個 Server，共用同一套訊號關停；關掉最後一個 Server 時才會銷燬已登記的 services / lifecycle。多程序、Docker scale、K8s 副本、PM2、`clusterListen` 見 [多程序與擴容](/zh-TW/advanced/cluster)。
 
 ## app.on('error')
 
 action / 中介軟體裡沒接住的異常，框架會 `emit('error', err, ctx)`。回撥兩個引數：
 
-| 引數 | 含義 |
-| --- | --- |
+| 引數  | 含義                                                         |
+| ----- | ------------------------------------------------------------ |
 | `err` | 未接住的 `HttpError`（含 `statusCode`、`expose`、`code` 等） |
-| `ctx` | 當前請求上下文（可取 path、headers、services 等做旁路上報） |
+| `ctx` | 當前請求上下文（可取 path、headers 等做旁路上報）  |
 
 預設已按 `expose` 決定要不要打 `logger.error`（`expose: true` 的公開 4xx 不刷髒日誌）；你再監聽這個事件，適合接 Sentry、釘釘等旁路通知。
 
 ```typescript
 app.on('error', (err, ctx) => {
-  // 旁路通知；不要在这里改响应体
+  // 旁路通知；不要在這裡改響應體
   void reportToSentry(err, ctx);
 });
 ```

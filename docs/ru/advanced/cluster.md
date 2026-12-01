@@ -8,25 +8,25 @@ outline: deep
 
 Сначала разделение ролей:
 
-| Уровень | За что отвечает |
-| --- | --- |
-| **Кто держит процессы / реплики** | Docker / K8s / PM2 / systemd / managed-хостинг… — сколько поднять, перезапуск, rolling deploy |
+| Уровень                           | За что отвечает                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Кто держит процессы / реплики** | Docker / K8s / PM2 / systemd / managed-хостинг… — сколько поднять, перезапуск, rolling deploy                                                          |
 | **Что писать в entry приложения** | В большинстве случаев: **в одном процессе один `app.listen`**; `clusterListen` — только если на одной машине встроенный cluster без внешнего менеджера |
 
 In-memory rate limit, memory-кэш и Map в процессе **не** разделяются между процессами. При нескольких репликах счётчики и session — во внешнее хранилище (Redis и т.д.), см. [rate limit](/ru/plugins/rate-limit) и [кэш](/ru/core/cache).
 
 ## Как выбрать
 
-| Способ | Когда уместен |
-| --- | --- |
-| **Обратный прокси + несколько инстансов** | Bare metal / классические VM: несколько портов Node за Nginx / Caddy / HAProxy |
-| **systemd** (несколько unit / шаблон) | Одна Linux-машина, те же start/stop и журнал, что у системных сервисов, без отдельного Node-менеджера |
-| **PM2 `-i` / `instances`** | Одна VM: управление процессами, логи, reload без простоя |
-| **`clusterListen`** | Одна машина / VM, встроенный `cluster` Node, без внешнего менеджера |
-| **Docker Compose `scale` / Swarm + Nginx** | Уже в контейнерах; прокси в том же стеке, DNS крутит реплики |
-| **K8s `replicas` / HPA** | Прод-оркестрация: rollout, пробы, квоты, autoscale |
-| **Управляемые реплики** (ECS/Fargate, Cloud Run, Container Apps…) | Меньше своей control plane; семантика «один процесс в образе × число реплик» |
-| **Горизонтальный scale PaaS** (Fly.io, Render, Heroku dyno…) | Платформа расширяет по «числу инстансов»; entry — один listen |
+| Способ                                                            | Когда уместен                                                                                         |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Обратный прокси + несколько инстансов**                         | Bare metal / классические VM: несколько портов Node за Nginx / Caddy / HAProxy                        |
+| **systemd** (несколько unit / шаблон)                             | Одна Linux-машина, те же start/stop и журнал, что у системных сервисов, без отдельного Node-менеджера |
+| **PM2 `-i` / `instances`**                                        | Одна VM: управление процессами, логи, reload без простоя                                              |
+| **`clusterListen`**                                               | Одна машина / VM, встроенный `cluster` Node, без внешнего менеджера                                   |
+| **Docker Compose `scale` / Swarm + Nginx**                        | Уже в контейнерах; прокси в том же стеке, DNS крутит реплики                                          |
+| **K8s `replicas` / HPA**                                          | Прод-оркестрация: rollout, пробы, квоты, autoscale                                                    |
+| **Управляемые реплики** (ECS/Fargate, Cloud Run, Container Apps…) | Меньше своей control plane; семантика «один процесс в образе × число реплик»                          |
+| **Горизонтальный scale PaaS** (Fly.io, Render, Heroku dyno…)      | Платформа расширяет по «числу инстансов»; entry — один listen                                         |
 
 Ниже — по сценариям. Кнопки «реплики / instances» в облачных консолях следуют тем же принципам, что Docker / K8s; команды по вендорам не повторяем.
 
@@ -36,20 +36,21 @@ Docker, K8s, managed-хостинг, PaaS, systemd, несколько upstream 
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
 ```
 
-Остановку согласуйте с [graceful shutdown](/ru/web/#shutdown): оркестратор или менеджер шлёт `SIGTERM`, приложение сливает соединения и выходит.
+Остановку согласуйте с [graceful shutdown](/ru/web/#shutdown): оркестратор или менеджер шлёт `SIGTERM`, приложение сливает соединения, срабатывает `exit` — в entry вызывайте `process.exit(code)`.
 
 ## Обратный прокси + несколько инстансов
 
@@ -112,22 +113,24 @@ pm2 start dist/main.js -i max
 
 Если не хотите PM2 / несколько unit systemd, но на одной машине нужен встроенный `cluster` Node — `clusterListen` из `@aomex/web`: primary только `fork` и сигналы, **`listen` только в worker**. Сам `WebApp.listen` не меняется, в worker — прежняя цепочка shutdown.
 
-Сборку App и `listen` поместите в callback `listen` (при необходимости `import` services), чтобы primary не гонял бизнес-инициализацию зря:
+Сборку App и `listen` поместите в callback `listen`, чтобы primary не гонял бизнес-инициализацию зря. **Каждый worker** слушает `exit` у `WebApp` и сам вызывает `process.exit(code)` (фреймворк процесс не завершает):
 
 ```typescript
 import { clusterListen, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-clusterListen({ // [!code focus:18]
+clusterListen({
+  // [!code focus:18]
   workers: 'max', // или число, например 4
   listen: async () => {
-    const { services } = await import('@/services');
     const app = new WebApp({
-      services,
       logger,
       language: { mode: 'fixed', language: 'zh-CN' },
       proxyIP: { mode: 'detect' },
       mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
     });
     app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
   },
@@ -136,15 +139,15 @@ clusterListen({ // [!code focus:18]
 
 `workers: 'max'` — `os.availableParallelism()`; можно `Math.min(4, availableParallelism())` для потолка. primary на `SIGINT` / `SIGTERM` делает `disconnect` worker'ам, ждёт выхода (по таймауту `SIGKILL`), затем `process.exit`.
 
-| Опция | Назначение | По умолчанию |
-| --- | --- | --- |
-| `workers` | число или `'max'` | (обязательно) |
-| `listen` | вызывается **только в worker**: собрать App и `listen` | (обязательно) |
-| `respawn` | fork снова после неожиданного падения worker | `true` |
-| `respawnDelay` | пауза перед повторным fork (мс) | `1000` |
-| `maxRespawns` | лимит «случайных» подъёмов; при превышении primary выходит с кодом `1` | без лимита |
-| `shutdownTimeout` | сколько ждать остановки, затем kill | `5000` (как `shutdown.timeout` WebApp) |
-| `onListening` / `onExit` | на primary наблюдать listen / выход worker | — |
+| Опция                    | Назначение                                                             | По умолчанию                           |
+| ------------------------ | ---------------------------------------------------------------------- | -------------------------------------- |
+| `workers`                | число или `'max'`                                                      | (обязательно)                          |
+| `listen`                 | вызывается **только в worker**: собрать App и `listen`                 | (обязательно)                          |
+| `respawn`                | fork снова после неожиданного падения worker                           | `true`                                 |
+| `respawnDelay`           | пауза перед повторным fork (мс)                                        | `1000`                                 |
+| `maxRespawns`            | лимит «случайных» подъёмов; при превышении primary выходит с кодом `1` | без лимита                             |
+| `shutdownTimeout`        | сколько ждать остановки, затем kill                                    | `5000` (как `shutdown.timeout` WebApp) |
+| `onListening` / `onExit` | на primary наблюдать listen / выход worker                             | —                                      |
 
 ::: warning
 Уже есть обратный прокси с несколькими инстансами, несколько unit systemd, реплики Docker / managed, K8s `replicas`, PM2 `-i` или горизонтальный scale PaaS — **`clusterListen` не добавляйте**. Плановый shutdown и выход из‑за `disconnect` не respawn'ятся; только неожиданный краш — по политике выше.

@@ -56,7 +56,7 @@ router.get('/:id', { // [!code focus:14]
 
 ## `app` を渡して Document を生成
 
-`generateOpenapi` が要るのは **`WebApp` インスタンス**。`mount` 配列を別途渡す方式ではない。`app` からグローバルミドルウェアと [レスポンスエンベロープ](/ja/web/envelope) を読み、OpenAPI 注入の単一の真実の源にする。
+`generateOpenapi` が要るのは **`WebApp` インスタンス**：`app` からグローバルミドルウェアと [レスポンスエンベロープ](/ja/web/envelope) を読み、OpenAPI 注入の単一の真実の源にする。
 
 CLI・テスト・スクリプトがモジュールを `import` するときは、`new WebApp(...)` と `app.listen(...)` を**分ける**（listen はプロセス入口だけ）。さもないと import 時に副作用でサーバが立ち、ポートを奪う。
 
@@ -64,11 +64,9 @@ CLI・テスト・スクリプトがモジュールを `import` するときは�
 // src/app.ts —— 只创建并导出，不 listen
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -91,6 +89,9 @@ export const app = new WebApp({
 // src/main.ts —— 进程入口才听端口
 import { app } from '@/app';
 
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.listen(3000);
 ```
 
@@ -207,11 +208,9 @@ HTTP プロセスを変えず、契約を**ファイルに書きたい**とき�
 import { openapi } from '@aomex/openapi-generator';
 import { commanders, ConsoleApp } from '@aomex/console';
 import { app } from '@/app';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 new ConsoleApp({
-  services,
   logger,
   language: 'zh-CN',
   mount: [

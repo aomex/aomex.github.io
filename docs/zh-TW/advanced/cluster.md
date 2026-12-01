@@ -8,25 +8,25 @@ outline: deep
 
 先認清兩層分工：
 
-| 層 | 幹什麼 |
-| --- | --- |
-| **程序 / 副本誰來管** | Docker / K8s / PM2 / systemd / 雲託管… 負責起幾份、掛了拉起、滾動釋出 |
-| **應用入口寫什麼** | 絕大多數情況：**一份程序裡只 `app.listen` 一次**；只有「單機自帶 cluster、不另裝管理器」才用 `clusterListen` |
+| 層                    | 幹什麼                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **程序 / 副本誰來管** | Docker / K8s / PM2 / systemd / 雲託管… 負責起幾份、掛了拉起、滾動釋出                                        |
+| **應用入口寫什麼**    | 絕大多數情況：**一份程序裡只 `app.listen` 一次**；只有「單機自帶 cluster、不另裝管理器」才用 `clusterListen` |
 
 記憶體限流、memory 快取、程序內 Map **不會**跨程序共享——多副本時計數與 session 要換 Redis 等外接儲存，見 [限流](/zh-TW/plugins/rate-limit) · [快取](/zh-TW/core/cache)。
 
 ## 怎麼選
 
-| 方式 | 適合什麼 |
-| --- | --- |
-| **反向代理 + 多實例** | 裸機 / 傳統 VM：Nginx / Caddy / HAProxy 後面掛多個 Node 埠 |
-| **systemd**（多 unit / 模板） | Linux 單機，想跟系統服務同一套啟停與日誌，不用 Node 專用程序管理器 |
-| **PM2 `-i` / `instances`** | 單機 VM，要程序管理、日誌聚合、零停機過載 |
-| **`clusterListen`** | 單機 / VM，用 Node 自帶 `cluster`，不另裝程序管理器 |
-| **Docker Compose `scale` / Swarm + Nginx** | 已容器化；同棧反代，DNS 自動輪詢副本 |
-| **K8s `replicas` / HPA** | 生產編排：滾動、探針、配額、自動擴縮 |
-| **雲託管副本**（ECS/Fargate、Cloud Run、Container Apps…） | 要託管編排、少自建控制面；語義仍是「映象內單程序 × 副本」 |
-| **PaaS 橫向擴充套件**（Fly.io、Render、Heroku dyno…） | 平臺按「實例數」擴；入口仍是單程序 listen |
+| 方式                                                      | 適合什麼                                                           |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| **反向代理 + 多例項**                                     | 裸機 / 傳統 VM：Nginx / Caddy / HAProxy 後面掛多個 Node 埠         |
+| **systemd**（多 unit / 模板）                             | Linux 單機，想跟系統服務同一套啟停與日誌，不用 Node 專用程序管理器 |
+| **PM2 `-i` / `instances`**                                | 單機 VM，要程序管理、日誌聚合、零停機過載                          |
+| **`clusterListen`**                                       | 單機 / VM，用 Node 自帶 `cluster`，不另裝程序管理器                |
+| **Docker Compose `scale` / Swarm + Nginx**                | 已容器化；同棧反代，DNS 自動輪詢副本                               |
+| **K8s `replicas` / HPA**                                  | 生產編排：滾動、探針、配額、自動擴縮                               |
+| **雲託管副本**（ECS/Fargate、Cloud Run、Container Apps…） | 要託管編排、少自建控制面；語義仍是「映象內單程序 × 副本」          |
+| **PaaS 橫向擴充套件**（Fly.io、Render、Heroku dyno…）     | 平臺按「例項數」擴；入口仍是單程序 listen                          |
 
 下面按場景展開。雲廠商控制台點「副本 / instances」的，寫法與 Docker / K8s 同一原則，不再逐家複述命令。
 
@@ -36,22 +36,23 @@ Docker、K8s、雲託管、PaaS、systemd、Nginx 多 upstream、PM2 `-i`——�
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
+app.on('exit', (code) => {
+  process.exit(code);
+});
 app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
 ```
 
-關停對接 [優雅關停](/zh-TW/web/#shutdown)：編排或程序管理器發 `SIGTERM`，應用排空連線後再退出。
+關停對接 [優雅關停](/zh-TW/web/#shutdown)：編排或程序管理器發 `SIGTERM`，應用排空連線後觸發 `exit`；入口裡要自己 `process.exit(code)`。
 
-## 反向代理 + 多實例
+## 反向代理 + 多例項
 
 不引入容器編排時，最常見的業界做法：同一臺或幾臺機器上起多個 Node（不同埠或不同主機），前面用 Nginx / Caddy / HAProxy 做負載均衡。
 
@@ -79,7 +80,7 @@ server {
 
 ## systemd
 
-Linux 上可以把應用註冊成系統服務：開機自啟、崩潰重啟、journal 日誌，和 Nginx 同一套運維習慣。多程序時用**多個 unit** 或 **模板 unit**（`aomex@3001`、`aomex@3002`），每個實例一個 `PORT`，前面仍掛反向代理。
+Linux 上可以把應用註冊成系統服務：開機自啟、崩潰重啟、journal 日誌，和 Nginx 同一套運維習慣。多程序時用**多個 unit** 或 **模板 unit**（`aomex@3001`、`aomex@3002`），每個例項一個 `PORT`，前面仍掛反向代理。
 
 ```ini
 # /etc/systemd/system/aomex@.service 片段
@@ -99,7 +100,7 @@ systemctl enable --now aomex@3001 aomex@3002 aomex@3003
 
 ## PM2
 
-單機沒上編排、又想要 Node 生態裡現成的程序管理時，用 PM2：拉起多實例、日誌、`reload` 零停機過載。入口保持單程序 listen，實例數交給 `-i`：
+單機沒上編排、又想要 Node 生態裡現成的程序管理時，用 PM2：拉起多例項、日誌、`reload` 零停機過載。入口保持單程序 listen，例項數交給 `-i`：
 
 ```bash
 pm2 start dist/main.js -i max
@@ -112,22 +113,24 @@ pm2 start dist/main.js -i max
 
 不想裝 PM2 / systemd 多 unit、又要在一臺機器上用 Node 自帶 `cluster` 時，用 `@aomex/web` 的 `clusterListen`：primary 只負責 `fork` / 收訊號，**真正 `listen` 只在 worker 裡跑**。不改 `WebApp.listen` 本身，worker 裡仍走原來的關停鏈路。
 
-把建 App、`listen` 放進 `listen` 回撥（需要時再 `import` services），避免 primary 白跑一遍業務初始化：
+把建 App、`listen` 放進 `listen` 回撥，避免 primary 白跑一遍業務初始化。**每個 worker** 須監聽 `WebApp` 的 `exit` 並自行 `process.exit(code)`（框架不自動退出程序）：
 
 ```typescript
 import { clusterListen, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-clusterListen({ // [!code focus:18]
+clusterListen({
+  // [!code focus:18]
   workers: 'max', // 或具体数字，如 4
   listen: async () => {
-    const { services } = await import('@/services');
     const app = new WebApp({
-      services,
       logger,
       language: { mode: 'fixed', language: 'zh-CN' },
       proxyIP: { mode: 'detect' },
       mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
     });
     app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
   },
@@ -136,18 +139,18 @@ clusterListen({ // [!code focus:18]
 
 `workers: 'max'` 用 `os.availableParallelism()`；也可以寫成 `Math.min(4, availableParallelism())` 先封頂。primary 收到 `SIGINT` / `SIGTERM` 時會 `disconnect` 各 worker，等它們退出（超時 `SIGKILL`），再 `process.exit`。
 
-| 選項 | 幹什麼 | 預設 |
-| --- | --- | --- |
-| `workers` | 數量，或 `'max'` | （必填） |
-| `listen` | **僅 worker** 裡呼叫：建 App 並 `listen` | （必填） |
-| `respawn` | worker 意外退出後是否再 `fork` | `true` |
-| `respawnDelay` | 再 fork 前等多少毫秒 | `1000` |
-| `maxRespawns` | 意外拉起次數上限；超限 primary 以碼 `1` 關機 | 不限制 |
-| `shutdownTimeout` | 關機等多久，超時強殺 | `5000`（與 WebApp `shutdown.timeout` 預設一致） |
-| `onListening` / `onExit` | primary 上觀察 worker 監聽 / 退出 | — |
+| 選項                     | 幹什麼                                       | 預設                                            |
+| ------------------------ | -------------------------------------------- | ----------------------------------------------- |
+| `workers`                | 數量，或 `'max'`                             | （必填）                                        |
+| `listen`                 | **僅 worker** 裡呼叫：建 App 並 `listen`     | （必填）                                        |
+| `respawn`                | worker 意外退出後是否再 `fork`               | `true`                                          |
+| `respawnDelay`           | 再 fork 前等多少毫秒                         | `1000`                                          |
+| `maxRespawns`            | 意外拉起次數上限；超限 primary 以碼 `1` 關機 | 不限制                                          |
+| `shutdownTimeout`        | 關機等多久，超時強殺                         | `5000`（與 WebApp `shutdown.timeout` 預設一致） |
+| `onListening` / `onExit` | primary 上觀察 worker 監聽 / 退出            | —                                               |
 
 ::: warning
-已經用反向代理多實例、systemd 多 unit、Docker / 雲託管副本、K8s `replicas`、PM2 `-i` 或 PaaS 橫向擴充套件時，**不要再**套 `clusterListen`。主動關機、`disconnect` 導致的退出不會 respawn；只有意外掛掉才會按上面的策略拉起。
+已經用反向代理多例項、systemd 多 unit、Docker / 雲託管副本、K8s `replicas`、PM2 `-i` 或 PaaS 橫向擴充套件時，**不要再**套 `clusterListen`。主動關機、`disconnect` 導致的退出不會 respawn；只有意外掛掉才會按上面的策略拉起。
 :::
 
 ## Docker Compose scale
@@ -242,10 +245,10 @@ spec:
 
 ## PaaS 橫向擴充套件
 
-Fly.io Machines、Render services、Heroku dynos 等按「實例數」擴。平臺替你起多份程序並做流量分發；倉庫入口保持單程序 `listen`，用平臺文件裡的 scale / instances 配置調數量即可，不必在應用裡再 `fork`。
+Fly.io Machines、Render services、Heroku dynos 等按「例項數」擴。平臺替你起多份程序並做流量分發；倉庫入口保持單程序 `listen`，用平臺文件裡的 scale / instances 配置調數量即可，不必在應用裡再 `fork`。
 
 ## 下一步
 
 - [應用入口](/zh-TW/web/)：`listen` / `shutdown` / proxyIP
 - [限流](/zh-TW/plugins/rate-limit)：多副本換共享 store
-- [快取](/zh-TW/core/cache)：session 與 Redis 適配器
+- [快取](/zh-TW/core/cache)：session 與 Redis 介面卡

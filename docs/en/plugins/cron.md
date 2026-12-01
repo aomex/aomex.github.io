@@ -24,9 +24,8 @@ import { crons } from '@aomex/cron';
 import { logger } from '@/services/logger.service';
 
 const app = new ConsoleApp({
-  services,
   logger,
-  language: 'zh-CN',
+  language: 'en-US',
   mount: [ // [!code focus:7]
     crons({
       commanders: './src/commanders', // [!code highlight]
@@ -38,6 +37,8 @@ const app = new ConsoleApp({
 ```
 
 `commanders` must be the **same directory** as `commanders()` below so the scheduler can find `cron()`. `port` is for local status checks and stopping jobs (valid range 1–65535).
+
+If the project root has Node’s default `node.config.json`, child tasks get `--config-file=node.config.json` automatically (skipped when the parent already has `--config-file` / `--config-file=...`, or when the file is missing—Node would exit otherwise).
 
 Declare the schedule on the command (same file as [command routing](/en/console/commander) is fine):
 

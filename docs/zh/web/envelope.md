@@ -164,7 +164,7 @@ action: async (ctx) => {
 
 若同一 operation 既有「skip 的 200」又有需要套壳的成败支，生成器会在该 `200` 的 `application/json` 上把裸 schema 与套壳 schema 做成 `oneOf`，其它 media（如 `text/html`）原样留下。
 
-`envelope.description` 会写到收拢后的 `200` 响应说明上。不必再手传一份 `mount` 数组，也别漏传 `app`——否则契约仍是「201 + 裸 body」、线上却是「200 + 外壳」。详见 [生成OpenAPI](/zh/openapi/)。
+`envelope.description` 会写到收拢后的 `200` 响应说明上。生成时把这份配了 envelope 的 `app` 传进去——漏传的话契约还是「201 + 裸 body」、线上却是「200 + 外壳」。详见 [生成OpenAPI](/zh/openapi/)。
 
 ## 下一步
 

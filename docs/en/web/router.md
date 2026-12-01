@@ -36,7 +36,7 @@ Mount on the app:
 import { routers, WebApp } from '@aomex/web';
 
 new WebApp({
-  // services, logger, language, proxyIP …
+  // logger, language, proxyIP …
   mount: [routers('./src/routers')], // [!code highlight]
 });
 ```

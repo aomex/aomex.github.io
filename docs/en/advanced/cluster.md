@@ -8,25 +8,25 @@ When a single process cannot use all cores or you need higher QPS, you run multi
 
 First, understand the two layers:
 
-| Layer | Role |
-| --- | --- |
-| **Who manages processes / replicas** | Docker / K8s / PM2 / systemd / managed cloud… start N copies, restart on crash, rolling deploy |
-| **What the app entry does** | In most cases: **one `app.listen` per process**; use `clusterListen` only when you rely on Node’s built-in cluster on one machine without another process manager |
+| Layer                                | Role                                                                                                                                                              |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Who manages processes / replicas** | Docker / K8s / PM2 / systemd / managed cloud… start N copies, restart on crash, rolling deploy                                                                    |
+| **What the app entry does**          | In most cases: **one `app.listen` per process**; use `clusterListen` only when you rely on Node’s built-in cluster on one machine without another process manager |
 
 In-memory rate limits, memory cache, and in-process `Map`s **do not** share across processes—with multiple replicas, use Redis or similar for counts and sessions. See [Rate limiting](/en/plugins/rate-limit) · [Cache](/en/core/cache).
 
 ## How to choose
 
-| Approach | Good for |
-| --- | --- |
-| **Reverse proxy + multiple instances** | Bare metal / traditional VMs: Nginx / Caddy / HAProxy in front of several Node ports |
-| **systemd** (multiple units / template) | Linux single host: same start/stop and logging as system services, without a Node-specific process manager |
-| **PM2 `-i` / `instances`** | Single VM: process management, log aggregation, zero-downtime reload |
-| **`clusterListen`** | Single machine / VM: Node built-in `cluster`, no extra process manager |
-| **Docker Compose `scale` / Swarm + Nginx** | Already containerized; in-stack reverse proxy, DNS auto round-robins replicas |
-| **K8s `replicas` / HPA** | Production orchestration: rolling updates, probes, quotas, autoscaling |
-| **Managed cloud replicas** (ECS/Fargate, Cloud Run, Container Apps…) | Managed orchestration with less control-plane work; still “single process in image × replicas” |
-| **PaaS horizontal scaling** (Fly.io, Render, Heroku dyno…) | Platform scales by “instance count”; entry still single-process `listen` |
+| Approach                                                             | Good for                                                                                                   |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Reverse proxy + multiple instances**                               | Bare metal / traditional VMs: Nginx / Caddy / HAProxy in front of several Node ports                       |
+| **systemd** (multiple units / template)                              | Linux single host: same start/stop and logging as system services, without a Node-specific process manager |
+| **PM2 `-i` / `instances`**                                           | Single VM: process management, log aggregation, zero-downtime reload                                       |
+| **`clusterListen`**                                                  | Single machine / VM: Node built-in `cluster`, no extra process manager                                     |
+| **Docker Compose `scale` / Swarm + Nginx**                           | Already containerized; in-stack reverse proxy, DNS auto round-robins replicas                              |
+| **K8s `replicas` / HPA**                                             | Production orchestration: rolling updates, probes, quotas, autoscaling                                     |
+| **Managed cloud replicas** (ECS/Fargate, Cloud Run, Container Apps…) | Managed orchestration with less control-plane work; still “single process in image × replicas”             |
+| **PaaS horizontal scaling** (Fly.io, Render, Heroku dyno…)           | Platform scales by “instance count”; entry still single-process `listen`                                   |
 
 The sections below walk through each scenario. Cloud consoles that expose “replicas / instances” follow the same principles as Docker / K8s; vendor-specific commands are not repeated one by one.
 
@@ -36,20 +36,21 @@ Docker, K8s, managed cloud, PaaS, systemd, Nginx multi-upstream, PM2 `-i`—all 
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  services,
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
+});
+app.on('exit', (code) => {
+  process.exit(code);
 });
 app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
 ```
 
-Shutdown ties to [graceful shutdown](/en/web/#shutdown): orchestrator or process manager sends `SIGTERM`; the app drains connections then exits.
+Shutdown ties to [graceful shutdown](/en/web/#shutdown): orchestrator or process manager sends `SIGTERM`; the app drains connections then emits `exit`—call `process.exit(code)` yourself in the entry.
 
 ## Reverse proxy + multiple instances
 
@@ -112,22 +113,24 @@ pm2 start dist/main.js -i max
 
 When you do not want PM2 or multiple systemd units but still want Node’s built-in `cluster` on one machine, use `clusterListen` from `@aomex/web`: the primary only `fork`s and handles signals; **real `listen` runs only in workers**. `WebApp.listen` stays unchanged; workers still use the normal shutdown path.
 
-Put app construction and `listen` inside the `listen` callback (lazy-`import` services when needed) so the primary does not run business initialization for nothing:
+Put app construction and `listen` inside the `listen` callback so the primary does not run business initialization for nothing. **Each worker** must listen for WebApp `exit` and call `process.exit(code)` (the framework does not exit the process):
 
 ```typescript
 import { clusterListen, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-clusterListen({ // [!code focus:18]
-  workers: 'max', // 或具体数字，如 4
+clusterListen({
+  // [!code focus:18]
+  workers: 'max', // or a number, e.g. 4
   listen: async () => {
-    const { services } = await import('@/services');
     const app = new WebApp({
-      services,
       logger,
-      language: { mode: 'fixed', language: 'zh-CN' },
+      language: { mode: 'fixed', language: 'en-US' },
       proxyIP: { mode: 'detect' },
       mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
     });
     app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
   },
@@ -136,15 +139,15 @@ clusterListen({ // [!code focus:18]
 
 `workers: 'max'` uses `os.availableParallelism()`; you can cap with e.g. `Math.min(4, availableParallelism())`. On `SIGINT` / `SIGTERM`, the primary `disconnect`s workers, waits for exit (then `SIGKILL` on timeout), then `process.exit`.
 
-| Option | Role | Default |
-| --- | --- | --- |
-| `workers` | Count, or `'max'` | (required) |
-| `listen` | Called **only in workers**: build app and `listen` | (required) |
-| `respawn` | Re-`fork` after unexpected worker exit | `true` |
-| `respawnDelay` | Milliseconds to wait before fork again | `1000` |
-| `maxRespawns` | Cap on unexpected respawns; primary exits with code `1` if exceeded | unlimited |
-| `shutdownTimeout` | How long to wait on shutdown before force kill | `5000` (same default as WebApp `shutdown.timeout`) |
-| `onListening` / `onExit` | Observe worker listen / exit on primary | — |
+| Option                   | Role                                                                | Default                                            |
+| ------------------------ | ------------------------------------------------------------------- | -------------------------------------------------- |
+| `workers`                | Count, or `'max'`                                                   | (required)                                         |
+| `listen`                 | Called **only in workers**: build app and `listen`                  | (required)                                         |
+| `respawn`                | Re-`fork` after unexpected worker exit                              | `true`                                             |
+| `respawnDelay`           | Milliseconds to wait before fork again                              | `1000`                                             |
+| `maxRespawns`            | Cap on unexpected respawns; primary exits with code `1` if exceeded | unlimited                                          |
+| `shutdownTimeout`        | How long to wait on shutdown before force kill                      | `5000` (same default as WebApp `shutdown.timeout`) |
+| `onListening` / `onExit` | Observe worker listen / exit on primary                             | —                                                  |
 
 ::: warning
 If you already scale with reverse proxy instances, multiple systemd units, Docker / managed cloud replicas, K8s `replicas`, PM2 `-i`, or PaaS horizontal scaling, **do not** add `clusterListen`. Intentional shutdown and exits from `disconnect` are not respawned; only unexpected crashes follow the respawn policy above.
