@@ -30,7 +30,7 @@ generator client {
 
 generator aomex {
   provider = "aomex-prisma"
-  // 脚手架常见：output = "../src/generated/aomex/prisma"
+  // 腳手架常見：output = "../src/generated/aomex/prisma"
 }
 
 generator json {
@@ -98,6 +98,7 @@ export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
 **4. 路由**
 
 ```typescript
+import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
 import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
 
@@ -112,11 +113,23 @@ router.post('/', {
     }),
   ],
   action: async (ctx) => {
-    const user = await createUser(ctx.body);
+    const data = nullToDbNull(ctx.body, ['profile']); // [!code highlight]
+    const user = await createUser(data);
     ctx.send(201, user);
   },
 });
 ```
+
+可空 Json（如 `profile Json?`）寫入時：HTTP / 校驗側的 JS `null` 表示「清掉欄位」，Prisma 要的是 `Prisma.DbNull`，直接 `create({ data: ctx.body })` 容易對不上。進庫前對可空 Json 欄位調一次 `nullToDbNull`：
+
+```typescript
+import { nullToDbNull } from '@aomex/prisma';
+
+const data = nullToDbNull(ctx.body, ['profile']);
+await prisma.user.create({ data });
+```
+
+只改你列出的欄位：值為 `null` 時換成 `DbNull`，其它鍵原樣留下。非 Json 的可空標量（如 `String?`）不必塞進這個列表。
 
 無 Json、無敏感欄位時，第二參傳 {} 也能用生成預設。
 
@@ -161,6 +174,7 @@ user: {
 | `prismaInput` | `body()`、部分 `pick` / `partial` |
 | `prismaOutput` | `response({ content })` |
 | `prismaEnum` | 和表列舉對齊的 `rule.enum` |
+| `nullToDbNull` | 可空 Json 寫入前，把欄位上的 JS `null` 換成 `DbNull` |
 
 路由引用的 prisma schema 會進 [OpenAPI](/zh-TW/openapi/)；改表或 Json 後：prisma generate → 檢查覆蓋 → [生成OpenAPI](/zh-TW/openapi/)。改表忘了 generate 時，型別仍是舊的，覆蓋項可能對不上新欄位。
 
@@ -169,5 +183,4 @@ user: {
 ## 相關
 
 - [驗證器總覽](/zh-TW/validators/)
-- [生成OpenAPI](/zh-TW/openapi/)
 - [生成OpenAPI](/zh-TW/openapi/)

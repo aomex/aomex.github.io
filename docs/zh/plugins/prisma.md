@@ -14,9 +14,9 @@ pnpm add @aomex/prisma
 pnpm add -D prisma-json-types-generator
 ```
 
-1. 在 schema.prisma 挂 generator aomex（和可选的 generator json）  
-2. 跑 prisma generate  
-3. 写 definePrismaSchema + PrismaJson 声明  
+1. 在 schema.prisma 挂 generator aomex（和可选的 generator json）
+2. 跑 prisma generate
+3. 写 definePrismaSchema + PrismaJson 声明
 4. 路由上 body(prismaInput.user)、response({ content: prismaOutput.user })
 
 ## Json 对齐全链路
@@ -98,6 +98,7 @@ export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
 **4. 路由**
 
 ```typescript
+import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
 import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
 
@@ -112,11 +113,23 @@ router.post('/', {
     }),
   ],
   action: async (ctx) => {
-    const user = await createUser(ctx.body);
+    const data = nullToDbNull(ctx.body, ['profile']); // [!code highlight]
+    const user = await createUser(data);
     ctx.send(201, user);
   },
 });
 ```
+
+可空 Json（如 `profile Json?`）写入时：HTTP / 校验侧的 JS `null` 表示「清掉字段」，Prisma 要的是 `Prisma.DbNull`，直接 `create({ data: ctx.body })` 容易对不上。进库前对可空 Json 字段调一次 `nullToDbNull`：
+
+```typescript
+import { nullToDbNull } from '@aomex/prisma';
+
+const data = nullToDbNull(ctx.body, ['profile']);
+await prisma.user.create({ data });
+```
+
+只改你列出的字段：值为 `null` 时换成 `DbNull`，其它键原样留下。非 Json 的可空标量（如 `String?`）不必塞进这个列表。
 
 无 Json、无敏感字段时，第二参传 {} 也能用生成默认。
 
@@ -148,19 +161,20 @@ user: {
 
 ## 改表后的步骤与导出
 
-| 步骤 | 常见做法是什么时候动它 |
-| --- | --- |
-| `generator aomex` output | 生成路径跟脚手架不一致时 |
-| `/// [TypeName]` | 新增 Json 字段且要上 Client 具名类型 |
-| `userProfile` + `PrismaJson` | 每增加一种 Json 形状各一对 |
-| `definePrismaSchema` `extend` | 生成默认太宽 / 要藏 `password` |
-| `prisma generate` | 每次改 `schema.prisma` 后 |
+| 步骤                          | 常见做法是什么时候动它               |
+| ----------------------------- | ------------------------------------ |
+| `generator aomex` output      | 生成路径跟脚手架不一致时             |
+| `/// [TypeName]`              | 新增 Json 字段且要上 Client 具名类型 |
+| `userProfile` + `PrismaJson`  | 每增加一种 Json 形状各一对           |
+| `definePrismaSchema` `extend` | 生成默认太宽 / 要藏 `password`       |
+| `prisma generate`             | 每次改 `schema.prisma` 后            |
 
-| 导出 | 路由里常见用法 |
-| --- | --- |
-| `prismaInput` | `body()`、部分 `pick` / `partial` |
-| `prismaOutput` | `response({ content })` |
-| `prismaEnum` | 和表枚举对齐的 `rule.enum` |
+| 导出           | 路由里常见用法                                       |
+| -------------- | ---------------------------------------------------- |
+| `prismaInput`  | `body()`、部分 `pick` / `partial`                    |
+| `prismaOutput` | `response({ content })`                              |
+| `prismaEnum`   | 和表枚举对齐的 `rule.enum`                           |
+| `nullToDbNull` | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull` |
 
 路由引用的 prisma schema 会进 [OpenAPI](/zh/openapi/)；改表或 Json 后：prisma generate → 检查覆盖 → [生成OpenAPI](/zh/openapi/)。改表忘了 generate 时，类型仍是旧的，覆盖项可能对不上新字段。
 
@@ -169,5 +183,4 @@ user: {
 ## 相关
 
 - [验证器总览](/zh/validators/)
-- [生成OpenAPI](/zh/openapi/)
 - [生成OpenAPI](/zh/openapi/)

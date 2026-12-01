@@ -14,9 +14,9 @@ pnpm add @aomex/prisma
 pnpm add -D prisma-json-types-generator
 ```
 
-1. schema.prisma に generator aomex（任意で generator json）  
-2. prisma generate  
-3. definePrismaSchema + PrismaJson 宣言  
+1. schema.prisma に generator aomex（任意で generator json）
+2. prisma generate
+3. definePrismaSchema + PrismaJson 宣言
 4. ルートで body(prismaInput.user)、response({ content: prismaOutput.user })
 
 ## Json 全链路
@@ -98,6 +98,7 @@ export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
 **4. ルート**
 
 ```typescript
+import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
 import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
 
@@ -112,11 +113,23 @@ router.post('/', {
     }),
   ],
   action: async (ctx) => {
-    const user = await createUser(ctx.body);
+    const data = nullToDbNull(ctx.body, ['profile']); // [!code highlight]
+    const user = await createUser(data);
     ctx.send(201, user);
   },
 });
 ```
+
+可空 Json（例：`profile Json?`）の書き込み：HTTP / 検証側の JS `null` は「フィールドを消す」、Prisma は `Prisma.DbNull` を要求する。`create({ data: ctx.body })` だと噛み合わないことが多い。DB 前に可空 Json フィールドへ `nullToDbNull` を一度：
+
+```typescript
+import { nullToDbNull } from '@aomex/prisma';
+
+const data = nullToDbNull(ctx.body, ['profile']);
+await prisma.user.create({ data });
+```
+
+列挙したフィールドだけ：値が `null` なら `DbNull` に差し替え、他のキーはそのまま。Json 以外の可空スカラー（`String?` など）はこのリストに入れない。
 
 Json も機密もなければ第二引数 `{}` で generated デフォルトでも可。
 
@@ -148,19 +161,20 @@ user: {
 
 ## スキーマ変更後と export
 
-| ステップ | いつ触るか |
-| --- | --- |
-| `generator aomex` output | 生成パスが脚手架と違うとき |
-| `/// [TypeName]` | Json 追加で Client 名前型が要るとき |
-| `userProfile` + `PrismaJson` | Json 形状ごとに一対 |
+| ステップ                      | いつ触るか                                   |
+| ----------------------------- | -------------------------------------------- |
+| `generator aomex` output      | 生成パスが脚手架と違うとき                   |
+| `/// [TypeName]`              | Json 追加で Client 名前型が要るとき          |
+| `userProfile` + `PrismaJson`  | Json 形状ごとに一対                          |
 | `definePrismaSchema` `extend` | generated デフォルトが広い / `password` 隠す |
-| `prisma generate` | schema.prisma 変更のたび |
+| `prisma generate`             | schema.prisma 変更のたび                     |
 
-| export | ルートでの典型 |
-| --- | --- |
-| `prismaInput` | `body()`、一部 `pick` / `partial` |
-| `prismaOutput` | `response({ content })` |
-| `prismaEnum` | テーブル enum に揃えた `rule.enum` |
+| export         | ルートでの典型                                                |
+| -------------- | ------------------------------------------------------------- |
+| `prismaInput`  | `body()`、一部 `pick` / `partial`                             |
+| `prismaOutput` | `response({ content })`                                       |
+| `prismaEnum`   | テーブル enum に揃えた `rule.enum`                            |
+| `nullToDbNull` | 可空 Json 書き込み前、フィールド上の JS `null` を `DbNull` に |
 
 ルート参照の prisma schema は [OpenAPI](/ja/openapi/) に入る。表/Json 変更後：prisma generate → 上書き確認 → [OpenAPI 生成](/ja/openapi/)。generate 忘れだと型は古いまま、上書きが新フィールドとずれる。
 
@@ -169,5 +183,4 @@ user: {
 ## 関連
 
 - [バリデータ概要](/ja/validators/)
-- [OpenAPI 生成](/ja/openapi/)
 - [OpenAPI 生成](/ja/openapi/)

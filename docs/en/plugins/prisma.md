@@ -14,9 +14,9 @@ pnpm add @aomex/prisma
 pnpm add -D prisma-json-types-generator
 ```
 
-1. Add `generator aomex` (and optional `generator json`) in `schema.prisma`  
-2. Run `prisma generate`  
-3. Write `definePrismaSchema` + `PrismaJson` declarations  
+1. Add `generator aomex` (and optional `generator json`) in `schema.prisma`
+2. Run `prisma generate`
+3. Write `definePrismaSchema` + `PrismaJson` declarations
 4. Routes: `body(prismaInput.user)`, `response({ content: prismaOutput.user })`
 
 ## Json alignment end to end
@@ -98,6 +98,7 @@ export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
 **4. Routes**
 
 ```typescript
+import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
 import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
 
@@ -112,11 +113,23 @@ router.post('/', {
     }),
   ],
   action: async (ctx) => {
-    const user = await createUser(ctx.body);
+    const data = nullToDbNull(ctx.body, ['profile']); // [!code highlight]
+    const user = await createUser(data);
     ctx.send(201, user);
   },
 });
 ```
+
+Nullable Json (e.g. `profile Json?`) on write: JS `null` from HTTP/validation means “clear the field”, but Prisma expects `Prisma.DbNull`—passing `ctx.body` straight into `create` often mismatches. Call `nullToDbNull` on those fields before the DB:
+
+```typescript
+import { nullToDbNull } from '@aomex/prisma';
+
+const data = nullToDbNull(ctx.body, ['profile']);
+await prisma.user.create({ data });
+```
+
+Only listed fields change: `null` becomes `DbNull`; other keys stay as-is. Do not put non-Json nullable scalars (e.g. `String?`) in that list.
 
 No Json or sensitive fields: second arg `{}` still works with generated defaults.
 
@@ -148,19 +161,20 @@ user: {
 
 ## After schema changes
 
-| Step | When |
-| --- | --- |
-| `generator aomex` output | Path differs from scaffold |
-| `/// [TypeName]` | New Json field needs Client named type |
-| `userProfile` + `PrismaJson` | One pair per Json shape |
-| `definePrismaSchema` `extend` | Generated too wide / hide `password` |
-| `prisma generate` | After every `schema.prisma` change |
+| Step                          | When                                   |
+| ----------------------------- | -------------------------------------- |
+| `generator aomex` output      | Path differs from scaffold             |
+| `/// [TypeName]`              | New Json field needs Client named type |
+| `userProfile` + `PrismaJson`  | One pair per Json shape                |
+| `definePrismaSchema` `extend` | Generated too wide / hide `password`   |
+| `prisma generate`             | After every `schema.prisma` change     |
 
-| Export | Route usage |
-| --- | --- |
-| `prismaInput` | `body()`, `pick` / `partial` |
-| `prismaOutput` | `response({ content })` |
-| `prismaEnum` | Table-aligned `rule.enum` |
+| Export         | Route usage                                                         |
+| -------------- | ------------------------------------------------------------------- |
+| `prismaInput`  | `body()`, `pick` / `partial`                                        |
+| `prismaOutput` | `response({ content })`                                             |
+| `prismaEnum`   | Table-aligned `rule.enum`                                           |
+| `nullToDbNull` | Before writing nullable Json: JS `null` → `DbNull` on listed fields |
 
 Referenced prisma schemas feed [OpenAPI](/en/openapi/); after table/Json changes: `prisma generate` → check overrides → [Generate OpenAPI](/en/openapi/). Forgot generate → stale types.
 
@@ -169,5 +183,4 @@ Not HTTP middleware—no `WebApp.mount`.
 ## Related
 
 - [Validators overview](/en/validators/)
-- [Generate OpenAPI](/en/openapi/)
 - [Generate OpenAPI](/en/openapi/)

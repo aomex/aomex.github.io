@@ -14,9 +14,9 @@ pnpm add @aomex/prisma
 pnpm add -D prisma-json-types-generator
 ```
 
-1. В schema.prisma — generator aomex (и опционально generator json)  
-2. prisma generate  
-3. definePrismaSchema + объявления PrismaJson  
+1. В schema.prisma — generator aomex (и опционально generator json)
+2. prisma generate
+3. definePrismaSchema + объявления PrismaJson
 4. На роуте body(prismaInput.user), response({ content: prismaOutput.user })
 
 ## Полная цепочка Json
@@ -98,6 +98,7 @@ export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
 **4. Роут**
 
 ```typescript
+import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
 import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
 
@@ -112,11 +113,23 @@ router.post('/', {
     }),
   ],
   action: async (ctx) => {
-    const user = await createUser(ctx.body);
+    const data = nullToDbNull(ctx.body, ['profile']); // [!code highlight]
+    const user = await createUser(data);
     ctx.send(201, user);
   },
 });
 ```
+
+Nullable Json (например `profile Json?`) при записи: JS `null` со стороны HTTP/валидации значит «очистить поле», Prisma ждёт `Prisma.DbNull` — прямой `create({ data: ctx.body })` часто не совпадает. Перед БД вызовите `nullToDbNull` для nullable Json-полей:
+
+```typescript
+import { nullToDbNull } from '@aomex/prisma';
+
+const data = nullToDbNull(ctx.body, ['profile']);
+await prisma.user.create({ data });
+```
+
+Меняются только перечисленные поля: `null` → `DbNull`, остальные ключи как есть. Nullable-скаляры не-Json (`String?` и т.п.) в этот список не кладите.
 
 Без Json и чувствительных полей второй аргумент `{}` — дефолты generated.
 
@@ -148,19 +161,20 @@ user: {
 
 ## После смены схемы и экспорты
 
-| Шаг | Когда |
-| --- | --- |
-| output `generator aomex` | Путь генерации ≠ scaffold |
-| `/// [TypeName]` | Новое Json и именованный тип в Client |
-| `userProfile` + `PrismaJson` | Пара на каждую форму Json |
+| Шаг                           | Когда                                         |
+| ----------------------------- | --------------------------------------------- |
+| output `generator aomex`      | Путь генерации ≠ scaffold                     |
+| `/// [TypeName]`              | Новое Json и именованный тип в Client         |
+| `userProfile` + `PrismaJson`  | Пара на каждую форму Json                     |
 | `extend` в definePrismaSchema | generated слишком широкий / скрыть `password` |
-| `prisma generate` | После каждого изменения schema.prisma |
+| `prisma generate`             | После каждого изменения schema.prisma         |
 
-| Экспорт | На роуте |
-| --- | --- |
-| `prismaInput` | `body()`, pick / partial |
-| `prismaOutput` | `response({ content })` |
-| `prismaEnum` | `rule.enum` как в таблице |
+| Экспорт        | На роуте                                                             |
+| -------------- | -------------------------------------------------------------------- |
+| `prismaInput`  | `body()`, pick / partial                                             |
+| `prismaOutput` | `response({ content })`                                              |
+| `prismaEnum`   | `rule.enum` как в таблице                                            |
+| `nullToDbNull` | Перед записью nullable Json: JS `null` → `DbNull` на указанных полях |
 
 Prisma schema на роутах попадает в [OpenAPI](/ru/openapi/). После таблицы/Json: prisma generate → проверить overrides → [генерация OpenAPI](/ru/openapi/). Забыли generate — типы старые, overrides не бьются с новыми полями.
 
@@ -169,5 +183,4 @@ Prisma schema на роутах попадает в [OpenAPI](/ru/openapi/). П�
 ## См. также
 
 - [валидаторы](/ru/validators/)
-- [генерация OpenAPI](/ru/openapi/)
 - [генерация OpenAPI](/ru/openapi/)
