@@ -4,22 +4,22 @@ outline: deep
 
 # Prisma
 
-HTTP 境界で「DB に不正データを書かない」ようにしつつ、テーブル構造の二重 schema 手書きを避ける。`@aomex/prisma` は `prisma generate` 時に検証用 generated を出し、業務では definePrismaSchema で上書き（パスワード隠蔽、Json 締め等）。**生成ファイルをそのままルート body() に使わない**——definePrismaSchema 解包後の prismaInput / prismaOutput を統一参照。generated 直利用は「テーブル向け」で「API 契約向け」ではない。
+HTTP 境界で「DB に不正データを書かない」ようにしつつ、テーブル構造の二重 schema 手書きを避ける。`@aomex/prisma` は `prisma generate` 時に `prismaInput` / `prismaOutput` / `prismaEnum` を直接エクスポートする。上書きがなければルートは生成ファイルを参照してよい；Json を締めたり password を隠すときは業務側で `omit` / `extend` してから body() / response() に渡す。
 
-テーブルの Json フィールドは generated デフォルトが緩い。Client 型とリクエスト検証を揃えるなら下記 **Json 全链路**。
+表の Json は生成デフォルトが緩い。Client 型とリクエスト検証を揃えるなら、下の **Json 整列フルフロー** を辿る。
 
 ```bash
 pnpm add @aomex/prisma
-# Json を Prisma Client の名前付き型にする場合（dev 依存）：
+# Prisma Client に具名 Json 型を載せる場合（開発依存）：
 pnpm add -D prisma-json-types-generator
 ```
 
-1. schema.prisma に generator aomex（任意で generator json）
-2. prisma generate
-3. definePrismaSchema + PrismaJson 宣言
+1. schema.prisma に generator aomex（と任意で generator json）
+2. prisma generate を実行
+3. Json / 機微フィールドがあるとき、業務側で schema を派生 + PrismaJson を宣言
 4. ルートで body(prismaInput.user)、response({ content: prismaOutput.user })
 
-## Json 全链路
+## Json 整列フルフロー
 
 **1. schema.prisma**
 
@@ -30,7 +30,7 @@ generator client {
 
 generator aomex {
   provider = "aomex-prisma"
-  // 脚手架常见：output = "../src/generated/aomex/prisma"
+  // スキャフォールド例：output = "../src/generated/aomex/prisma"
 }
 
 generator json {
@@ -56,14 +56,25 @@ model user {
 npx prisma generate
 ```
 
-`src/generated/aomex/prisma*` は手編集しない。
+`src/generated/aomex/prisma*` は手でいじらない。ファイル先頭コメントにも import 例がある。
 
 **3. `src/schemas/prisma.schema.ts`**
 
+Json も機微フィールドもなければ本ファイルを飛ばし、ルートで直接：
+
+```typescript
+import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
+```
+
+Json 形状を揃えるときは生成物から派生して再エクスポートし、ルートはここを統一参照：
+
 ```typescript
 import { rule, type Validator } from '@aomex/common';
-import { definePrismaSchema } from '@aomex/prisma';
-import { generated } from '@/generated/aomex/prisma';
+import {
+  prismaInput as generatedInput,
+  prismaOutput as generatedOutput,
+  prismaEnum,
+} from '@/generated/aomex/prisma';
 
 const userProfile = rule.object({
   theme: rule.enum(['dark', 'light']).optional(),
@@ -76,23 +87,21 @@ declare global {
   }
 }
 
-export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
-  generated,
-  {
-    user: {
-      input: (s) => {
-        return s.extend({
-          profile: userProfile.optional().nullable(),
-        });
-      },
-      output: (s) => {
-        return s.extend({
-          profile: userProfile.nullable(),
-        });
-      },
-    },
-  },
-);
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user.extend({
+    profile: userProfile.optional().nullable(),
+  }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.extend({
+    profile: userProfile.nullable(),
+  }),
+};
+
+export { prismaEnum };
 ```
 
 **4. ルート**
@@ -129,58 +138,57 @@ const data = nullToDbNull(ctx.body, ['profile']);
 await prisma.user.create({ data });
 ```
 
-列挙したフィールドだけ：値が `null` なら `DbNull` に差し替え、他のキーはそのまま。Json 以外の可空スカラー（`String?` など）はこのリストに入れない。
-
-Json も機密もなければ第二引数 `{}` で generated デフォルトでも可。
+列挙したフィールドだけ：値が `null` なら `DbNull` に換え、他キーはそのまま。Json でない可空スカラー（例：`String?`）はこのリストに入れない。
 
 ## ルート型と omit / extend
 
-- body(prismaInput.user) 後、ctx.body の profile は { theme?, bio? } | null | undefined 相当で、裸 JsonValue ではない。
-- PrismaJson.UserProfile と userProfile rule は**同一** rule.object から——`Validator.Infer<typeof userProfile>` で宣言し、interface 二重管理でずれない。Json を extend しないと HTTP は何でも POST でき Client は名前型——型と実行が裂ける。
-- prismaInput.user.pick('name', 'profile')、partial() 等は型で部分集合に。PATCH 向き。
+- body(prismaInput.user) 後、profile は `{ theme?, bio? } | null | undefined` で、裸の JsonValue ではない。
+- PrismaJson.UserProfile と userProfile rule は**同一** rule.object から——`Validator.Infer<typeof userProfile>` で宣言し、interface 二重管理でずれない。
+- `prismaInput.user.pick('name', 'profile')` や `partial()` は型上サブセットに絞れ、PATCH 向き。
 
-ユーザー作成でフィールド隠し・パスワード長は definePrismaSchema 内 omit / extend：
+ユーザー作成でフィールド隠し・パスワード長は、生成物を業務側で `omit` / `extend`：
 
 ```typescript
-user: {
-  input: (s) => { // [!code highlight]
-    return s
-      .omit('id', 'created_at', 'updated_at')
-      .extend({
-        password: rule.string().length({ min: 8 }),
-        profile: userProfile.optional().nullable(),
-      });
-  },
-  output: (s) => {
-    return s.omit('password').extend({
-      profile: userProfile.nullable(),
-    });
-  },
-},
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user // [!code focus:6]
+    .omit('id', 'created_at', 'updated_at')
+    .extend({
+      password: rule.string().length({ min: 8 }),
+      profile: userProfile.optional().nullable(),
+    }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.omit('password').extend({
+    profile: userProfile.nullable(),
+  }),
+};
 ```
 
-## スキーマ変更後と export
+## 改表後の手順とエクスポート
 
-| ステップ                      | いつ触るか                                   |
-| ----------------------------- | -------------------------------------------- |
-| `generator aomex` output      | 生成パスが脚手架と違うとき                   |
-| `/// [TypeName]`              | Json 追加で Client 名前型が要るとき          |
-| `userProfile` + `PrismaJson`  | Json 形状ごとに一対                          |
-| `definePrismaSchema` `extend` | generated デフォルトが広い / `password` 隠す |
-| `prisma generate`             | schema.prisma 変更のたび                     |
+| 手順                         | いつ触ることが多いか                     |
+| ---------------------------- | ---------------------------------------- |
+| `generator aomex` output     | 生成パスがスキャフォールドと違うとき     |
+| `/// [TypeName]`             | 新規 Json を Client 具名型にするとき     |
+| `userProfile` + `PrismaJson` | Json 形状ごとに一対                      |
+| 業務側 `omit` / `extend`     | 生成デフォルトが広い / `password` を隠す |
+| `prisma generate`            | `schema.prisma` を変えるたび             |
 
-| export         | ルートでの典型                                                |
-| -------------- | ------------------------------------------------------------- |
-| `prismaInput`  | `body()`、一部 `pick` / `partial`                             |
-| `prismaOutput` | `response({ content })`                                       |
-| `prismaEnum`   | テーブル enum に揃えた `rule.enum`                            |
-| `nullToDbNull` | 可空 Json 書き込み前、フィールド上の JS `null` を `DbNull` に |
+| エクスポート   | ルートでの典型用途                                        |
+| -------------- | --------------------------------------------------------- |
+| `prismaInput`  | `body()`、部分的に `pick` / `partial`                     |
+| `prismaOutput` | `response({ content })`                                   |
+| `prismaEnum`   | 表の enum に揃えた `rule.enum`                            |
+| `nullToDbNull` | 可空 Json 書き込み前、フィールド上の JS `null` → `DbNull` |
 
-ルート参照の prisma schema は [OpenAPI](/ja/openapi/) に入る。表/Json 変更後：prisma generate → 上書き確認 → [OpenAPI 生成](/ja/openapi/)。generate 忘れだと型は古いまま、上書きが新フィールドとずれる。
+ルートが参照する prisma schema は [OpenAPI](/ja/openapi/) に入る。表や Json を変えたら：prisma generate → 派生を確認 → [OpenAPI 生成](/ja/openapi/)。generate 忘れだと型は古いまま、派生が新フィールドに合わないことがある。
 
-本パッケージ**は** HTTP ミドルウェアではない。`WebApp.mount` 不要。
+本パッケージは HTTP ミドルウェア**ではない**——`WebApp.mount` に載せない。
 
 ## 関連
 
-- [バリデータ概要](/ja/validators/)
+- [バリデーター概要](/ja/validators/)
 - [OpenAPI 生成](/ja/openapi/)

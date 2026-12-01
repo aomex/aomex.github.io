@@ -75,8 +75,8 @@ logger.fatal(err, '数据库不可用，准备退出');
 | [StreamTransport](#streamtransport) | `@aomex/logger` | 寫任意 Writable（測試、管道） |
 | [WebhookTransport](#webhooktransport) | `@aomex/logger` | 推到自定義 HTTP 鉤子 |
 | [CustomTransport](#customtransport) | `@aomex/logger` | 自建佇列 / DB / 廠商 SDK |
-| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry` | error 進 Sentry |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram` | fatal 叫醒人 |
+| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry-transport` | error 進 Sentry |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal 叫醒人 |
 
 生產常見組合：控制台 info + 檔案 warn + Sentry error + Telegram fatal。每個出口自己設 level，別一個通道扛全部噪音。下面按出口講怎麼配。
 
@@ -163,11 +163,11 @@ new CustomTransport({
 ### SentryTransport
 
 ```bash
-pnpm add @aomex/logger-sentry
+pnpm add @aomex/logger-sentry-transport
 ```
 
 ```typescript
-import { SentryTransport } from '@aomex/logger-sentry';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
 
 {
   transport: new SentryTransport({
@@ -182,11 +182,11 @@ DSN 走環境變數，別寫進倉庫。level 建議至少 error，別把 info �
 ### TelegramTransport
 
 ```bash
-pnpm add @aomex/logger-telegram
+pnpm add @aomex/logger-telegram-transport
 ```
 
 ```typescript
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 {
   transport: new TelegramTransport({
@@ -205,8 +205,8 @@ import { TelegramTransport } from '@aomex/logger-telegram';
 
 ```typescript
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
-import { SentryTransport } from '@aomex/logger-sentry';
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 export const logger = new Logger({
   transports: [ // [!code highlight]

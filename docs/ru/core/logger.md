@@ -75,8 +75,8 @@ logger.fatal(err, '数据库不可用，准备退出');
 | [StreamTransport](#streamtransport) | `@aomex/logger` | любой Writable (тесты, pipe) |
 | [WebhookTransport](#webhooktransport) | `@aomex/logger` | свой HTTP-хук |
 | [CustomTransport](#customtransport) | `@aomex/logger` | очередь / БД / SDK вендора |
-| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry` | error в Sentry |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram` | fatal будит людей |
+| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry-transport` | error в Sentry |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal будит людей |
 
 Типичный прод: консоль info + файл warn + Sentry error + Telegram fatal. У каждого выхода свой level, не один канал на весь шум. Ниже — настройка по выходам.
 
@@ -163,11 +163,11 @@ new CustomTransport({
 ### SentryTransport
 
 ```bash
-pnpm add @aomex/logger-sentry
+pnpm add @aomex/logger-sentry-transport
 ```
 
 ```typescript
-import { SentryTransport } from '@aomex/logger-sentry';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
 
 {
   transport: new SentryTransport({
@@ -182,11 +182,11 @@ DSN из окружения, не в репозитории. level не ниже
 ### TelegramTransport
 
 ```bash
-pnpm add @aomex/logger-telegram
+pnpm add @aomex/logger-telegram-transport
 ```
 
 ```typescript
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 {
   transport: new TelegramTransport({
@@ -205,8 +205,8 @@ import { TelegramTransport } from '@aomex/logger-telegram';
 
 ```typescript
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
-import { SentryTransport } from '@aomex/logger-sentry';
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 export const logger = new Logger({
   transports: [ // [!code highlight]

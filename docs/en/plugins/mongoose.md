@@ -70,7 +70,7 @@ Fields in `schemas` become Validators (nested bare objects fold into object vali
 
 Do not `ctx.send` a raw Mongoose document: sensitive or DB-only fields leak. Use `response({ content })` on the route or an explicit pick into a DTO.
 
-Unlike [Prisma](/en/plugins/prisma): this is Mongoose + Mongo, not `definePrismaSchema`. Defining only the model while routes still hand-write another shape means field changes still hit two places—defeating the shared-`rule` goal.
+Unlike [Prisma](/en/plugins/prisma): this is Mongoose + Mongo, no `prisma generate` artifacts. Defining only the model while routes still hand-write another shape means field changes still hit two places—defeating the shared-`rule` goal.
 
 ## Related
 

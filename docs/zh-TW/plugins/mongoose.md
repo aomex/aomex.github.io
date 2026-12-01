@@ -70,7 +70,7 @@ defineMongooseModel 返回標準 Mongoose Model，並帶上**輸入/輸出**相�
 
 對外別把 Mongoose 文件原樣 `ctx.send`：敏感或僅 DB 欄位會洩露。路由上用 `response({ content })` 或顯式 pick 收成 DTO。
 
-和 [Prisma](/zh-TW/plugins/prisma) 場景不同：這裡是 Mongoose + Mongo，不是 definePrismaSchema。只定義模型、路由仍手寫另一套 shape 時，改欄位仍要改兩處，違背「共用 rule」的初衷。
+和 [Prisma](/zh-TW/plugins/prisma) 場景不同：這裡是 Mongoose + Mongo，沒有 `prisma generate` 那套生成物。只定義模型、路由仍手寫另一套 shape 時，改欄位仍要改兩處，違背「共用 rule」的初衷。
 
 ## 相關
 

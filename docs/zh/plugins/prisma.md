@@ -4,7 +4,7 @@ outline: deep
 
 # Prisma
 
-在 HTTP 边界拦住「乱写进库」的数据，又不想手写和表结构两份 schema。`@aomex/prisma` 会在 prisma generate 时产出校验用的 generated，业务里用 definePrismaSchema 做覆盖（藏密码、收紧 Json 等）。**不要**直接把生成文件当路由 body() 用——统一从 definePrismaSchema 解包后的 prismaInput / prismaOutput 引用。跳过 definePrismaSchema 直接用 generated 时，生成物面向「表结构」，不是面向「接口契约」。
+在 HTTP 边界拦住「乱写进库」的数据，又不想手写和表结构两份 schema。`@aomex/prisma` 会在 `prisma generate` 时直接导出 `prismaInput` / `prismaOutput` / `prismaEnum`。无覆盖时路由可从生成文件引用；要收紧 Json、藏密码时，在业务侧 `omit` / `extend` 派生后再给 body() / response() 用。
 
 表里的 Json 字段，生成物默认很宽松；若要 Client 类型和请求校验一致，走下面 **Json 对齐全流程**。
 
@@ -16,7 +16,7 @@ pnpm add -D prisma-json-types-generator
 
 1. 在 schema.prisma 挂 generator aomex（和可选的 generator json）
 2. 跑 prisma generate
-3. 写 definePrismaSchema + PrismaJson 声明
+3. 有 Json / 敏感字段时，在业务侧派生 schema + 声明 PrismaJson
 4. 路由上 body(prismaInput.user)、response({ content: prismaOutput.user })
 
 ## Json 对齐全链路
@@ -56,14 +56,25 @@ model user {
 npx prisma generate
 ```
 
-勿手改 `src/generated/aomex/prisma*`。
+勿手改 `src/generated/aomex/prisma*`。生成文件顶部注释也会提示怎么 import。
 
 **3. `src/schemas/prisma.schema.ts`**
 
+无 Json、无敏感字段时，可跳过本文件，路由直接：
+
+```typescript
+import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
+```
+
+要对齐 Json 形状时，从生成物派生后再导出，供路由统一引用：
+
 ```typescript
 import { rule, type Validator } from '@aomex/common';
-import { definePrismaSchema } from '@aomex/prisma';
-import { generated } from '@/generated/aomex/prisma';
+import {
+  prismaInput as generatedInput,
+  prismaOutput as generatedOutput,
+  prismaEnum,
+} from '@/generated/aomex/prisma';
 
 const userProfile = rule.object({
   theme: rule.enum(['dark', 'light']).optional(),
@@ -76,23 +87,21 @@ declare global {
   }
 }
 
-export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
-  generated,
-  {
-    user: {
-      input: (s) => {
-        return s.extend({
-          profile: userProfile.optional().nullable(),
-        });
-      },
-      output: (s) => {
-        return s.extend({
-          profile: userProfile.nullable(),
-        });
-      },
-    },
-  },
-);
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user.extend({
+    profile: userProfile.optional().nullable(),
+  }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.extend({
+    profile: userProfile.nullable(),
+  }),
+};
+
+export { prismaEnum };
 ```
 
 **4. 路由**
@@ -131,43 +140,42 @@ await prisma.user.create({ data });
 
 只改你列出的字段：值为 `null` 时换成 `DbNull`，其它键原样留下。非 Json 的可空标量（如 `String?`）不必塞进这个列表。
 
-无 Json、无敏感字段时，第二参传 {} 也能用生成默认。
-
 ## 路由类型与 omit / extend
 
 - ctx.body 挂上 body(prismaInput.user) 后，profile 应是 { theme?, bio? } | null | undefined 这一档，而不是裸 JsonValue。
 - PrismaJson.UserProfile 与 userProfile 规则应来自**同一份** rule.object——用 `Validator.Infer<typeof userProfile>` 声明，避免手写两份 interface 漂移。Json 不 extend 对齐时，HTTP 几乎什么都能 POST，Client 却是具名类型，类型和运行时会裂开。
 - prismaInput.user.pick('name', 'profile')、partial() 等链式方法在类型上会收窄子集字段，适合 PATCH、部分更新。
 
-创建用户时藏字段、校验密码长度，仍在 definePrismaSchema 里 omit / extend：
+创建用户时藏字段、校验密码长度，在业务侧对生成物 `omit` / `extend`：
 
 ```typescript
-user: {
-  input: (s) => { // [!code highlight]
-    return s
-      .omit('id', 'created_at', 'updated_at')
-      .extend({
-        password: rule.string().length({ min: 8 }),
-        profile: userProfile.optional().nullable(),
-      });
-  },
-  output: (s) => {
-    return s.omit('password').extend({
-      profile: userProfile.nullable(),
-    });
-  },
-},
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user // [!code focus:6]
+    .omit('id', 'created_at', 'updated_at')
+    .extend({
+      password: rule.string().length({ min: 8 }),
+      profile: userProfile.optional().nullable(),
+    }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.omit('password').extend({
+    profile: userProfile.nullable(),
+  }),
+};
 ```
 
 ## 改表后的步骤与导出
 
-| 步骤                          | 常见做法是什么时候动它               |
-| ----------------------------- | ------------------------------------ |
-| `generator aomex` output      | 生成路径跟脚手架不一致时             |
-| `/// [TypeName]`              | 新增 Json 字段且要上 Client 具名类型 |
-| `userProfile` + `PrismaJson`  | 每增加一种 Json 形状各一对           |
-| `definePrismaSchema` `extend` | 生成默认太宽 / 要藏 `password`       |
-| `prisma generate`             | 每次改 `schema.prisma` 后            |
+| 步骤                         | 常见做法是什么时候动它               |
+| ---------------------------- | ------------------------------------ |
+| `generator aomex` output     | 生成路径跟脚手架不一致时             |
+| `/// [TypeName]`             | 新增 Json 字段且要上 Client 具名类型 |
+| `userProfile` + `PrismaJson` | 每增加一种 Json 形状各一对           |
+| 业务侧 `omit` / `extend`     | 生成默认太宽 / 要藏 `password`       |
+| `prisma generate`            | 每次改 `schema.prisma` 后            |
 
 | 导出           | 路由里常见用法                                       |
 | -------------- | ---------------------------------------------------- |
@@ -176,7 +184,7 @@ user: {
 | `prismaEnum`   | 和表枚举对齐的 `rule.enum`                           |
 | `nullToDbNull` | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull` |
 
-路由引用的 prisma schema 会进 [OpenAPI](/zh/openapi/)；改表或 Json 后：prisma generate → 检查覆盖 → [生成OpenAPI](/zh/openapi/)。改表忘了 generate 时，类型仍是旧的，覆盖项可能对不上新字段。
+路由引用的 prisma schema 会进 [OpenAPI](/zh/openapi/)；改表或 Json 后：prisma generate → 检查派生 → [生成OpenAPI](/zh/openapi/)。改表忘了 generate 时，类型仍是旧的，派生项可能对不上新字段。
 
 本包**不是** HTTP 中间件，无需挂 `WebApp.mount`。
 

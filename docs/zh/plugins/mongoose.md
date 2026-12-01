@@ -18,7 +18,8 @@ pnpm add @aomex/mongoose mongoose
 import { rule } from '@aomex/common';
 import { defineMongooseModel } from '@aomex/mongoose';
 
-export const User = defineMongooseModel('users', { // [!code highlight]
+export const User = defineMongooseModel('users', {
+  // [!code highlight]
   schemas: {
     name: rule.string(),
     email: rule.email(),
@@ -54,7 +55,7 @@ import { userBodySchema } from '@/schemas/user.schema';
 
 router.post('/users', {
   mount: [body(userBodySchema)], // [!code highlight]
-  response: { content: { /* 对外 DTO，别默认泄露仅 DB 字段 */ } },
+  response: { content: {/* 对外 DTO，别默认泄露仅 DB 字段 */} },
   action: async (ctx) => {
     await User.create(ctx.body);
     ctx.send({ ok: true });
@@ -70,7 +71,7 @@ defineMongooseModel 返回标准 Mongoose Model，并带上**输入/输出**相�
 
 对外别把 Mongoose 文档原样 `ctx.send`：敏感或仅 DB 字段会泄露。路由上用 `response({ content })` 或显式 pick 收成 DTO。
 
-和 [Prisma](/zh/plugins/prisma) 场景不同：这里是 Mongoose + Mongo，不是 definePrismaSchema。只定义模型、路由仍手写另一套 shape 时，改字段仍要改两处，违背「共用 rule」的初衷。
+和 [Prisma](/zh/plugins/prisma) 场景不同：这里是 Mongoose + Mongo，没有 `prisma generate` 那套生成物。只定义模型、路由仍手写另一套 shape 时，改字段仍要改两处，违背「共用 rule」的初衷。
 
 ## 相关
 

@@ -4,22 +4,22 @@ outline: deep
 
 # Prisma
 
-Block bad data at the HTTP boundary without maintaining a hand-written schema duplicate of the DB. `@aomex/prisma` generates validation artifacts on `prisma generate`; use `definePrismaSchema` for overrides (hide passwords, tighten Json, etc.). **Do not** use generated files directly as route `body()`—always use `prismaInput` / `prismaOutput` from `definePrismaSchema`. Skipping `definePrismaSchema` leaves table-oriented shapes, not API contracts.
+Block bad data at the HTTP boundary without maintaining a hand-written schema duplicate of the DB. `@aomex/prisma` exports `prismaInput` / `prismaOutput` / `prismaEnum` directly from `prisma generate`. With no overrides, routes may import the generated file; to tighten Json or hide passwords, `omit` / `extend` on the business side, then pass those shapes to body() / response().
 
-Json columns default loose in generated validators; for aligned Client types and request validation, follow the **Json alignment flow** below.
+Json columns stay loose in the generated defaults; for Client types and request validation to match, follow the **full Json alignment** below.
 
 ```bash
 pnpm add @aomex/prisma
-# Named Json types in Prisma Client (dev dependency):
+# Named Json types on Prisma Client (dev dependency):
 pnpm add -D prisma-json-types-generator
 ```
 
-1. Add `generator aomex` (and optional `generator json`) in `schema.prisma`
-2. Run `prisma generate`
-3. Write `definePrismaSchema` + `PrismaJson` declarations
-4. Routes: `body(prismaInput.user)`, `response({ content: prismaOutput.user })`
+1. Add generator aomex in schema.prisma (and optional generator json)
+2. Run prisma generate
+3. When you have Json / sensitive fields, derive schemas on the business side + declare PrismaJson
+4. On the route: body(prismaInput.user), response({ content: prismaOutput.user })
 
-## Json alignment end to end
+## Full Json alignment
 
 **1. schema.prisma**
 
@@ -30,7 +30,7 @@ generator client {
 
 generator aomex {
   provider = "aomex-prisma"
-  // scaffold often: output = "../src/generated/aomex/prisma"
+  // Scaffold often uses: output = "../src/generated/aomex/prisma"
 }
 
 generator json {
@@ -56,14 +56,25 @@ model user {
 npx prisma generate
 ```
 
-Do not hand-edit `src/generated/aomex/prisma*`.
+Do not hand-edit `src/generated/aomex/prisma*`. The file header comment also shows how to import.
 
 **3. `src/schemas/prisma.schema.ts`**
 
+With no Json and no sensitive fields, skip this file and import on the route:
+
+```typescript
+import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
+```
+
+To align Json shapes, derive from the generated exports and re-export for routes:
+
 ```typescript
 import { rule, type Validator } from '@aomex/common';
-import { definePrismaSchema } from '@aomex/prisma';
-import { generated } from '@/generated/aomex/prisma';
+import {
+  prismaInput as generatedInput,
+  prismaOutput as generatedOutput,
+  prismaEnum,
+} from '@/generated/aomex/prisma';
 
 const userProfile = rule.object({
   theme: rule.enum(['dark', 'light']).optional(),
@@ -76,26 +87,24 @@ declare global {
   }
 }
 
-export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
-  generated,
-  {
-    user: {
-      input: (s) => {
-        return s.extend({
-          profile: userProfile.optional().nullable(),
-        });
-      },
-      output: (s) => {
-        return s.extend({
-          profile: userProfile.nullable(),
-        });
-      },
-    },
-  },
-);
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user.extend({
+    profile: userProfile.optional().nullable(),
+  }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.extend({
+    profile: userProfile.nullable(),
+  }),
+};
+
+export { prismaEnum };
 ```
 
-**4. Routes**
+**4. Route**
 
 ```typescript
 import { nullToDbNull } from '@aomex/prisma';
@@ -129,56 +138,55 @@ const data = nullToDbNull(ctx.body, ['profile']);
 await prisma.user.create({ data });
 ```
 
-Only listed fields change: `null` becomes `DbNull`; other keys stay as-is. Do not put non-Json nullable scalars (e.g. `String?`) in that list.
+Only listed fields change: `null` becomes `DbNull`; other keys stay as-is. Non-Json nullable scalars (e.g. `String?`) do not belong in that list.
 
-No Json or sensitive fields: second arg `{}` still works with generated defaults.
+## Route types and omit / extend
 
-## Route types, omit, extend
-
-- With `body(prismaInput.user)`, `profile` should be `{ theme?, bio? } | null | undefined`, not raw `JsonValue`.
+- After body(prismaInput.user), profile should be `{ theme?, bio? } | null | undefined`, not bare JsonValue.
 - `PrismaJson.UserProfile` and `userProfile` rules must be the **same** `rule.object`—declare with `Validator.Infer<typeof userProfile>`, not duplicate interfaces.
-- `prismaInput.user.pick('name', 'profile')`, `partial()`, etc. narrow for PATCH.
+- Chain helpers like `prismaInput.user.pick('name', 'profile')` and `partial()` narrow field subsets for PATCH-style updates.
 
-Hide fields and validate password length inside `definePrismaSchema`:
+Hide fields and validate password length by deriving from the generated model:
 
 ```typescript
-user: {
-  input: (s) => { // [!code highlight]
-    return s
-      .omit('id', 'created_at', 'updated_at')
-      .extend({
-        password: rule.string().length({ min: 8 }),
-        profile: userProfile.optional().nullable(),
-      });
-  },
-  output: (s) => {
-    return s.omit('password').extend({
-      profile: userProfile.nullable(),
-    });
-  },
-},
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user // [!code focus:6]
+    .omit('id', 'created_at', 'updated_at')
+    .extend({
+      password: rule.string().length({ min: 8 }),
+      profile: userProfile.optional().nullable(),
+    }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.omit('password').extend({
+    profile: userProfile.nullable(),
+  }),
+};
 ```
 
-## After schema changes
+## After schema changes and exports
 
-| Step                          | When                                   |
-| ----------------------------- | -------------------------------------- |
-| `generator aomex` output      | Path differs from scaffold             |
-| `/// [TypeName]`              | New Json field needs Client named type |
-| `userProfile` + `PrismaJson`  | One pair per Json shape                |
-| `definePrismaSchema` `extend` | Generated too wide / hide `password`   |
-| `prisma generate`             | After every `schema.prisma` change     |
+| Step                         | When you usually touch it                |
+| ---------------------------- | ---------------------------------------- |
+| `generator aomex` output     | Generated path differs from the scaffold |
+| `/// [TypeName]`             | New Json field needs a named Client type |
+| `userProfile` + `PrismaJson` | One pair per Json shape                  |
+| Business `omit` / `extend`   | Generated too wide / hide `password`     |
+| `prisma generate`            | After every `schema.prisma` change       |
 
-| Export         | Route usage                                                         |
-| -------------- | ------------------------------------------------------------------- |
-| `prismaInput`  | `body()`, `pick` / `partial`                                        |
-| `prismaOutput` | `response({ content })`                                             |
-| `prismaEnum`   | Table-aligned `rule.enum`                                           |
-| `nullToDbNull` | Before writing nullable Json: JS `null` → `DbNull` on listed fields |
+| Export         | Typical route use                                  |
+| -------------- | -------------------------------------------------- |
+| `prismaInput`  | `body()`, sometimes `pick` / `partial`             |
+| `prismaOutput` | `response({ content })`                            |
+| `prismaEnum`   | `rule.enum` aligned with table enums               |
+| `nullToDbNull` | Before writing nullable Json: JS `null` → `DbNull` |
 
-Referenced prisma schemas feed [OpenAPI](/en/openapi/); after table/Json changes: `prisma generate` → check overrides → [Generate OpenAPI](/en/openapi/). Forgot generate → stale types.
+Prisma schemas used on routes feed into [OpenAPI](/en/openapi/); after table or Json changes: prisma generate → check derivations → [Generate OpenAPI](/en/openapi/). Skipping generate leaves stale types; derivations may miss new fields.
 
-Not HTTP middleware—no `WebApp.mount`.
+This package is **not** an HTTP middleware—do not mount it on `WebApp.mount`.
 
 ## Related
 

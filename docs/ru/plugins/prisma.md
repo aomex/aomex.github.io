@@ -4,20 +4,20 @@ outline: deep
 
 # Prisma
 
-На границе HTTP не пускать «мусор» в БД и не вести вторую ручную schema под таблицы. `@aomex/prisma` при `prisma generate` выдаёт generated для валидации; в коде — definePrismaSchema с переопределениями (скрыть password, ужать Json). **Не** подставляйте generated напрямую в body() роута — только prismaInput / prismaOutput после definePrismaSchema. Прямой generated — про схему таблицы, не про контракт API.
+На границе HTTP не пускать «мусор» в БД и не вести вторую ручную schema под таблицы. `@aomex/prisma` при `prisma generate` сразу экспортирует `prismaInput` / `prismaOutput` / `prismaEnum`. Без переопределений роут может импортировать generated; чтобы ужать Json или скрыть password — `omit` / `extend` на стороне бизнеса, затем передать в body() / response().
 
-Поля Json в таблице по умолчанию в generated очень широкие; чтобы тип Client и проверка запроса совпали — **полная цепочка Json** ниже.
+Json в таблице по умолчанию в generated широкий; чтобы типы Client и проверка запроса совпали, идите по **полной цепочке Json** ниже.
 
 ```bash
 pnpm add @aomex/prisma
-# Именованный тип Json в Prisma Client (dev-зависимость):
+# Именованные Json-типы в Prisma Client (dev-зависимость):
 pnpm add -D prisma-json-types-generator
 ```
 
-1. В schema.prisma — generator aomex (и опционально generator json)
-2. prisma generate
-3. definePrismaSchema + объявления PrismaJson
-4. На роуте body(prismaInput.user), response({ content: prismaOutput.user })
+1. В schema.prisma повесить generator aomex (и опционально generator json)
+2. Запустить prisma generate
+3. При Json / чувствительных полях — вывести schema на бизнес-стороне + объявить PrismaJson
+4. На роуте: body(prismaInput.user), response({ content: prismaOutput.user })
 
 ## Полная цепочка Json
 
@@ -30,7 +30,7 @@ generator client {
 
 generator aomex {
   provider = "aomex-prisma"
-  // 脚手架常见：output = "../src/generated/aomex/prisma"
+  // В скаффолде часто: output = "../src/generated/aomex/prisma"
 }
 
 generator json {
@@ -56,14 +56,25 @@ model user {
 npx prisma generate
 ```
 
-Не правьте `src/generated/aomex/prisma*` вручную.
+Не правьте вручную `src/generated/aomex/prisma*`. В шапке файла тоже есть пример import.
 
 **3. `src/schemas/prisma.schema.ts`**
 
+Без Json и чувствительных полей этот файл можно пропустить — на роуте напрямую:
+
+```typescript
+import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
+```
+
+Чтобы выровнять форму Json, выведите из generated и реэкспортируйте для единого импорта роутов:
+
 ```typescript
 import { rule, type Validator } from '@aomex/common';
-import { definePrismaSchema } from '@aomex/prisma';
-import { generated } from '@/generated/aomex/prisma';
+import {
+  prismaInput as generatedInput,
+  prismaOutput as generatedOutput,
+  prismaEnum,
+} from '@/generated/aomex/prisma';
 
 const userProfile = rule.object({
   theme: rule.enum(['dark', 'light']).optional(),
@@ -76,23 +87,21 @@ declare global {
   }
 }
 
-export const { prismaInput, prismaOutput, prismaEnum } = definePrismaSchema(
-  generated,
-  {
-    user: {
-      input: (s) => {
-        return s.extend({
-          profile: userProfile.optional().nullable(),
-        });
-      },
-      output: (s) => {
-        return s.extend({
-          profile: userProfile.nullable(),
-        });
-      },
-    },
-  },
-);
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user.extend({
+    profile: userProfile.optional().nullable(),
+  }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.extend({
+    profile: userProfile.nullable(),
+  }),
+};
+
+export { prismaEnum };
 ```
 
 **4. Роут**
@@ -129,58 +138,57 @@ const data = nullToDbNull(ctx.body, ['profile']);
 await prisma.user.create({ data });
 ```
 
-Меняются только перечисленные поля: `null` → `DbNull`, остальные ключи как есть. Nullable-скаляры не-Json (`String?` и т.п.) в этот список не кладите.
-
-Без Json и чувствительных полей второй аргумент `{}` — дефолты generated.
+Меняются только перечисленные поля: `null` → `DbNull`, остальные ключи как есть. Не-Json nullable-скаляры (например `String?`) в этот список не кладите.
 
 ## Типы роута и omit / extend
 
-- После body(prismaInput.user) у ctx.body profile — уровень { theme?, bio? } | null | undefined, не голый JsonValue.
-- PrismaJson.UserProfile и rule userProfile — **один** rule.object; объявляйте через `Validator.Infer<typeof userProfile>`, не два interface. Без extend Json в HTTP пустит что угодно, Client — именованный тип: расхождение типов и рантайма.
-- pick / partial на prismaInput.user сужают тип — PATCH, частичные обновления.
+- После body(prismaInput.user) profile должен быть `{ theme?, bio? } | null | undefined`, а не голый JsonValue.
+- PrismaJson.UserProfile и rule userProfile — **один** rule.object; объявляйте через `Validator.Infer<typeof userProfile>`, не два interface.
+- Цепочки вроде `prismaInput.user.pick('name', 'profile')` и `partial()` сужают подмножество полей — удобно для PATCH.
 
-Создание пользователя: скрыть поля, длина password — omit / extend в definePrismaSchema:
+Создание пользователя: скрыть поля, длина password — `omit` / `extend` на бизнес-стороне от generated:
 
 ```typescript
-user: {
-  input: (s) => { // [!code highlight]
-    return s
-      .omit('id', 'created_at', 'updated_at')
-      .extend({
-        password: rule.string().length({ min: 8 }),
-        profile: userProfile.optional().nullable(),
-      });
-  },
-  output: (s) => {
-    return s.omit('password').extend({
-      profile: userProfile.nullable(),
-    });
-  },
-},
+export const prismaInput = {
+  ...generatedInput,
+  user: generatedInput.user // [!code focus:6]
+    .omit('id', 'created_at', 'updated_at')
+    .extend({
+      password: rule.string().length({ min: 8 }),
+      profile: userProfile.optional().nullable(),
+    }),
+};
+
+export const prismaOutput = {
+  ...generatedOutput,
+  user: generatedOutput.user.omit('password').extend({
+    profile: userProfile.nullable(),
+  }),
+};
 ```
 
 ## После смены схемы и экспорты
 
-| Шаг                           | Когда                                         |
-| ----------------------------- | --------------------------------------------- |
-| output `generator aomex`      | Путь генерации ≠ scaffold                     |
-| `/// [TypeName]`              | Новое Json и именованный тип в Client         |
-| `userProfile` + `PrismaJson`  | Пара на каждую форму Json                     |
-| `extend` в definePrismaSchema | generated слишком широкий / скрыть `password` |
-| `prisma generate`             | После каждого изменения schema.prisma         |
+| Шаг                          | Когда обычно трогаете                        |
+| ---------------------------- | -------------------------------------------- |
+| `generator aomex` output     | Путь генерации не как в скаффолде            |
+| `/// [TypeName]`             | Новое Json-поле и именованный тип в Client   |
+| `userProfile` + `PrismaJson` | Пара на каждую форму Json                    |
+| Бизнес-`omit` / `extend`     | generated слишком широкий / скрыть `password` |
+| `prisma generate`            | После каждого изменения `schema.prisma`      |
 
-| Экспорт        | На роуте                                                             |
-| -------------- | -------------------------------------------------------------------- |
-| `prismaInput`  | `body()`, pick / partial                                             |
-| `prismaOutput` | `response({ content })`                                              |
-| `prismaEnum`   | `rule.enum` как в таблице                                            |
-| `nullToDbNull` | Перед записью nullable Json: JS `null` → `DbNull` на указанных полях |
+| Экспорт        | Типичное использование на роуте                            |
+| -------------- | ---------------------------------------------------------- |
+| `prismaInput`  | `body()`, иногда `pick` / `partial`                        |
+| `prismaOutput` | `response({ content })`                                    |
+| `prismaEnum`   | `rule.enum` вровень с enum таблицы                         |
+| `nullToDbNull` | Перед записью nullable Json: JS `null` → `DbNull`          |
 
-Prisma schema на роутах попадает в [OpenAPI](/ru/openapi/). После таблицы/Json: prisma generate → проверить overrides → [генерация OpenAPI](/ru/openapi/). Забыли generate — типы старые, overrides не бьются с новыми полями.
+Schema Prisma с роутов попадает в [OpenAPI](/ru/openapi/); после смены таблицы или Json: prisma generate → проверить производные → [сгенерировать OpenAPI](/ru/openapi/). Без generate типы старые, производные могут не совпасть с новыми полями.
 
-Пакет **не** HTTP middleware, `WebApp.mount` не нужен.
+Пакет **не** HTTP-middleware — не вешайте на `WebApp.mount`.
 
-## См. также
+## Связанное
 
-- [валидаторы](/ru/validators/)
-- [генерация OpenAPI](/ru/openapi/)
+- [Обзор валидаторов](/ru/validators/)
+- [Генерация OpenAPI](/ru/openapi/)

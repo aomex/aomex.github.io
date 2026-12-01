@@ -75,8 +75,8 @@ logger.fatal(err, '数据库不可用，准备退出');
 | [StreamTransport](#streamtransport) | `@aomex/logger` | 任意 Writable（テスト、パイプ） |
 | [WebhookTransport](#webhooktransport) | `@aomex/logger` | カスタム HTTP フック |
 | [CustomTransport](#customtransport) | `@aomex/logger` | 自前キュー / DB / ベンダ SDK |
-| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry` | error を Sentry へ |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram` | fatal でオペレータ通知 |
+| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry-transport` | error を Sentry へ |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal でオペレータ通知 |
 
 本番のよくある組み合わせ：コンソール info + ファイル warn + Sentry error + Telegram fatal。出口ごとに level を分け、1 チャネルに全部流さない。以下、出口別の設定です。
 
@@ -163,11 +163,11 @@ new CustomTransport({
 ### SentryTransport
 
 ```bash
-pnpm add @aomex/logger-sentry
+pnpm add @aomex/logger-sentry-transport
 ```
 
 ```typescript
-import { SentryTransport } from '@aomex/logger-sentry';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
 
 {
   transport: new SentryTransport({
@@ -182,11 +182,11 @@ DSN は環境変数、リポジトリに書かない。level は少なくとも 
 ### TelegramTransport
 
 ```bash
-pnpm add @aomex/logger-telegram
+pnpm add @aomex/logger-telegram-transport
 ```
 
 ```typescript
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 {
   transport: new TelegramTransport({
@@ -205,8 +205,8 @@ import { TelegramTransport } from '@aomex/logger-telegram';
 
 ```typescript
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
-import { SentryTransport } from '@aomex/logger-sentry';
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 export const logger = new Logger({
   transports: [ // [!code highlight]

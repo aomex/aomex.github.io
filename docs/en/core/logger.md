@@ -75,8 +75,8 @@ logger.fatal(err, 'database unavailable, exiting');
 | [StreamTransport](#streamtransport) | `@aomex/logger` | Any Writable (tests, pipes) |
 | [WebhookTransport](#webhooktransport) | `@aomex/logger` | Custom HTTP hooks |
 | [CustomTransport](#customtransport) | `@aomex/logger` | Your queue / DB / vendor SDK |
-| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry` | Errors into Sentry |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram` | Wake someone on fatal |
+| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry-transport` | Errors into Sentry |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | Wake someone on fatal |
 
 Common production mix: console info + file warn + Sentry error + Telegram fatal. Gate each sink; do not dump every level into one channel.
 
@@ -163,11 +163,11 @@ A single sink failure usually does not block others. Subclass `Transport` when y
 ### SentryTransport
 
 ```bash
-pnpm add @aomex/logger-sentry
+pnpm add @aomex/logger-sentry-transport
 ```
 
 ```typescript
-import { SentryTransport } from '@aomex/logger-sentry';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
 
 {
   transport: new SentryTransport({
@@ -182,11 +182,11 @@ Keep the DSN in env, not in the repo. Prefer at least error—do not flood Sentr
 ### TelegramTransport
 
 ```bash
-pnpm add @aomex/logger-telegram
+pnpm add @aomex/logger-telegram-transport
 ```
 
 ```typescript
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 {
   transport: new TelegramTransport({
@@ -205,8 +205,8 @@ Wire the sinks above into one `Logger` and split by level:
 
 ```typescript
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
-import { SentryTransport } from '@aomex/logger-sentry';
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 export const logger = new Logger({
   transports: [ // [!code highlight]

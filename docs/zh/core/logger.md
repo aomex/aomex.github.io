@@ -14,7 +14,8 @@ pnpm add @aomex/logger
 // src/services/logger.service.ts
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
 
-export const logger = new Logger({ // [!code focus:9]
+export const logger = new Logger({
+  // [!code focus:9]
   transports: [
     { transport: new ConsoleTransport(), level: 'debug' },
     {
@@ -68,15 +69,15 @@ logger.fatal(err, '数据库不可用，准备退出');
 
 ## 先选出口
 
-| 出口 | 包 | 什么时候用 |
-| --- | --- | --- |
-| [ConsoleTransport](#consoletransport) | `@aomex/logger` | 本地开发、容器 stdout |
-| [FileTransport](#filetransport) | `@aomex/logger` | 落盘、按日/等级分文件 |
-| [StreamTransport](#streamtransport) | `@aomex/logger` | 写任意 Writable（测试、管道） |
-| [WebhookTransport](#webhooktransport) | `@aomex/logger` | 推到自定义 HTTP 钩子 |
-| [CustomTransport](#customtransport) | `@aomex/logger` | 自建队列 / DB / 厂商 SDK |
-| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry` | error 进 Sentry |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram` | fatal 叫醒人 |
+| 出口                                    | 包                                 | 什么时候用                    |
+| --------------------------------------- | ---------------------------------- | ----------------------------- |
+| [ConsoleTransport](#consoletransport)   | `@aomex/logger`                    | 本地开发、容器 stdout         |
+| [FileTransport](#filetransport)         | `@aomex/logger`                    | 落盘、按日/等级分文件         |
+| [StreamTransport](#streamtransport)     | `@aomex/logger`                    | 写任意 Writable（测试、管道） |
+| [WebhookTransport](#webhooktransport)   | `@aomex/logger`                    | 推到自定义 HTTP 钩子          |
+| [CustomTransport](#customtransport)     | `@aomex/logger`                    | 自建队列 / DB / 厂商 SDK      |
+| [SentryTransport](#sentrytransport)     | `@aomex/logger-sentry-transport`   | error 进 Sentry               |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal 叫醒人                  |
 
 生产常见组合：控制台 info + 文件 warn + Sentry error + Telegram fatal。每个出口自己设 level，别一个通道扛全部噪音。下面按出口讲怎么配。
 
@@ -152,7 +153,8 @@ new WebhookTransport({
 
 ```typescript
 new CustomTransport({
-  async consume(log) { // [!code highlight]
+  async consume(log) {
+    // [!code highlight]
     await myQueue.push(this.formatLog(log, 'json'));
   },
 });
@@ -163,11 +165,11 @@ new CustomTransport({
 ### SentryTransport
 
 ```bash
-pnpm add @aomex/logger-sentry
+pnpm add @aomex/logger-sentry-transport
 ```
 
 ```typescript
-import { SentryTransport } from '@aomex/logger-sentry';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
 
 {
   transport: new SentryTransport({
@@ -182,11 +184,11 @@ DSN 走环境变量，别写进仓库。level 建议至少 error，别把 info �
 ### TelegramTransport
 
 ```bash
-pnpm add @aomex/logger-telegram
+pnpm add @aomex/logger-telegram-transport
 ```
 
 ```typescript
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 {
   transport: new TelegramTransport({
@@ -205,11 +207,12 @@ import { TelegramTransport } from '@aomex/logger-telegram';
 
 ```typescript
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
-import { SentryTransport } from '@aomex/logger-sentry';
-import { TelegramTransport } from '@aomex/logger-telegram';
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 export const logger = new Logger({
-  transports: [ // [!code highlight]
+  transports: [
+    // [!code highlight]
     { transport: new ConsoleTransport(), level: 'info' },
     {
       transport: new FileTransport({ file: './logs/app.log', format: 'json' }),
@@ -244,7 +247,8 @@ export const bindRequestLog = middleware.web(async (ctx, next) => {
   const requestId =
     ctx.request.headers['x-request-id']?.toString() || crypto.randomUUID();
 
-  await logger.withBindings( // [!code highlight]
+  await logger.withBindings(
+    // [!code highlight]
     {
       requestId,
       method: ctx.request.method,
