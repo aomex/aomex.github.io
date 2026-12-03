@@ -116,7 +116,8 @@ const app = new ConsoleApp({
 ```
 
 ```bash
-npx aomex asyncapi
+pnpm aomex asyncapi
+# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
 ```
 
 The terminal spins through a few steps (find files → parse → save → validate). Prefer `generateAsyncapi` above when calling from your own scripts—no spinner, easier assertions.

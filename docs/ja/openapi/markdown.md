@@ -51,7 +51,7 @@ await generateOpenapi({
 テンプレート文字列の改行は Document に入る。表・見出し・太字・インラインコードは Redoc の方が Swagger より読みやすいことが多い。リンクは通常の Markdown リンクでよい。
 
 ::: tip
-Console 落盤（`openapi()` / `aomex openapi`）も同じ `docs` を受け取る。フィールドはここと同じで、結果だけファイルになる。
+Console 落盤（`openapi()` / `pnpm aomex openapi`）も同じ `docs` を受け取る。フィールドはここと同じで、結果だけファイルになる。
 :::
 
 ## ルートで書く

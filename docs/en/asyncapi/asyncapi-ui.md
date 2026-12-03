@@ -16,7 +16,7 @@ pnpm add @aomex/asyncapi-ui
 
 ## Read a file on disk (most common)
 
-After CI has run `npx aomex asyncapi`, mount it. Open `/asyncapi` (or `/asyncapi/index.html`) in the browser; under the same prefix you can usually fetch the raw `asyncapi.json` too:
+After CI has run `pnpm aomex asyncapi`, mount it. Open `/asyncapi` (or `/asyncapi/index.html`) in the browser; under the same prefix you can usually fetch the raw `asyncapi.json` too:
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';

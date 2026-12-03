@@ -4,13 +4,26 @@ outline: deep
 
 # Console app entry
 
-Build a terminal command entry that **shares** the services bag, logger, and validators with Web, but the stage is `aomex <command>`. Fits migrations, cache warm-ups, OpenAPI dump, Cron—run and exit, no HTTP port.
+Build a terminal command entry that **shares** the services bag, logger, and validators with Web, but the stage is the CLI. Fits migrations, cache warm-ups, OpenAPI dump, Cron—run and exit, no HTTP port.
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
 ```
 
+Put the entry at the project root or under `src/` (`cli.ts` / `cli.js`, …) with `new ConsoleApp` and `await app.run()`. `@aomex/console` **no longer** ships a global `aomex` bin—use the `@aomex/console/bin` subpath: it finds that cli file and sets `AOMEX_RUNTIME=cli`.
+
+Add a local script in `package.json`, then you can run `pnpm aomex …`. `--config-file` loads root `node.config.json`; `.env` loads when present. Cron children inherit these `execArgv` as-is, so keep the flags on this one script:
+
+```json
+{
+  "scripts": {
+    "aomex": "node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs"
+  }
+}
+```
+
 ```typescript
+// src/cli.ts
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
 
@@ -21,7 +34,8 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:5]
+const app = new ConsoleApp({
+  // [!code focus:5]
   logger, // [!code highlight]
   language: 'en-US',
   mount: [commanders([commander])], // [!code highlight]
@@ -39,7 +53,8 @@ declare module '@aomex/console' {
 ```
 
 ```bash
-npx aomex hello
+pnpm aomex hello
+# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
 Business code uses the imported `logger` directly (same reference as `ctx.logger`; `ctx.logger` is for third-party and in-app middleware). With `options({ ... })`, `ctx.options` matches your shape. `app.run()` returns an **exit code** (0 = success); the framework does not call `process.exit` for you—easy to assert in tests. On `SIGINT` / `SIGTERM` it destroys registered services / lifecycles and still **does not** force `process.exit` (empty event loop exits naturally; leftover handles hang on purpose).
@@ -50,7 +65,7 @@ Do not silently `return` on failure with exit code 0—CI treats that as success
 
 ## run with an explicit command
 
-`app.run()` parses and runs one command, returning the exit code. With no args it reads `process.argv` (same as `npx aomex cache:warm`); tests and scripts can pass the command name and args without mutating argv:
+`app.run()` parses and runs one command, returning the exit code. With no args it reads `process.argv` (same as `pnpm aomex cache:warm`); tests and scripts can pass the command name and args without mutating argv:
 
 ```typescript
 await app.run();
@@ -76,11 +91,11 @@ Use hyphenated codes, not `en_US`. For Web negotiation see [Web app entry · lan
 
 ## Compared with Web
 
-| | Web | Console |
-| --- | --- | --- |
-| Match | method + path | command name |
-| Input | query / body / params | `options()` |
-| Language | can negotiate per request | fixed only |
+|           | Web                               | Console                                               |
+| --------- | --------------------------------- | ----------------------------------------------------- |
+| Match     | method + path                     | command name                                          |
+| Input     | query / body / params             | `options()`                                           |
+| Language  | can negotiate per request         | fixed only                                            |
 | Lifecycle | listen + signal shutdown → `exit` | `run` finishes the job; signals only destroy services |
 
 Business services and mixin middleware work on both sides. Put ops-facing work on Console. Keep DB / third-party access in [services](/en/core/service)/—do not maintain separate HTTP and CLI stacks.

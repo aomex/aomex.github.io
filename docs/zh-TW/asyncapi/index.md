@@ -31,7 +31,7 @@ channel.on('chat.send', { // [!code focus:18]
     }),
     emit({
       event: 'chat.message',
-      description: '房间内聊天消息',
+      description: '房間內聊天訊息',
       data: {
         from: rule.string(),
         text: rule.string(),
@@ -116,7 +116,8 @@ const app = new ConsoleApp({
 ```
 
 ```bash
-npx aomex asyncapi
+pnpm aomex asyncapi
+# 或：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
 ```
 
 跑的時候終端會轉幾步（找檔案 → 解析 → 儲存 → 校驗）。自己在腳本里呼叫優先用上面的 `generateAsyncapi`，沒有 spinner、更好斷言。

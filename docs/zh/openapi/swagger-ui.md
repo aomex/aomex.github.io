@@ -59,7 +59,7 @@ enable 若写成函数，参数里能拿到请求上下文，用来做内网门�
 
 | 选项 / 写法 | 什么时候用 |
 | --- | --- |
-| `openapi: './openapi.json'` | CI `aomex openapi` 落盘后托管 |
+| `openapi: './openapi.json'` | CI `pnpm aomex openapi` 落盘后托管 |
 | `openapi: () => generateOpenapi(...)` | 省得提交契约文件；注意传入同一份 `app` |
 | `uriPrefix` | 改默认 `/swagger`；建议带一段**随机串**，降低被扫到后滥用的风险 |
 | `enable` | 生产公网要关文档或加 token / IP 白名单 |

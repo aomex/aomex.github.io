@@ -58,7 +58,7 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` ожидает **экземпляр `WebApp`**: из `app` берутся глобальные middleware и [обёртка ответа](/ru/web/envelope) — единый источник для инъекции в OpenAPI.
 
-CLI, тесты и скрипты делают `import { app }`. Оберните `app.listen()` в `if (import.meta.main) { … }`: сервер поднимается только при прямом запуске файла; `aomex openapi` и прочие import не займут порт побочным эффектом.
+CLI, тесты и скрипты делают `import { app }`. Оберните `app.listen()` в `if (import.meta.main) { … }`: сервер поднимается только при прямом запуске файла; `pnpm aomex openapi` и прочие import не займут порт побочным эффектом.
 
 ```typescript
 // src/web.ts
@@ -196,9 +196,9 @@ router.get('/openapi.json', {
 `app` в `generateOpenapi` **обязателен** (и в типах), конфигурация должна совпадать с продом (**тот же экземпляр** проще всего). Без `app` не соберётся; другой `mount` / `envelope` — в доке разъедутся auth, `formatError` и обёртка с боевой средой.
 :::
 
-## Запись в файл из Console: `openapi()` + `aomex openapi`
+## Запись в файл из Console: `openapi()` + `pnpm aomex openapi`
 
-Чтобы **записать контракт в файл**, не трогая HTTP-процесс, повесь в `mount` у `ConsoleApp` `openapi({ routers, app, saveToFile, … })` и выполни `aomex openapi`. Внутри та же генерация, только пакетная запись на диск.
+Чтобы **записать контракт в файл**, не трогая HTTP-процесс, повесь в `mount` у `ConsoleApp` `openapi({ routers, app, saveToFile, … })` и выполни `pnpm aomex openapi`. Внутри та же генерация, только пакетная запись на диск.
 
 ```typescript
 // src/cli.ts
@@ -232,8 +232,8 @@ new ConsoleApp({
 ```
 
 ```bash
-npx aomex openapi
-# 脚手架里常见：pnpm aomex openapi
+pnpm aomex openapi
+# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
 ```
 
 После успеха в текущей рабочей директории (или по заданному пути) появится файл контракта. `routers` / `app` / `docs` / `fix` означают то же, что у `generateOpenapi`; дополнительно — `saveToFile` (по умолчанию `openapi.json`).
@@ -243,7 +243,7 @@ npx aomex openapi
 :::
 
 ::: warning
-Путь `saveToFile` должен совпадать с каталогом артефактов CI, иначе пайплайн не найдёт файл и downstream SDK останется на старом контракте. После смены маршрутов или `mount` / `envelope` у `app` снова запусти `aomex openapi`, чтобы файл в репозитории не отставал.
+Путь `saveToFile` должен совпадать с каталогом артефактов CI, иначе пайплайн не найдёт файл и downstream SDK останется на старом контракте. После смены маршрутов или `mount` / `envelope` у `app` снова запусти `pnpm aomex openapi`, чтобы файл в репозитории не отставал.
 :::
 
 Пример архивации в CI:
@@ -261,7 +261,7 @@ openapi({
 
 | Сценарий | Подход |
 | --- | --- |
-| Архивировать контракт на каждой сборке CI | `openapi()` + `aomex openapi` |
+| Архивировать контракт на каждой сборке CI | `openapi()` + `pnpm aomex openapi` |
 | Обновить файл локально после правок маршрутов | то же, запустить вручную |
 | Отдавать свежий JSON по запросу в рантайме | Web-маршрут с `generateOpenapi({ routers, app })` |
 | Пробовать вызовы в разработке | см. [Какой docs UI выбрать](/ru/openapi/choose-ui), затем [Swagger](/ru/openapi/swagger-ui) / [Redoc](/ru/openapi/redoc-ui) / [Scalar](/ru/openapi/scalar-ui) — читать файл с диска или динамический `generateOpenapi` |

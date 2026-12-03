@@ -59,7 +59,7 @@ enable 若寫成函式，引數裡能拿到請求上下文，用來做內網門�
 
 | 選項 / 寫法 | 什麼時候用 |
 | --- | --- |
-| `openapi: './openapi.json'` | CI `aomex openapi` 落盤後託管 |
+| `openapi: './openapi.json'` | CI `pnpm aomex openapi` 落盤後託管 |
 | `openapi: () => generateOpenapi(...)` | 省得提交契約檔案；注意傳入同一份 `app` |
 | `uriPrefix` | 改預設 `/swagger`；建議帶一段**隨機串**，降低被掃到後濫用的風險 |
 | `enable` | 生產公網要關文件或加 token / IP 白名單 |

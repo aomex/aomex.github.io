@@ -23,7 +23,7 @@ pnpm start   # или yarn start / npm start
 
 В корне сгенерированного проекта есть `AGENTS.md` → `aomex-skill.md` — для расширения кода ИИ по соглашениям.
 
-После старта откройте в браузере health-check или главную (порт — в `PORT` шаблона). В терминале:
+После старта откройте в браузере health-check или главную (порт — в `PORT` шаблона). В терминале (скрипт `aomex` в `package.json` указывает на `@aomex/console/bin`, см. [вход Console](/ru/console/)):
 
 ```bash
 pnpm aomex -h

@@ -4,13 +4,26 @@ outline: deep
 
 # Console 应用入口
 
-做一个能在终端跑的指令入口：和 Web **共用** services 袋、logger 与验证器，但舞台是 `aomex <命令>`。适合迁移、预热缓存、落盘 OpenAPI、Cron——跑完就退出，不必占 HTTP 端口。
+做一个能在终端跑的指令入口：和 Web **共用** services 袋、logger 与验证器，但舞台是 CLI 指令。适合迁移、预热缓存、落盘 OpenAPI、Cron——跑完就退出，不必占 HTTP 端口。
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
 ```
 
+入口文件放在项目根或 `src/`（`cli.ts` / `cli.js` 等），里面 `new ConsoleApp` 并 `await app.run()`。`@aomex/console` **不再**发布全局 `aomex` bin——用子路径 `@aomex/console/bin`：它会找到这份 cli 文件，并设 `AOMEX_RUNTIME=cli`。
+
+在 `package.json` 挂本地脚本，之后就能 `pnpm aomex …`。`--config-file` 读项目根 `node.config.json`；有 `.env` 再加载。Cron 子任务会原样继承这些 `execArgv`，所以旗标写在这一条脚本里即可：
+
+```json
+{
+  "scripts": {
+    "aomex": "node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs"
+  }
+}
+```
+
 ```typescript
+// src/cli.ts
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
 
@@ -21,7 +34,8 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:5]
+const app = new ConsoleApp({
+  // [!code focus:5]
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
@@ -39,7 +53,8 @@ declare module '@aomex/console' {
 ```
 
 ```bash
-npx aomex hello
+pnpm aomex hello
+# 或直接：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
 业务里直接用上面引入的 `logger`（与 `ctx.logger` 同一引用；`ctx.logger` 给第三方中间件和 app 内中间件）。以后加上 options({ ... })，ctx.options 会收成你声明的形状。`app.run()` 返回的是**退出码**（0 成功），框架不会替你 `process.exit`——测试里好断言。收到 `SIGINT` / `SIGTERM` 时会销毁已登记的 services / lifecycle，同样**不**强制 `process.exit`（事件循环空了会自然退出；有未释放句柄则挂起）。
@@ -50,7 +65,7 @@ npx aomex hello
 
 ## run 指定子命令
 
-`app.run()` 负责解析并执行一条指令，返回退出码。不传参数时从 `process.argv` 读（和终端里 `npx aomex cache:warm` 一样）；测试或编排脚本里也可以直接传入指令名和参数，不必改 argv：
+`app.run()` 负责解析并执行一条指令，返回退出码。不传参数时从 `process.argv` 读（和终端里 `pnpm aomex cache:warm` 一样）；测试或编排脚本里也可以直接传入指令名和参数，不必改 argv：
 
 ```typescript
 await app.run();
@@ -76,11 +91,11 @@ new ConsoleApp({
 
 ## 和 Web 对照
 
-| | Web | Console |
-| --- | --- | --- |
-| 匹配 | method + path | 指令名 |
-| 输入 | query / body / params | `options()` |
-| 语言 | 可按请求协商 | 只能固定 |
+|          | Web                        | Console                          |
+| -------- | -------------------------- | -------------------------------- |
+| 匹配     | method + path              | 指令名                           |
+| 输入     | query / body / params      | `options()`                      |
+| 语言     | 可按请求协商               | 只能固定                         |
 | 生命周期 | listen + 信号关停 → `exit` | `run` 结束就收工；信号只销毁服务 |
 
 业务 service、mixin 中间件两边都能挂。通常把「运维向」的活放 Console。查库、调第三方跟 Web 一样放进 [services](/zh/core/service)/，别让 HTTP 和 CLI 各维护一套。

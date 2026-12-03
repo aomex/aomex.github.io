@@ -25,24 +25,24 @@ await generateOpenapi({
       title: 'My API',
       version: '1.0.0',
       description: `
-面向内部服务的 HTTP API。
+面向內部服務的 HTTP API。
 
-## 鉴权
+## 鑑權
 
-除标注为公开的接口外，请带 \`Authorization: Bearer <token>\`。
+除標註為公開的介面外，請帶 \`Authorization: Bearer <token>\`。
 
-## 约定
+## 約定
 
-| 项 | 说明 |
+| 項 | 說明 |
 | --- | --- |
-| 分页 | \`page\` 从 **1** 起 |
-| 时间 | ISO-8601，UTC |
+| 分頁 | \`page\` 從 **1** 起 |
+| 時間 | ISO-8601，UTC |
 `, // [!code highlight]
     },
     tags: [
       {
         name: 'User',
-        description: '用户域。\n\n详见 [用户模型](https://wiki.example.com/user)。',
+        description: '使用者域。\n\n詳見 [使用者模型](https://wiki.example.com/user)。',
       },
     ],
   },
@@ -52,7 +52,7 @@ await generateOpenapi({
 模板字串裡的換行會進 Document；表格、標題、加粗、行內程式碼在 Redoc 裡通常比 Swagger 更易讀。連結用普通 Markdown 連結即可。
 
 ::: tip
-Console 落盤（`openapi()` / `aomex openapi`）同樣接收 `docs`，欄位與這裡一致，只是結果寫成檔案。
+Console 落盤（`openapi()` / `pnpm aomex openapi`）同樣接收 `docs`，欄位與這裡一致，只是結果寫成檔案。
 :::
 
 ## 在路由裡寫
@@ -70,12 +70,12 @@ export const router = new Router({
 
 router.get('/:id', { // [!code focus:22]
   docs: {
-    summary: '用户详情',
+    summary: '使用者詳情',
     description: `
-按主键取用户。
+按主鍵取使用者。
 
-- 存在 → **200** + 用户对象
-- 不存在 → **404**（见全局错误格式）
+- 存在 → **200** + 使用者物件
+- 不存在 → **404**（見全域性錯誤格式）
 
 \`\`\`
 GET /users/42
@@ -85,10 +85,10 @@ GET /users/42
   mount: [
     response({
       statusCode: 200,
-      description: '找到用户；body 为资料字段',
+      description: '找到使用者；body 為資料欄位',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: '用户不存在' }),
+    response({ statusCode: 404, description: '使用者不存在' }),
   ],
   action: async (ctx) => {
     // …
@@ -101,7 +101,7 @@ GET /users/42
 ```typescript
 query({
   page: rule.int().min(1).default(1).docs({
-    description: '页码，从 **1** 起', // [!code highlight]
+    description: '頁碼，從 **1** 起', // [!code highlight]
   }),
 }),
 ```

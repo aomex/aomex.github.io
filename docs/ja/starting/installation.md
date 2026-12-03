@@ -23,7 +23,7 @@ pnpm start   # 或 yarn start / npm start
 
 生成プロジェクトのルートに `AGENTS.md` → `aomex-skill.md` があり、AI が約束どおりコードを拡張するのに使う。
 
-起動したらブラウザでヘルスチェックかホームを叩く（ポートはテンプレートの PORT）。端末側：
+起動したらブラウザでヘルスチェックかホームを叩く（ポートはテンプレートの PORT）。端末側（`package.json` の `aomex` スクリプトは `@aomex/console/bin` を指す。[Console アプリ入口](/ja/console/) 参照）：
 
 ```bash
 pnpm aomex -h

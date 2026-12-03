@@ -58,7 +58,7 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` expects a **`WebApp` instance**: it reads global middleware and the [response envelope](/en/web/envelope) from `app` as the single source for OpenAPI injection.
 
-When CLI, tests, or scripts `import { app }` this module, wrap `app.listen()` in `if (import.meta.main) { … }`: the server starts only when you run the file directly; `aomex openapi` and other imports will not grab the port as a side effect.
+When CLI, tests, or scripts `import { app }` this module, wrap `app.listen()` in `if (import.meta.main) { … }`: the server starts only when you run the file directly; `pnpm aomex openapi` and other imports will not grab the port as a side effect.
 
 ```typescript
 // src/web.ts
@@ -200,9 +200,9 @@ Scanning on every request is costly under traffic—add caching, or use Console 
 `app` on `generateOpenapi` is **required** (types enforce it) and should be the **same configuration** as production (the same instance is simplest). Omitting it fails compile; a different `mount` / `envelope` leaves auth, `formatError`, and envelope wrapping out of sync with the live app.
 :::
 
-## Console export: `openapi()` + `aomex openapi`
+## Console export: `openapi()` + `pnpm aomex openapi`
 
-When you only need the contract as a **file** without changing the HTTP process, mount `openapi({ routers, app, saveToFile, … })` on `ConsoleApp` and run `aomex openapi`. Under the hood it uses the same generation logic, as a batch write to disk.
+When you only need the contract as a **file** without changing the HTTP process, mount `openapi({ routers, app, saveToFile, … })` on `ConsoleApp` and run `pnpm aomex openapi`. Under the hood it uses the same generation logic, as a batch write to disk.
 
 ```typescript
 // src/cli.ts
@@ -237,8 +237,8 @@ new ConsoleApp({
 ```
 
 ```bash
-npx aomex openapi
-# 脚手架里常见：pnpm aomex openapi
+pnpm aomex openapi
+# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
 ```
 
 After success, the contract file appears in the current working directory (or the path you configured). `routers` / `app` / `docs` / `fix` mean the same as on `generateOpenapi`; the extra option is `saveToFile` (default `openapi.json`).
@@ -248,7 +248,7 @@ Console export and script generation both `import` your Web module: wrap `app.li
 :::
 
 ::: warning
-Align `saveToFile` with CI artifact directories, or the pipeline will not find the file and downstream SDKs keep an old contract. After route or `app` mount / envelope changes, run `aomex openapi` so the committed contract does not drift.
+Align `saveToFile` with CI artifact directories, or the pipeline will not find the file and downstream SDKs keep an old contract. After route or `app` mount / envelope changes, run `pnpm aomex openapi` so the committed contract does not drift.
 :::
 
 CI archive example:
@@ -267,7 +267,7 @@ openapi({
 
 | Scenario | Approach |
 | --- | --- |
-| Archive contract on every CI build | `openapi()` + `aomex openapi` |
+| Archive contract on every CI build | `openapi()` + `pnpm aomex openapi` |
 | Refresh file locally after route changes | Same, run manually |
 | Serve latest JSON per request at runtime | Web route calling `generateOpenapi({ routers, app })` |
 | Try endpoints during development | Start with [Choosing a docs UI](/en/openapi/choose-ui), then mount [Swagger UI](/en/openapi/swagger-ui) / [Redoc UI](/en/openapi/redoc-ui) / [Scalar UI](/en/openapi/scalar-ui) to read the on-disk file or dynamic `generateOpenapi` output |

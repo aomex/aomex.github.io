@@ -57,7 +57,7 @@ mount: [ // [!code focus:12]
 
 | 選項 / 寫法 | 什麼時候用 |
 | --- | --- |
-| `openapi: './openapi.json'` / `.yaml` | CI `aomex openapi` 落盤後託管 |
+| `openapi: './openapi.json'` / `.yaml` | CI `pnpm aomex openapi` 落盤後託管 |
 | `openapi: () => generateOpenapi(...)` | 省得提交契約檔案；注意同一份 `app` |
 | `uriPrefix` | 預設 `/scalar`；建議改成帶**隨機串**的路徑，降低被掃到後濫用的風險 |
 | `enable` | 生產公網要關文件或加 token / IP 白名單 |

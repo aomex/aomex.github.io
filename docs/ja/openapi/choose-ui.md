@@ -88,7 +88,7 @@ mount: [ // [!code focus:13]
 
 | 契約の出どころ | UI の読み方 |
 | --- | --- |
-| CI の `aomex openapi` でファイル出力 | 3 つとも `openapi: './openapi.json'`（または yaml）——ルート変更後は再出力 |
+| CI の `pnpm aomex openapi` でファイル出力 | 3 つとも `openapi: './openapi.json'`（または yaml）——ルート変更後は再出力 |
 | 実行時 `generateOpenapi` | `openapi: () => generateOpenapi({ routers, app })`——ファイル不要、同じ `app` に注意 |
 | 連携先向け静的サイトだけ | 多くは Redoc + 出力済みファイル；試行入口は社内 |
 

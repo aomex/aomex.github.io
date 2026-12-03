@@ -60,7 +60,7 @@ router.get('/:id', {
 
 `generateOpenapi` 要的是 **`WebApp` 实例**：从 `app` 上读取全局中间件和 [响应体套壳](/zh/web/envelope)，作为 OpenAPI 注入的单一真源。
 
-CLI、测试、脚本会 `import { app }` 这份模块。把 `app.listen()` 包进 `if (import.meta.main) { … }`：只有直接跑本文件才起服，被 `aomex openapi` 等 import 时不会副作用抢端口。
+CLI、测试、脚本会 `import { app }` 这份模块。把 `app.listen()` 包进 `if (import.meta.main) { … }`：只有直接跑本文件才起服，被 Console 落盘等 import 时不会副作用抢端口。
 
 ```typescript
 // src/web.ts
@@ -207,9 +207,9 @@ router.get('/openapi.json', {
 `generateOpenapi` 的 `app` **必填**（类型上也是），并应与线上是**同一份配置**（同一实例最省事）。漏传过不了编译；传了另一套 mount / envelope 时，文档里的鉴权、formatError、套壳仍会和真环境对不上。
 :::
 
-## Console 落盘：`openapi()` + `aomex openapi`
+## Console 落盘：`openapi()` + `pnpm aomex openapi`
 
-不改 HTTP 进程、只要把契约**写成文件**时，在 `ConsoleApp` 的 mount 里挂 `openapi({ routers, app, saveToFile, … })`，再执行 `aomex openapi`。底层仍走同一套生成逻辑，只是批处理写盘。
+不改 HTTP 进程、只要把契约**写成文件**时，在 `ConsoleApp` 的 mount 里挂 `openapi({ routers, app, saveToFile, … })`，再执行 `pnpm aomex openapi`（本地脚本指向 [`@aomex/console/bin`](/zh/console/)，见 Console 入口）。底层仍走同一套生成逻辑，只是批处理写盘。
 
 ```typescript
 // src/cli.ts
@@ -245,8 +245,8 @@ new ConsoleApp({
 ```
 
 ```bash
-npx aomex openapi
-# 脚手架里常见：pnpm aomex openapi
+pnpm aomex openapi
+# 或：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
 ```
 
 成功后当前工作目录（或你配置的路径）会出现契约文件。`routers` / `app` / `docs` / `fix` 含义与 `generateOpenapi` 相同；多出来的是 `saveToFile`（默认 `openapi.json`）。
@@ -256,7 +256,7 @@ Console 落盘、脚本生成都会 `import` 你的 Web 模块：用 `import.met
 :::
 
 ::: warning
-`saveToFile` 路径要和 CI 产物目录对齐，否则流水线找不到文件、下游 SDK 仍用旧契约。改路由或改 `app` 的 mount / envelope 后记得跑 `aomex openapi`，别让仓库里的契约文件漂着。
+`saveToFile` 路径要和 CI 产物目录对齐，否则流水线找不到文件、下游 SDK 仍用旧契约。改路由或改 `app` 的 mount / envelope 后记得跑 `pnpm aomex openapi`，别让仓库里的契约文件漂着。
 :::
 
 CI 归档示例：
@@ -275,7 +275,7 @@ openapi({
 
 | 场景                    | 做法                                                                                                                                                                                 |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| CI 每次构建归档契约     | `openapi()` + `aomex openapi`                                                                                                                                                        |
+| CI 每次构建归档契约     | `openapi()` + `pnpm aomex openapi`                                                                                                                                                   |
 | 改完路由本地更新文件    | 同上，手动跑一遍                                                                                                                                                                     |
 | 运行时按请求吐最新 JSON | Web 路由调 `generateOpenapi({ routers, app })`                                                                                                                                       |
 | 开发期点开试调          | 先看 [怎么选文档 UI](/zh/openapi/choose-ui)，再挂 [Swagger](/zh/openapi/swagger-ui) / [Redoc](/zh/openapi/redoc-ui) / [Scalar](/zh/openapi/scalar-ui) 读落盘或动态 `generateOpenapi` |

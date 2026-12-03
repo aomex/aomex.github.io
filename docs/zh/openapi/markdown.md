@@ -52,7 +52,7 @@ await generateOpenapi({
 模板字符串里的换行会进 Document；表格、标题、加粗、行内代码在 Redoc 里通常比 Swagger 更易读。链接用普通 Markdown 链接即可。
 
 ::: tip
-Console 落盘（`openapi()` / `aomex openapi`）同样接收 `docs`，字段与这里一致，只是结果写成文件。
+Console 落盘（`openapi()` / `pnpm aomex openapi`）同样接收 `docs`，字段与这里一致，只是结果写成文件。
 :::
 
 ## 在路由里写

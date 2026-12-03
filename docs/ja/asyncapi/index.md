@@ -116,7 +116,8 @@ const app = new ConsoleApp({
 ```
 
 ```bash
-npx aomex asyncapi
+pnpm aomex asyncapi
+# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
 ```
 
 実行中はターミナルで数ステップ回ります（ファイル検索 → 解析 → 保存 → 検証）。スクリプトからは上記 `generateAsyncapi` を優先 — spinner なし、アサートしやすいです。

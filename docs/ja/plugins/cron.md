@@ -38,7 +38,7 @@ const app = new ConsoleApp({
 
 `commanders` は下の `commanders()` と**同じディレクトリ**にする。スケジューラが `cron()` を掃ける。`port` は本機の状態照会・停止用（有効範囲 1–65535）。
 
-プロジェクトルートに Node 既定の `node.config.json` があると、スケジューラが子タスクを起こすとき自動で `--config-file=node.config.json` を付ける（親が既に `--config-file` / `--config-file=...` を持っていれば重ねない；cwd にファイルがなければ付けない — Node が即終了するのを避ける）。
+子タスクはスケジューラの `process.execArgv` を**そのまま継承**する（`--config-file`、`--env-file`、`--import` など）。cwd に `node.config.json` があるかどうかでフレームワークが自動補完することはもうない。Cron プロセス起動の scripts / コマンドに必要な Node フラグを付ければ、子にも同じものが付く。
 
 指令に計画を宣言する（[指令ルート](/ja/console/commander) と同じファイルでよい）：
 

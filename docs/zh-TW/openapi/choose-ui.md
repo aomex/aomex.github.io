@@ -38,7 +38,7 @@ aomex 提供三套文件頁外掛：[Swagger UI](/zh-TW/openapi/swagger-ui)、[R
 **頁內試調** = 瀏覽器裡填引數、帶鑑權、打到真實（或閘道器後的）服務。Swagger 與 Scalar 有；Redoc **沒有**。
 
 ```typescript
-// Redoc 只负责展示契约——联调请另开 Swagger / Scalar / Postman
+// Redoc 只負責展示契約——聯調請另開 Swagger / Scalar / Postman
 mount: [
   redocUI({ openapi: './openapi.json', uriPrefix: '/redoc-…' }),
   swaggerUI({ openapi: './openapi.json', uriPrefix: '/swagger-…' }),
@@ -88,7 +88,7 @@ mount: [ // [!code focus:13]
 
 | 契約從哪來 | 適合 UI 怎麼讀 |
 | --- | --- |
-| CI `aomex openapi` 落盤 | 三套都 `openapi: './openapi.json'`（或 yaml）——改路由後記得重新落盤 |
+| CI `pnpm aomex openapi` 落盤 | 三套都 `openapi: './openapi.json'`（或 yaml）——改路由後記得重新落盤 |
 | 執行時 `generateOpenapi` | `openapi: () => generateOpenapi({ routers, app })`——省檔案，注意同一份 `app` |
 | 只給對接方靜態站 | 往往只要 Redoc + 落盤檔案；試調入口放內網 |
 

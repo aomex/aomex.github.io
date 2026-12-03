@@ -38,7 +38,7 @@ const app = new ConsoleApp({
 
 `commanders` 要和下面的 `commanders()` **同目录**，调度才能扫到 `cron()`。`port` 给本机查状态、停任务用（有效范围 1–65535）。
 
-项目根若有 Node 官方默认配置 `node.config.json`，调度拉起子任务时会自动补上 `--config-file=node.config.json`（父进程已带 `--config-file` / `--config-file=...` 则不重复注入；cwd 没有该文件时也不注入，避免 Node 直接退出）。
+子任务**原样继承**调度进程的 `process.execArgv`（`--config-file`、`--env-file`、`--import` 等），框架不再根据 cwd 里有没有 `node.config.json` 自动补参数。起 Cron 进程时自己在 scripts / 启动命令里带上需要的 Node 旗标，子任务才会一起带上。
 
 在指令上声明计划（与 [指令路由](/zh/console/commander) 同文件即可）：
 

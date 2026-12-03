@@ -56,7 +56,7 @@ mount: [ // [!code focus:12]
 
 | オプション / 書き方 | いつ使う |
 | --- | --- |
-| `openapi: './openapi.json'` / `.yaml` | CI の `aomex openapi` 出力後にホスト |
+| `openapi: './openapi.json'` / `.yaml` | CI の `pnpm aomex openapi` 出力後にホスト |
 | `openapi: () => generateOpenapi(...)` | 契約ファイルをコミットしない；同じ `app` |
 | `uriPrefix` | デフォルト `/scalar`；**ランダム文字列**付きパスに変えるとスキャン後の悪用リスクを下げやすい |
 | `enable` | 本番をパブリックから閉じる、または token / IP 許可リスト |

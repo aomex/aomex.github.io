@@ -58,7 +58,7 @@ mount: [ // [!code focus:12]
 
 | Опция / запись | Когда использовать |
 | --- | --- |
-| `openapi: './openapi.json'` | После CI `aomex openapi` |
+| `openapi: './openapi.json'` | После CI `pnpm aomex openapi` |
 | `openapi: () => generateOpenapi(...)` | Не коммитить контракт; тот же `app` |
 | `uriPrefix` | Вместо `/swagger` по умолчанию; лучше **случайная строка**, чтобы снизить риск сканирования |
 | `enable` | Выкл. доку в публичном интернете или token / whitelist IP |

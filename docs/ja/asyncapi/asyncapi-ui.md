@@ -16,7 +16,7 @@ pnpm add @aomex/asyncapi-ui
 
 ## 出力済みファイルを読む（いちばん多い）
 
-CI がすでに `npx aomex asyncapi` でファイルを出していれば、掛けるだけです。ブラウザで `/asyncapi`（または `/asyncapi/index.html`）を開きます。同じ接頭辞の下でだいたい `asyncapi.json` 本体も取れます：
+CI がすでに `pnpm aomex asyncapi` でファイルを出していれば、掛けるだけです。ブラウザで `/asyncapi`（または `/asyncapi/index.html`）を開きます。同じ接頭辞の下でだいたい `asyncapi.json` 本体も取れます：
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';

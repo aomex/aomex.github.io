@@ -23,7 +23,7 @@ pnpm start   # 或 yarn start / npm start
 
 生成專案根目錄含 `AGENTS.md` → `aomex-skill.md`，供 AI 按約定擴充套件程式碼。
 
-起來之後瀏覽器打一下健康檢查或首頁（埠看模板的 PORT）。終端側：
+起來之後瀏覽器打一下健康檢查或首頁（埠看模板的 PORT）。終端側（`package.json` 裡 `aomex` 指令碼指向 `@aomex/console/bin`，見 [Console 應用入口](/zh-TW/console/)）：
 
 ```bash
 pnpm aomex -h

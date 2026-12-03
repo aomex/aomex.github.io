@@ -58,7 +58,7 @@ router.get('/:id', { // [!code focus:14]
 
 `generateOpenapi` が要るのは **`WebApp` インスタンス**：`app` からグローバルミドルウェアと [レスポンスエンベロープ](/ja/web/envelope) を読み、OpenAPI 注入の単一の真実の源にする。
 
-CLI・テスト・スクリプトは `import { app }` する。`app.listen()` を `if (import.meta.main) { … }` で包む：直接本ファイルを実行したときだけ起動し、`aomex openapi` などの import では副作用でポートを取らない。
+CLI・テスト・スクリプトは `import { app }` する。`app.listen()` を `if (import.meta.main) { … }` で包む：直接本ファイルを実行したときだけ起動し、`pnpm aomex openapi` などの import では副作用でポートを取らない。
 
 ```typescript
 // src/web.ts
@@ -196,9 +196,9 @@ router.get('/openapi.json', {
 `generateOpenapi` の `app` は**必須**（型定義上も）。本番と**同じ設定**（同一インスタンスがいちばん楽）。省略するとコンパイルを通らない。別の mount / envelope を渡すと、ドキュメント上の認証・formatError・エンベロープが実環境と合わなくなる。
 :::
 
-## Console 落とし：`openapi()` + `aomex openapi`
+## Console 落とし：`openapi()` + `pnpm aomex openapi`
 
-HTTP プロセスを変えず、契約を**ファイルに書きたい**ときは、`ConsoleApp` の mount に `openapi({ routers, app, saveToFile, … })` を載せ、`aomex openapi` を実行する。中身は同じ生成ロジックで、バッチとしてディスクに書く。
+HTTP プロセスを変えず、契約を**ファイルに書きたい**ときは、`ConsoleApp` の mount に `openapi({ routers, app, saveToFile, … })` を載せ、`pnpm aomex openapi` を実行する。中身は同じ生成ロジックで、バッチとしてディスクに書く。
 
 ```typescript
 // src/cli.ts
@@ -232,8 +232,8 @@ new ConsoleApp({
 ```
 
 ```bash
-npx aomex openapi
-# 脚手架里常见：pnpm aomex openapi
+pnpm aomex openapi
+# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
 ```
 
 成功すると、カレントディレクトリ（または設定したパス）に契約ファイルができる。`routers` / `app` / `docs` / `fix` の意味は `generateOpenapi` と同じ。追加されるのは `saveToFile`（既定は `openapi.json`）。
@@ -243,7 +243,7 @@ Console 落としやスクリプト生成は Web モジュールを import す�
 :::
 
 ::: warning
-`saveToFile` のパスは CI 成果物ディレクトリと揃える。さもないとパイプラインがファイルを見つけられず、下流の SDK が古い契約のままになる。ルートや `app` の mount / envelope を変えたら `aomex openapi` を実行し、リポジトリ内の契約ファイルをずらしたままにしない。
+`saveToFile` のパスは CI 成果物ディレクトリと揃える。さもないとパイプラインがファイルを見つけられず、下流の SDK が古い契約のままになる。ルートや `app` の mount / envelope を変えたら `pnpm aomex openapi` を実行し、リポジトリ内の契約ファイルをずらしたままにしない。
 :::
 
 CI への成果物登録の例：
@@ -261,7 +261,7 @@ openapi({
 
 | シナリオ | やり方 |
 | --- | --- |
-| CI で毎ビルド契約を保管 | `openapi()` + `aomex openapi` |
+| CI で毎ビルド契約を保管 | `openapi()` + `pnpm aomex openapi` |
 | ルート変更後にローカルでファイル更新 | 同上を手動実行 |
 | 実行時に最新 JSON をリクエストごとに返す | Web ルートから `generateOpenapi({ routers, app })` |
 | 開発中にブラウザで試す | まず [ドキュメント UI の選び方](/ja/openapi/choose-ui) を読み、[Swagger](/ja/openapi/swagger-ui) / [Redoc](/ja/openapi/redoc-ui) / [Scalar](/ja/openapi/scalar-ui) で落としファイルまたは動的 `generateOpenapi` を読み込む |

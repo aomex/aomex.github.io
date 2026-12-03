@@ -4,13 +4,26 @@ outline: deep
 
 # Точка входа Console-приложения
 
-Соберите entry для команд в терминале: те же services, logger и валидаторы, что у Web, но сцена — `aomex <команда>`. Подходит для миграций, прогрева кэша, выгрузки OpenAPI, Cron — отработал и вышел, без занятого HTTP-порта.
+Соберите entry для команд в терминале: те же services, logger и валидаторы, что у Web, но сцена — CLI. Подходит для миграций, прогрева кэша, выгрузки OpenAPI, Cron — отработал и вышел, без занятого HTTP-порта.
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
 ```
 
+Файл входа — в корне или в `src/` (`cli.ts` / `cli.js` и т.п.) с `new ConsoleApp` и `await app.run()`. `@aomex/console` **больше не** публикует глобальный bin `aomex` — используйте подпуть `@aomex/console/bin`: он находит cli-файл и ставит `AOMEX_RUNTIME=cli`.
+
+Добавьте локальный script в `package.json`, после чего можно `pnpm aomex …`. `--config-file` читает корневой `node.config.json`; `.env` подхватится, если есть. Дочерние Cron наследуют эти `execArgv` как есть — флаги держите в этом одном script:
+
+```json
+{
+  "scripts": {
+    "aomex": "node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs"
+  }
+}
+```
+
 ```typescript
+// src/cli.ts
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
 
@@ -21,7 +34,8 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:6]
+const app = new ConsoleApp({
+  // [!code focus:6]
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
@@ -39,7 +53,8 @@ declare module '@aomex/console' {
 ```
 
 ```bash
-npx aomex hello
+pnpm aomex hello
+# или: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
 В бизнес-коде используйте импортированный `logger` (тот же объект, что `ctx.logger`; `ctx.logger` — для стороннего middleware и middleware внутри app). После `options({ ... })` `ctx.options` сойдётся с объявленной формой. `app.run()` возвращает **код выхода** (0 — успех); фреймворк сам `process.exit` не вызывает — удобно в тестах. По `SIGINT` / `SIGTERM` уничтожаются зарегистрированные services / lifecycle, но **`process.exit` не форсируется** (пустой event loop завершится сам; незакрытые хендлы специально оставляют процесс висеть).
@@ -50,7 +65,7 @@ npx aomex hello
 
 ## run с явной подкомандой
 
-`app.run()` разбирает и выполняет одну команду, возвращает код выхода. Без аргументов читает `process.argv` (как `npx aomex cache:warm` в терминале). В тестах и скриптах можно передать имя команды и флаги без подмены argv:
+`app.run()` разбирает и выполняет одну команду, возвращает код выхода. Без аргументов читает `process.argv` (как `pnpm aomex cache:warm` в терминале). В тестах и скриптах можно передать имя команды и флаги без подмены argv:
 
 ```typescript
 await app.run();
@@ -76,11 +91,11 @@ new ConsoleApp({
 
 ## Сравнение с Web
 
-| | Web | Console |
-| --- | --- | --- |
-| Совпадение | method + path | имя команды |
-| Ввод | query / body / params | `options()` |
-| Язык | можно по запросу | только фиксированный |
+|                | Web                       | Console                                      |
+| -------------- | ------------------------- | -------------------------------------------- |
+| Совпадение     | method + path             | имя команды                                  |
+| Ввод           | query / body / params     | `options()`                                  |
+| Язык           | можно по запросу          | только фиксированный                         |
 | Жизненный цикл | listen + сигналы → `exit` | после `run`; сигналы только destroy сервисов |
 
 Бизнес-сервисы и mixin-middleware работают в обоих сценах. Операционные задачи чаще в Console. Доступ к БД и внешним API — в services/, как в Web, без двух параллельных наборов.

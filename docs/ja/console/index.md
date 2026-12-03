@@ -4,13 +4,26 @@ outline: deep
 
 # Console アプリケーションのエントリ
 
-ターミナルで動くコマンドのエントリを作ります。Web と **同じ** services、logger、バリデータを共有しますが、舞台は `aomex <コマンド>` です。マイグレーション、キャッシュウォーム、OpenAPI 落盘、Cron に向きます — 走らせたら終了し、HTTP ポートを占有しません。
+ターミナルで動くコマンドのエントリを作ります。Web と **同じ** services、logger、バリデータを共有しますが、舞台は CLI です。マイグレーション、キャッシュウォーム、OpenAPI 落盘、Cron に向きます — 走らせたら終了し、HTTP ポートを占有しません。
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
 ```
 
+エントリはプロジェクトルートまたは `src/`（`cli.ts` / `cli.js` など）に置き、`new ConsoleApp` と `await app.run()`。`@aomex/console` は**もはや**グローバル `aomex` bin を出しません——サブパス `@aomex/console/bin` を使います。cli ファイルを探し、`AOMEX_RUNTIME=cli` をセットします。
+
+`package.json` にローカルスクリプトを書けば `pnpm aomex …` が使えます。`--config-file` はルートの `node.config.json`；`.env` があれば読み込み。Cron の子はこれらの `execArgv` をそのまま継承するので、フラグはこの 1 本にまとめてよい：
+
+```json
+{
+  "scripts": {
+    "aomex": "node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs"
+  }
+}
+```
+
 ```typescript
+// src/cli.ts
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
 
@@ -21,7 +34,8 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:6]
+const app = new ConsoleApp({
+  // [!code focus:6]
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
@@ -39,7 +53,8 @@ declare module '@aomex/console' {
 ```
 
 ```bash
-npx aomex hello
+pnpm aomex hello
+# または：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
 業務コードでは上で import した `logger` をそのまま使います（`ctx.logger` と同一参照；`ctx.logger` はサードパーティ middleware と app 内 middleware 向け）。後から `options({ ... })` を足せば `ctx.options` は宣言どおりの形に収まります。`app.run()` の戻り値は**終了コード**（0 は成功）。フレームワークは `process.exit` しません — テストでアサートしやすいです。`SIGINT` / `SIGTERM` では登録済み services / lifecycle を破棄しますが、**`process.exit` は強制しません**（イベントループが空なら自然終了；未解放ハンドルは意図的にハング）。
@@ -50,7 +65,7 @@ npx aomex hello
 
 ## run でサブコマンド指定
 
-`app.run()` は 1 本のコマンドを解析・実行し、終了コードを返します。引数なしなら `process.argv` から読みます（ターミナルの `npx aomex cache:warm` と同じ）。テストやオーケストレーションスクリプトでは argv を変えずにコマンド名と引数を渡せます：
+`app.run()` は 1 本のコマンドを解析・実行し、終了コードを返します。引数なしなら `process.argv` から読みます（ターミナルの `pnpm aomex cache:warm` と同じ）。テストやオーケストレーションスクリプトでは argv を変えずにコマンド名と引数を渡せます：
 
 ```typescript
 await app.run();
@@ -76,11 +91,11 @@ new ConsoleApp({
 
 ## Web との対照
 
-| | Web | Console |
-| --- | --- | --- |
-| マッチ | method + path | コマンド名 |
-| 入力 | query / body / params | `options()` |
-| 言語 | リクエストで交渉可 | 固定のみ |
+|                | Web                                 | Console                                        |
+| -------------- | ----------------------------------- | ---------------------------------------------- |
+| マッチ         | method + path                       | コマンド名                                     |
+| 入力           | query / body / params               | `options()`                                    |
+| 言語           | リクエストで交渉可                  | 固定のみ                                       |
 | ライフサイクル | listen + シグナル shutdown → `exit` | `run` 終了で終わり；シグナルはサービス破棄のみ |
 
 業務 service、mixin middleware は両方に載せられます。運用向けの作業は Console に寄せることが多いです。DB・外部 API は Web と同様 services/ に置き、HTTP と CLI で二重保守しないでください。

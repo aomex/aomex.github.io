@@ -38,7 +38,7 @@ const app = new ConsoleApp({
 
 `commanders` must be the **same directory** as `commanders()` below so the scheduler can find `cron()`. `port` is for local status checks and stopping jobs (valid range 1–65535).
 
-If the project root has Node’s default `node.config.json`, child tasks get `--config-file=node.config.json` automatically (skipped when the parent already has `--config-file` / `--config-file=...`, or when the file is missing—Node would exit otherwise).
+Child tasks **inherit** the scheduler’s `process.execArgv` as-is (`--config-file`, `--env-file`, `--import`, …). The framework no longer auto-adds flags based on whether `node.config.json` exists in cwd. Put the Node flags you need on the Cron process start command / scripts so children get them too.
 
 Declare the schedule on the command (same file as [command routing](/en/console/commander) is fine):
 

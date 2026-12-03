@@ -4,13 +4,26 @@ outline: deep
 
 # Console 應用入口
 
-做一個能在終端跑的指令入口：和 Web **共用** services 袋、logger 與驗證器，但舞臺是 `aomex <命令>`。適合遷移、預熱快取、落盤 OpenAPI、Cron——跑完就退出，不必佔 HTTP 埠。
+做一個能在終端跑的指令入口：和 Web **共用** services 袋、logger 與驗證器，但舞臺是 CLI 指令。適合遷移、預熱快取、落盤 OpenAPI、Cron——跑完就退出，不必佔 HTTP 埠。
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
 ```
 
+入口檔案放在專案根或 `src/`（`cli.ts` / `cli.js` 等），裡面 `new ConsoleApp` 並 `await app.run()`。`@aomex/console` **不再**釋出全域性 `aomex` bin——用子路徑 `@aomex/console/bin`：它會找到這份 cli 檔案，並設 `AOMEX_RUNTIME=cli`。
+
+在 `package.json` 掛本地指令碼，之後就能 `pnpm aomex …`。`--config-file` 讀專案根 `node.config.json`；有 `.env` 再載入。Cron 子任務會原樣繼承這些 `execArgv`，所以旗標寫在這一條腳本里即可：
+
+```json
+{
+  "scripts": {
+    "aomex": "node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs"
+  }
+}
+```
+
 ```typescript
+// src/cli.ts
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
 
@@ -39,7 +52,8 @@ declare module '@aomex/console' {
 ```
 
 ```bash
-npx aomex hello
+pnpm aomex hello
+# 或直接：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
 業務裡直接用上面引入的 `logger`（與 `ctx.logger` 同一引用；`ctx.logger` 給第三方中介軟體和 app 內中介軟體）。以後加上 options({ ... })，ctx.options 會收成你宣告的形狀。`app.run()` 返回的是**退出碼**（0 成功），框架不會替你 `process.exit`——測試裡好斷言。收到 `SIGINT` / `SIGTERM` 時會銷燬已登記的 services / lifecycle，同樣**不**強制 `process.exit`（事件迴圈空了會自然退出；有未釋放控制代碼則掛起）。
@@ -50,7 +64,7 @@ npx aomex hello
 
 ## run 指定子命令
 
-`app.run()` 負責解析並執行一條指令，返回退出碼。不傳引數時從 `process.argv` 讀（和終端裡 `npx aomex cache:warm` 一樣）；測試或編排腳本里也可以直接傳入指令名和引數，不必改 argv：
+`app.run()` 負責解析並執行一條指令，返回退出碼。不傳引數時從 `process.argv` 讀（和終端裡 `pnpm aomex cache:warm` 一樣）；測試或編排腳本里也可以直接傳入指令名和引數，不必改 argv：
 
 ```typescript
 await app.run();

@@ -88,7 +88,7 @@ mount: [ // [!code focus:13]
 
 | Откуда контракт | Как UI его читает |
 | --- | --- |
-| CI: `aomex openapi` на диск | У всех трёх `openapi: './openapi.json'` (или yaml) — после смены роутов перегенерируйте файл |
+| CI: `pnpm aomex openapi` на диск | У всех трёх `openapi: './openapi.json'` (или yaml) — после смены роутов перегенерируйте файл |
 | Рантайм `generateOpenapi` | `openapi: () => generateOpenapi({ routers, app })` — без файла; важен тот же `app` |
 | Статический сайт только для интегратора | Часто хватает Redoc + файл на диске; пробу — во внутренней сети |
 

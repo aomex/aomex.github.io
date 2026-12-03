@@ -57,7 +57,7 @@ mount: [ // [!code focus:12]
 
 | Option / pattern | When to use |
 | --- | --- |
-| `openapi: './openapi.json'` / `.yaml` | After CI `aomex openapi` export |
+| `openapi: './openapi.json'` / `.yaml` | After CI `pnpm aomex openapi` export |
 | `openapi: () => generateOpenapi(...)` | Skip committing the file; same `app` |
 | `uriPrefix` | Default `/scalar`; prefer a path with a **random suffix** so scanners miss the docs |
 | `enable` | Turn docs off on the public internet, or gate with token / IP allowlist |

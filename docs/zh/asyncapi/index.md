@@ -116,7 +116,8 @@ const app = new ConsoleApp({
 ```
 
 ```bash
-npx aomex asyncapi
+pnpm aomex asyncapi
+# 或：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
 ```
 
 跑的时候终端会转几步（找文件 → 解析 → 保存 → 校验）。自己在脚本里调用优先用上面的 `generateAsyncapi`，没有 spinner、更好断言。

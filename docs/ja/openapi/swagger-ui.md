@@ -58,7 +58,7 @@ swaggerUI は mount 上の通常の Web ミドルウェアで、業務ルート�
 
 | オプション / 書き方 | いつ使う |
 | --- | --- |
-| `openapi: './openapi.json'` | CI の `aomex openapi` 出力後にホスト |
+| `openapi: './openapi.json'` | CI の `pnpm aomex openapi` 出力後にホスト |
 | `openapi: () => generateOpenapi(...)` | 契約ファイルをコミットしない；同じ `app` を渡す |
 | `uriPrefix` | デフォルト `/swagger` を変更；**ランダムな文字列**を含めるとスキャン後の悪用リスクを下げやすい |
 | `enable` | 本番をパブリックから閉じる、または token / IP 許可リスト |

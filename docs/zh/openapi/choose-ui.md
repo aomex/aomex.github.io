@@ -88,7 +88,7 @@ mount: [ // [!code focus:13]
 
 | 契约从哪来 | 适合 UI 怎么读 |
 | --- | --- |
-| CI `aomex openapi` 落盘 | 三套都 `openapi: './openapi.json'`（或 yaml）——改路由后记得重新落盘 |
+| CI `pnpm aomex openapi` 落盘 | 三套都 `openapi: './openapi.json'`（或 yaml）——改路由后记得重新落盘 |
 | 运行时 `generateOpenapi` | `openapi: () => generateOpenapi({ routers, app })`——省文件，注意同一份 `app` |
 | 只给对接方静态站 | 往往只要 Redoc + 落盘文件；试调入口放内网 |
 

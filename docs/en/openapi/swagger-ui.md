@@ -59,7 +59,7 @@ If `enable` is a function, it receives request context for an internal gate—a 
 
 | Option / pattern | When to use |
 | --- | --- |
-| `openapi: './openapi.json'` | After CI `aomex openapi` export |
+| `openapi: './openapi.json'` | After CI `pnpm aomex openapi` export |
 | `openapi: () => generateOpenapi(...)` | Skip committing the contract file; pass the same `app` |
 | `uriPrefix` | Override default `/swagger`; prefer a **random suffix** so scanners miss the docs |
 | `enable` | Turn docs off on the public internet, or gate with token / IP allowlist |

@@ -16,7 +16,7 @@ pnpm add @aomex/asyncapi-ui
 
 ## 讀落盤檔案（最常見）
 
-CI 已經 `npx aomex asyncapi` 寫出檔案後，掛上即可。瀏覽器開啟 `/asyncapi`（或 `/asyncapi/index.html`）；同字首下一般還能拿到 `asyncapi.json` 原檔案：
+CI 已經 `pnpm aomex asyncapi` 寫出檔案後，掛上即可。瀏覽器開啟 `/asyncapi`（或 `/asyncapi/index.html`）；同字首下一般還能拿到 `asyncapi.json` 原檔案：
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';

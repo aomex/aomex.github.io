@@ -52,7 +52,7 @@ await generateOpenapi({
 Newlines in template literals end up in the Document; tables, headings, bold, and inline code often read better in Redoc than in Swagger. Use normal Markdown links.
 
 ::: tip
-Console export (`openapi()` / `aomex openapi`) accepts the same `docs` fields; only the output goes to a file.
+Console export (`openapi()` / `pnpm aomex openapi`) accepts the same `docs` fields; only the output goes to a file.
 :::
 
 ## On routes

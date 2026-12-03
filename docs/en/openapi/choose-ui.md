@@ -88,7 +88,7 @@ When production is internal-only or gated by IP / token, reuse the same `enable`
 
 | Contract source | How UIs usually read it |
 | --- | --- |
-| CI `aomex openapi` export | All three: `openapi: './openapi.json'` (or yaml)—re-export after route changes |
+| CI `pnpm aomex openapi` export | All three: `openapi: './openapi.json'` (or yaml)—re-export after route changes |
 | Runtime `generateOpenapi` | `openapi: () => generateOpenapi({ routers, app })`—no file, same `app` |
 | Static site for partners only | Often Redoc + exported file; keep try-out internal |
 

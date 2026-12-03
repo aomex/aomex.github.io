@@ -16,7 +16,7 @@ pnpm add @aomex/asyncapi-ui
 
 ## Читать файл с диска (самый частый вариант)
 
-Когда CI уже сделал `npx aomex asyncapi` и записал файл — просто повесьте. В браузере откройте `/asyncapi` (или `/asyncapi/index.html`); под тем же префиксом обычно доступен и сырой `asyncapi.json`:
+Когда CI уже сделал `pnpm aomex asyncapi` и записал файл — просто повесьте. В браузере откройте `/asyncapi` (или `/asyncapi/index.html`); под тем же префиксом обычно доступен и сырой `asyncapi.json`:
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';

@@ -23,7 +23,7 @@ pnpm start   # or yarn start / npm start
 
 The generated project root includes `AGENTS.md` → `aomex-skill.md` so AI assistants can extend the code by convention.
 
-After it starts, hit the health check or home page in the browser (port from template `PORT`). On the terminal side:
+After it starts, hit the health check or home page in the browser (port from template `PORT`). On the terminal side (`aomex` script in `package.json` points at `@aomex/console/bin`, see [Console app entry](/en/console/)):
 
 ```bash
 pnpm aomex -h
