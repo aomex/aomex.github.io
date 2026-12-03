@@ -4,7 +4,9 @@ outline: deep
 
 # 查询字符串
 
-给 GET（或带 query 的其它动词）接口声明 ?page=1&keyword= 这类参数：在路由 mount 里挂 query()，用 [验证器](/zh/validators/) 约束类型和范围。过关后业务里直接用 ctx.query；不过关自动 **400**，不进 action。
+给 GET（或带 querystring 的其它动词）接口声明 `?page=1&keyword=` 这类参数：在路由 mount 里挂 `query()`，用 [验证器](/zh/validators/) 约束类型和范围。过关后业务里直接用 ctx.query；不过关自动 **400**，不进 action。
+
+本页的 `query()` 是**查询字符串中间件**，不是 HTTP 动词。复杂条件要放请求体、又要保持安全幂等时，用 [路由上的 `router.query`](/zh/web/router#http-方法)（HTTP QUERY）。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -12,9 +14,11 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/users', { // [!code focus:13]
+router.get('/users', {
+  // [!code focus:13]
   mount: [
-    query({ // [!code highlight]
+    query({
+      // [!code highlight]
       page: rule.int().min(1).default(1),
       size: rule.int().min(5).max(50).default(10),
       keyword: rule.string().optional(),
@@ -57,7 +61,8 @@ import { listQuerySchema } from '@/schemas/list-query.schema';
 
 const router = new Router();
 
-router.get('/users', { // [!code focus:6]
+router.get('/users', {
+  // [!code focus:6]
   mount: [query(listQuerySchema)], // [!code highlight]
   action: async (ctx) => {
     const { page, size, q } = ctx.query;
@@ -82,11 +87,11 @@ page: rule.int().min(1).docs({ description: '页码，从 1 起' }),
 
 三种入参来源别混用职责：**query** 做筛选和分页（幂等 GET），**params** 标识路径里的资源，**body** 承载创建/更新的实体。搞错位置会导致缓存、日志和 OpenAPI 都跟真实语义不一致。
 
-| 来源 | 典型用途 |
-| --- | --- |
-| **query** | 过滤、分页、排序——幂等 GET |
-| **params** | 路径里的资源 ID |
-| **body** | POST / PUT / PATCH 的实体 |
+| 来源       | 典型用途                   |
+| ---------- | -------------------------- |
+| **query**  | 过滤、分页、排序——幂等 GET |
+| **params** | 路径里的资源 ID            |
+| **body**   | POST / PUT / PATCH 的实体  |
 
 大段 JSON 过滤若硬塞 query，URL 会爆、缓存键难管——这类可改 POST + `body()`，接受不能当幂等 GET 缓存的代价。POST 创建却用 query 传大 JSON 同样违背惯例。
 

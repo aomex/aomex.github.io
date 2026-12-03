@@ -4,7 +4,7 @@ outline: deep
 
 # Тело запроса
 
-Для POST / PUT / PATCH задай JSON или form-тело: в `mount` повесь `body()` и опиши поля валидатором. После прохождения тип `ctx.body` сужается; неверная форма — **400**, слишком большой пакет — **413** (лимиты на уровне приложения — в [входе Web-приложения](/ru/web/), `body.payload` / `body.formData`).
+Для POST / PUT / PATCH и HTTP [QUERY](/ru/web/router#http-методы) с телом задай JSON или form-тело: в `mount` повесь `body()` и опиши поля валидатором. После прохождения тип `ctx.body` сужается; неверная форма — **400**, слишком большой пакет — **413** (лимиты на уровне приложения — в [входе Web-приложения](/ru/web/), `body.payload` / `body.formData`). Без `Content-Type` у QUERY тоже **400** (RFC 10008).
 
 ```typescript
 import { rule } from '@aomex/common';

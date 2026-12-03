@@ -17,7 +17,8 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
-router.get('/users', { // [!code focus:5]
+router.get('/users', {
+  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -53,9 +54,11 @@ mount: [routers([userRouter, postRouter])],
 单条路由的 mount 里挂了 query() / body() / params() / response() 后，action 里的 ctx 会合并对应字段类型。**方法级** mount 只影响当前接口；**路由级** `Router({ mount: [...] })` 对该文件内所有方法生效。
 
 ```typescript
-router.get('/users', { // [!code focus:11]
+router.get('/users', {
+  // [!code focus:11]
   mount: [
-    middleware.web<{ tenant: string }>(async (ctx, next) => { // [!code highlight]
+    middleware.web<{ tenant: string }>(async (ctx, next) => {
+      // [!code highlight]
       ctx.tenant = ctx.request.headers['x-tenant'] as string;
       await next();
     }),
@@ -82,7 +85,8 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
-router.get('/', { // [!code focus:5]
+router.get('/', {
+  // [!code focus:5]
   action: async (ctx) => {
     ctx.send([]);
   },
@@ -127,7 +131,8 @@ new Router({
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
-router.get('/users', { // [!code focus:11]
+router.get('/users', {
+  // [!code focus:11]
   disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
   mount: [
     query({ page: rule.int().min(1).default(1) }),
@@ -159,19 +164,44 @@ router.get('/users/:id', {
 
 每个 `router.<method>(uri, { ... })` 绑定一种 HTTP 动词；登记顺序不影响匹配，静态段和字面量路径仍优先于 `:param`。
 
-| 方法 | 说明 |
-| --- | --- |
-| `get` | `GET`；**HEAD** 与同名 `GET` 共享匹配 |
-| `post` / `put` / `patch` / `delete` | 对应动词 |
-| `all` | 上述全部动词 |
-| `customize` | 自选动词数组 |
+| 方法                                | 说明                                                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `get`                               | `GET`；**HEAD** 与同名 `GET` 共享匹配                                                                                     |
+| `query`                             | HTTP **QUERY**（[RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)）：带请求体的安全、幂等查询；普通读继续用 `get` |
+| `post` / `put` / `patch` / `delete` | 对应动词                                                                                                                  |
+| `all`                               | 上述全部动词                                                                                                              |
+| `customize`                         | 自选动词数组                                                                                                              |
+
+复杂筛选、条件进 body 又仍要「只读、可重试」时，用 `router.query`，别硬塞进 GET 的 querystring，也别用 POST 冒充查询：
+
+```typescript
+import { rule } from '@aomex/common';
+import { body, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.query('/search', {
+  // [!code focus:14]
+  mount: [
+    body({
+      keyword: rule.string(),
+      limit: rule.int().min(1).default(10),
+    }),
+  ],
+  action: async (ctx) => {
+    const { keyword, limit } = ctx.body;
+    ctx.send({ items: await search(keyword, limit) });
+  },
+});
+```
+
+QUERY 请求**必须**带 `Content-Type`（RFC 要求），否则框架直接 **400**；挂 body() 时按 JSON / 表单正常解析。这和 URL 上的 [查询字符串](/zh/web/query)（`query()` 中间件）不是一回事。
 
 `customize` 在同一路径上同时接受多种动词（GET 校验、POST 回执等），标准 `get` / `post` 各注册一遍会占两条路由、也不好维护。第三方 webhook、健康检查兼探测时常用它：
 
-第三方 webhook 用 customize：
-
 ```typescript
-router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
+router.customize(['GET', 'POST'], '/webhook', {
+  // [!code highlight]
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
@@ -180,11 +210,23 @@ router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
 
 ## 路径写法
 
-注册 uri 时，**字面量段**优先于 `:param`，所以 `/users/count` 不会被 `/:id` 吃掉。命名参数键名要和 `params()` 里的字段一致。
+注册 uri 时，**字面量段**优先于 `:param`，所以 `/users/count` 不会被 `/:id` 吃掉。命名参数键名要和 `params()` 里的字段一致。uri 也可以是**字符串数组**：同一套 mount / action 挂到多条路径（别名、新旧 URL 并存）。
 
-| 写法 | 含义 |
-| --- | --- |
-| `/users/:id` | 命名参数 `id` |
+```typescript
+router.get(['/users', '/user'], {
+  // [!code highlight]
+  action: async (ctx) => {
+    ctx.send(users);
+  },
+});
+```
+
+空数组 `[]` 不会注册任何路由；`disabled: true` 时整组都不挂。
+
+| 写法                                | 含义                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `/users/:id`                        | 命名参数 `id`                                                                    |
+| `['/users', '/user']`               | 多路径共用同一 action                                                            |
 | `/users/count` 与 `/users/:id` 并存 | 字面量路径优先，`:id` 不会吃掉 `count`；别指望注册顺序救场，能写静态段就写静态段 |
 
 glob 扫目录时尽量只放 Router 导出，杂文件多了难排查「为什么没注册上」。

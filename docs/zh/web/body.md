@@ -4,7 +4,7 @@ outline: deep
 
 # 请求实体
 
-给 POST / PUT / PATCH 写清 JSON 或表单正文：在 mount 里挂 body()，用验证器描述字段。过关后 ctx.body 类型收窄；形状不对 **400**，包太大 **413**（在 [Web 应用入口](/zh/web/) 调 body.payload / body.formData）。
+给 POST / PUT / PATCH，以及带请求体的 [HTTP QUERY](/zh/web/router#http-方法) 写清 JSON 或表单正文：在 mount 里挂 body()，用验证器描述字段。过关后 ctx.body 类型收窄；形状不对 **400**，包太大 **413**（在 [Web 应用入口](/zh/web/) 调 body.payload / body.formData）。QUERY 缺少 `Content-Type` 也会 **400**（RFC 10008）。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -12,9 +12,11 @@ import { body, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.post('/users', { // [!code focus:13]
+router.post('/users', {
+  // [!code focus:13]
   mount: [
-    body({ // [!code highlight]
+    body({
+      // [!code highlight]
       username: rule.string().length({ min: 2, max: 32 }),
       age: rule.int().min(0).max(150).optional(),
     }),
@@ -45,7 +47,8 @@ new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  body: { // [!code focus:3]
+  body: {
+    // [!code focus:3]
     payload: { maxSize: '1mb' }, // [!code highlight]
   },
   mount: [routers('./src/routers')],
@@ -72,9 +75,11 @@ router.post('/batch-delete', {
 同一 URL 可能收到多种「按 `type` 分支」的 JSON，但任意时刻只能匹配其中一种。`rule.oneOf([...])` 让校验器依次尝试，恰好一种过线才算合法；两种都能过或都不达标会 **400**。
 
 ```typescript
-router.post('/events', { // [!code focus:13]
+router.post('/events', {
+  // [!code focus:13]
   mount: [
-    body( // [!code highlight]
+    body(
+      // [!code highlight]
       rule.oneOf([
         rule.object({ type: rule.literal('a'), a: rule.int() }),
         rule.object({ type: rule.literal('b'), b: rule.string() }),
@@ -105,7 +110,8 @@ export const createPostSchema = schema({
 import { body } from '@aomex/web';
 import { createPostSchema } from '@/schemas/post.schema';
 
-router.post('/posts', { // [!code focus:6]
+router.post('/posts', {
+  // [!code focus:6]
   mount: [body(createPostSchema)], // [!code highlight]
   action: async (ctx) => {
     ctx.send(201, await createPost(ctx.body));
@@ -129,7 +135,8 @@ partial() 下空对象 {} 也能过校验——若必须「至少改一个字段
 头像、附件走 `rule.file()`，细节见 [文件上传](/zh/web/attach)：
 
 ```typescript
-router.post('/avatar', { // [!code focus:12]
+router.post('/avatar', {
+  // [!code focus:12]
   mount: [
     body({
       name: rule.string(),
@@ -144,11 +151,11 @@ router.post('/avatar', { // [!code focus:12]
 });
 ```
 
-| 写法 | 结果 |
-| --- | --- |
-| `{ avatar: rule.file() }` | 单个文件，字段名 = 表单 name |
-| `{ photos: rule.array(rule.file()).length({ max: 5 }) }` | 同名字段多 part，最多 5 个 |
-| 嵌套对象里包 `rule.file()` | 一般对不上 multipart 的平铺字段名 |
+| 写法                                                     | 结果                              |
+| -------------------------------------------------------- | --------------------------------- |
+| `{ avatar: rule.file() }`                                | 单个文件，字段名 = 表单 name      |
+| `{ photos: rule.array(rule.file()).length({ max: 5 }) }` | 同名字段多 part，最多 5 个        |
+| 嵌套对象里包 `rule.file()`                               | 一般对不上 multipart 的平铺字段名 |
 
 字段级 maxSize 与应用 formData **取更严**，413 时两层配置都要查。
 

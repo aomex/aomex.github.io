@@ -14,7 +14,7 @@ pnpm add @aomex/csrf
 
 ## Перед routers
 
-Достаточно `csrf()` без аргументов: GET/HEAD/OPTIONS лишь выдают или продлевают cookie, заголовок не проверяют; для POST и других «пишущих» методов cookie и `x-csrf-token` должны совпасть, иначе **403**.
+Достаточно `csrf()` без аргументов: GET/HEAD/OPTIONS/QUERY лишь выдают или продлевают cookie, заголовок не проверяют; для POST и других «пишущих» методов cookie и `x-csrf-token` должны совпасть, иначе **403**.
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -96,7 +96,7 @@ csrf({
 });
 ```
 
-Смотрит только заголовки и cookie, **body не читает** — не мешает `body()`. По умолчанию без проверки: GET / HEAD / OPTIONS; менять `ignoreMethods` редко нужно.
+Смотрит только заголовки и cookie, **body не читает** — не мешает `body()`. По умолчанию без проверки: GET / HEAD / OPTIONS / QUERY; менять `ignoreMethods` редко нужно.
 
 ## См. также
 

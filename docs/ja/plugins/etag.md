@@ -4,7 +4,7 @@ outline: deep
 
 # ETag
 
-成功した GET/HEAD 応答に実体タグを付ける。クライアントが If-None-Match を送り内容が変わっていなければ **304** で帯域を節約する。半静的な設定やバージョン情報向き。高度に個別化された一覧では効果は限定的。
+成功した GET/HEAD/QUERY 応答に実体タグを付ける。クライアントが If-None-Match を送り内容が変わっていなければ **304** で帯域を節約する。半静的な設定やバージョン情報向き。高度に個別化された一覧では効果は限定的。
 
 ```bash
 pnpm add @aomex/etag
@@ -12,7 +12,7 @@ pnpm add @aomex/etag
 
 ## WebApp 全体に載せる
 
-`WebApp.mount` に `etag()` を置くと、成功した GET/HEAD に自動で ETag が付く。If-None-Match が一致し未変更なら 304。業務はこれまでどおり `ctx.send`。
+`WebApp.mount` に `etag()` を置くと、成功した GET/HEAD/QUERY に自動で ETag が付く。If-None-Match が一致し未変更なら 304。業務はこれまでどおり `ctx.send`。
 
 ```typescript
 import { etag } from '@aomex/etag';
@@ -32,7 +32,7 @@ const app = new WebApp({
 
 業務は引き続き ctx.send(data)。一致して「新鮮」ならミドルウェアが 304、body は空。
 
-通常の WebMiddleware で ctx に新フィールドは書かない。効果側：初回応答に ETag。再リクエストで If-None-Match が一致 → **304**。既に Etag ヘッダー、非 2xx、非 GET/HEAD のときは原則書き換えない。
+通常の WebMiddleware で ctx に新フィールドは書かない。効果側：初回応答に ETag。再リクエストで If-None-Match が一致 → **304**。既に Etag ヘッダー、非 2xx、非 GET/HEAD/QUERY のときは原則書き換えない。
 
 ::: tip
 サイト全体で [レスポンス envelope](/ja/web/envelope) を有効にしていると、envelope が body を書き換え外側を 200 にする。フレームワークは**元の ETag を外す**（ダイジェストが envelope 前の内容のままになるのを防ぐ）。条件付きキャッシュが要る出口は、ダイジェストが envelope の後に乗ることを確認するか、その出口で `skipEnvelope`。

@@ -163,7 +163,7 @@ router.delete('/users/:id', {
 
 ## 重定向 3xx
 
-短链、登录后跳转、旧 URL 迁到新域名时走 **3xx**，业务里用 `ctx.redirect(status, url)` 而不是手写 Location。在 mount 里挂上对应 `response({ statusCode: 302 })`（或其它 3xx），类型里才会把 redirect 算进合法出口。
+短链、登录后跳转、旧 URL 迁到新域名时走 **3xx**，业务里用 `ctx.redirect(status, url)` 而不是手写 Location。在 mount 里挂上对应 `response({ statusCode: 302 })`（或其它 3xx），类型里才会把 redirect 算进合法出口。可写状态码是 **300 / 301 / 302 / 303 / 307 / 308**（不含已废弃的 305）。
 
 ```typescript
 router.get('/go', {

@@ -4,7 +4,7 @@ outline: deep
 
 # 約束響應
 
-路由 action 裡寫出響應，靠 `ctx.send` / `ctx.throw` / `ctx.redirect`。再在 mount 裡掛 response()，宣告「可能返回哪些狀態碼、成功體長什麼樣」——不改變怎麼發資料，但會收窄這三個方法的型別，並寫進 OpenAPI。聲明了 200 卻 send(201)，編譯器會紅——這是刻意的。
+路由 action 裡寫出響應，靠 `ctx.send` / `ctx.throw` / `ctx.redirect`。再在 mount 裡掛 response()，宣告「可能返回哪些狀態碼、成功體長什麼樣」——不改變怎麼發資料，但會收窄這三個方法的型別，並寫進 OpenAPI。聲明瞭 200 卻 send(201)，編譯器會紅——這是刻意的。
 
 ## 怎麼寫出響應
 
@@ -109,7 +109,7 @@ router.get('/me', {
 });
 ```
 
-掛了 200 的 content 後，ctx.send({ id, name }) 必須與驗證器推斷一致。聲明了 `response({ statusCode: 404 })` 後，ctx.throw(404, …) 才「合法出口」。**201**、其它非 200 的 2xx 要在 send 裡**顯式寫狀態碼**；**204** 用 ctx.send(204)，不要再塞 {}。**3xx** 走 ctx.redirect(status, url)。可以多次掛 response()，分別寫成功態和錯誤態。
+掛了 200 的 content 後，ctx.send({ id, name }) 必須與驗證器推斷一致。聲明瞭 `response({ statusCode: 404 })` 後，ctx.throw(404, …) 才「合法出口」。**201**、其它非 200 的 2xx 要在 send 裡**顯式寫狀態碼**；**204** 用 ctx.send(204)，不要再塞 {}。**3xx** 走 ctx.redirect(status, url)。可以多次掛 response()，分別寫成功態和錯誤態。
 
 ## 建立資源 201
 
@@ -163,7 +163,7 @@ router.delete('/users/:id', {
 
 ## 重定向 3xx
 
-短鏈、登入後跳轉、舊 URL 遷到新域名時走 **3xx**，業務裡用 `ctx.redirect(status, url)` 而不是手寫 Location。在 mount 裡掛上對應 `response({ statusCode: 302 })`（或其它 3xx），型別裡才會把 redirect 算進合法出口。
+短鏈、登入後跳轉、舊 URL 遷到新域名時走 **3xx**，業務裡用 `ctx.redirect(status, url)` 而不是手寫 Location。在 mount 裡掛上對應 `response({ statusCode: 302 })`（或其它 3xx），型別裡才會把 redirect 算進合法出口。可寫狀態碼是 **300 / 301 / 302 / 303 / 307 / 308**（不含已廢棄的 305）。
 
 ```typescript
 router.get('/go', {
@@ -231,7 +231,7 @@ response({
 
 ## 跳過響應套殼
 
-全站配了 [envelope](/zh-TW/web/envelope) 時，某個狀態碼仍要**裸寫出**，在對應 `response()` 上加 `skipEnvelope: true`。只影響本條的 `statusCode`；同路由其它狀態碼照常套殼。執行時與 OpenAPI 一起登記。
+全站配了 [envelope](/zh-TW/web/envelope) 時，某個狀態碼仍要**裸寫出**，在對應 `response()` 上加 `skipEnvelope: true`。隻影響本條的 `statusCode`；同路由其它狀態碼照常套殼。執行時與 OpenAPI 一起登記。
 
 ```typescript
 router.get('/report.pdf', {

@@ -14,7 +14,7 @@ pnpm add @aomex/csrf
 
 ## Mount before routers
 
-A no-arg `csrf()` is enough: GET/HEAD/OPTIONS only issue or reuse the cookie and don’t check the header; POST and other write methods require the cookie and `x-csrf-token` to match, otherwise **403**.
+A no-arg `csrf()` is enough: GET/HEAD/OPTIONS/QUERY only issue or reuse the cookie and don’t check the header; POST and other write methods require the cookie and `x-csrf-token` to match, otherwise **403**.
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -96,7 +96,7 @@ csrf({
 });
 ```
 
-It only reads Header + Cookie, **not the body**, so it doesn’t interfere with `body()` parsing. Methods that skip validation by default are GET / HEAD / OPTIONS; you rarely need to change `ignoreMethods`.
+It only reads Header + Cookie, **not the body**, so it doesn’t interfere with `body()` parsing. Methods that skip validation by default are GET / HEAD / OPTIONS / QUERY; you rarely need to change `ignoreMethods`.
 
 ## Related
 

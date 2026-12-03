@@ -4,7 +4,7 @@ outline: deep
 
 # リクエストボディ
 
-POST / PUT / PATCH の JSON やフォーム本文を定義する：`mount` に `body()` を掛け、バリデータでフィールドを記述する。通過後は `ctx.body` の型が絞られる。形状が合わなければ **400**、サイズ超過なら **413**（[Web アプリ入口](/ja/web/) の `body.payload` / `body.formData` を参照）。
+POST / PUT / PATCH、およびボディ付き [HTTP QUERY](/ja/web/router#http-メソッド) の JSON やフォーム本文を定義する：`mount` に `body()` を掛け、バリデータでフィールドを記述する。通過後は `ctx.body` の型が絞られる。形状が合わなければ **400**、サイズ超過なら **413**（[Web アプリ入口](/ja/web/) の `body.payload` / `body.formData` を参照）。QUERY に `Content-Type` が無いときも **400**（RFC 10008）。
 
 ```typescript
 import { rule } from '@aomex/common';

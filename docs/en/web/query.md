@@ -4,7 +4,9 @@ outline: deep
 
 # Query string
 
-Declare `?page=1&keyword=` parameters for GET (or other verbs with query): mount `query()` on the route with [validators](/en/validators/). After validation use `ctx.query` in the action; failures → **400**, action does not run.
+Declare `?page=1&keyword=` parameters for GET (or other verbs with a querystring): mount `query()` on the route with [validators](/en/validators/). After validation use `ctx.query` in the action; failures → **400**, action does not run.
+
+The `query()` on this page is the **query-string middleware**, not an HTTP verb. When complex filters belong in the body and must stay safe/idempotent, use [`router.query` on the route](/en/web/router#http-methods) (HTTP QUERY).
 
 ```typescript
 import { rule } from '@aomex/common';

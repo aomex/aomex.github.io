@@ -163,7 +163,7 @@ router.delete('/users/:id', {
 
 ## リダイレクト 3xx
 
-短縮 URL、ログイン後の遷移、旧 URL の新ドメイン移行は **3xx**。業務では Location を手書きせず `ctx.redirect(status, url)`。mount に対応する `response({ statusCode: 302 })`（または他の 3xx）を掛けると、型が redirect を合法出口に含める。
+短縮 URL、ログイン後の遷移、旧 URL の新ドメイン移行は **3xx**。業務では Location を手書きせず `ctx.redirect(status, url)`。mount に対応する `response({ statusCode: 302 })`（または他の 3xx）を掛けると、型が redirect を合法出口に含める。使える状態コードは **300 / 301 / 302 / 303 / 307 / 308**（廃止の 305 は含まない）。
 
 ```typescript
 router.get('/go', {

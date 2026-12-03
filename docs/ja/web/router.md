@@ -162,13 +162,36 @@ router.get('/users/:id', {
 | メソッド | 説明 |
 | --- | --- |
 | `get` | `GET`；**HEAD** は同名 `GET` とマッチ共有 |
+| `query` | HTTP **QUERY**（[RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)）：ボディ付きの安全・冪等な問い合わせ。通常の読み取りは `get` のまま |
 | `post` / `put` / `patch` / `delete` | 対応動詞 |
 | `all` | 上記すべて |
 | `customize` | 動詞配列を任意指定 |
 
-`customize` は同パスで複数動詞（GET 検証、POST 受領など）。標準 `get` / `post` を二重登録するとルートが増え保守も悪い。サードパーティ webhook、ヘルスチェック兼 probe でよく使う：
+条件をボディに載せつつ「読み取り・再試行可」にしたいときは `router.query`。GET の querystring に押し込めたり、POST で問い合わせを装わない：
 
-サードパーティ webhook：
+```typescript
+import { rule } from '@aomex/common';
+import { body, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.query('/search', { // [!code focus:14]
+  mount: [
+    body({
+      keyword: rule.string(),
+      limit: rule.int().min(1).default(10),
+    }),
+  ],
+  action: async (ctx) => {
+    const { keyword, limit } = ctx.body;
+    ctx.send({ items: await search(keyword, limit) });
+  },
+});
+```
+
+QUERY は RFC どおり **`Content-Type` 必須**。無いとフレームワークが **400**。`body()` を掛ければ JSON / フォームは通常どおり。URL の [クエリ文字列](/ja/web/query)（`query()` ミドルウェア）とは別物。
+
+`customize` は同パスで複数動詞（GET 検証、POST 受領など）。標準 `get` / `post` を二重登録するとルートが増え保守も悪い。サードパーティ webhook、ヘルスチェック兼 probe でよく使う：
 
 ```typescript
 router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
@@ -180,11 +203,22 @@ router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
 
 ## パスの書き方
 
-登録 uri では**リテラル段**が `:param` より優先。`/users/count` は `/:id` に飲まれない。命名パラメータのキーは `params()` のフィールドと一致させる。
+登録 uri では**リテラル段**が `:param` より優先。`/users/count` は `/:id` に飲まれない。命名パラメータのキーは `params()` のフィールドと一致させる。uri は**文字列配列**にもできる：同じ mount / action を複数パスへ（エイリアス、新旧 URL）。
+
+```typescript
+router.get(['/users', '/user'], { // [!code highlight]
+  action: async (ctx) => {
+    ctx.send(users);
+  },
+});
+```
+
+空配列 `[]` は何も登録しない。`disabled: true` なら一式とも載らない。
 
 | 書き方 | 意味 |
 | --- | --- |
 | `/users/:id` | 命名パラメータ `id` |
+| `['/users', '/user']` | 複数パスで同一 action |
 | `/users/count` と `/users/:id` 共存 | リテラル優先；`:id` は `count` を取らない。登録順に頼らず、書ける静的段は静的で |
 
 glob スキャンでは Router export だけにすると「登録されない」原因を追いやすい。

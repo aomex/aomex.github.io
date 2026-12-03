@@ -162,13 +162,36 @@ router.get('/users/:id', {
 | Метод | Смысл |
 | --- | --- |
 | `get` | `GET`; **HEAD** делит match с одноимённым `GET` |
+| `query` | HTTP **QUERY** ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): безопасный идемпотентный запрос с телом; обычное чтение оставляйте на `get` |
 | `post` / `put` / `patch` / `delete` | Соответствующие глаголы |
 | `all` | Все перечисленные |
 | `customize` | Свой массив глаголов |
 
-`customize` — несколько глаголов на один путь (GET проверка, POST callback). Отдельные `get` / `post` — два маршрута и лишняя поддержка. Webhook, health с probe:
+Сложные фильтры в теле, но вызов должен оставаться «только чтение, можно повторить» — берите `router.query`, не пихайте в querystring GET и не маскируйте запрос под POST:
 
-Webhook третьей стороны:
+```typescript
+import { rule } from '@aomex/common';
+import { body, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.query('/search', { // [!code focus:14]
+  mount: [
+    body({
+      keyword: rule.string(),
+      limit: rule.int().min(1).default(10),
+    }),
+  ],
+  action: async (ctx) => {
+    const { keyword, limit } = ctx.body;
+    ctx.send({ items: await search(keyword, limit) });
+  },
+});
+```
+
+У QUERY по RFC **обязателен `Content-Type`**, иначе фреймворк отдаёт **400**. С `body()` JSON / форма парсятся как обычно. Это не то же самое, что middleware [строки запроса](/ru/web/query) (`query()`).
+
+`customize` — несколько глаголов на один путь (GET проверка, POST callback). Отдельные `get` / `post` — два маршрута и лишняя поддержка. Webhook, health с probe:
 
 ```typescript
 router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
@@ -180,11 +203,22 @@ router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
 
 ## Запись пути
 
-При регистрации **литеральные** сегменты важнее `:param` — `/users/count` не съедается `/:id`. Имена в `:param` совпадают с полями `params()`.
+При регистрации **литеральные** сегменты важнее `:param` — `/users/count` не съедается `/:id`. Имена в `:param` совпадают с полями `params()`. `uri` может быть **массивом строк**: один mount / action на несколько путей (алиасы, старый + новый URL).
+
+```typescript
+router.get(['/users', '/user'], { // [!code highlight]
+  action: async (ctx) => {
+    ctx.send(users);
+  },
+});
+```
+
+Пустой массив `[]` ничего не регистрирует; `disabled: true` снимает всю группу.
 
 | Запись | Смысл |
 | --- | --- |
 | `/users/:id` | Именованный параметр `id` |
+| `['/users', '/user']` | Несколько путей — один action |
 | `/users/count` рядом с `/users/:id` | Литерал в приоритете; `:id` не возьмёт `count`; не надейся на порядок регистрации — пиши статику явно |
 
 При glob-скане в каталоге только экспорты Router — проще искать «почему не зарегистрировалось».

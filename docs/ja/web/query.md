@@ -4,7 +4,9 @@ outline: deep
 
 # クエリ文字列
 
-GET（や query 付きの他動詞）向けに `?page=1&keyword=` を宣言する：ルート `mount` に `query()`、[バリデータ](/ja/validators/) で型と範囲を縛る。通過後は `ctx.query`；失敗は自動 **400**、action に入らない。
+GET（や querystring 付きの他動詞）向けに `?page=1&keyword=` を宣言する：ルート `mount` に `query()`、[バリデータ](/ja/validators/) で型と範囲を縛る。通過後は `ctx.query`；失敗は自動 **400**、action に入らない。
+
+本ページの `query()` は**クエリ文字列ミドルウェア**であり、HTTP 動詞ではない。条件をボディに載せつつ安全・冪等にしたいときは [ルートの `router.query`](/ja/web/router#http-メソッド)（HTTP QUERY）を使う。
 
 ```typescript
 import { rule } from '@aomex/common';

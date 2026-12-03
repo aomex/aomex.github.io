@@ -14,7 +14,7 @@ pnpm add @aomex/csrf
 
 ## 掛在 routers 之前
 
-無參 `csrf()` 即可：GET/HEAD/OPTIONS 只負責簽發或沿用 Cookie，不校驗頭；POST 等寫方法要求 Cookie 與 `x-csrf-token` 一致，否則 **403**。
+無參 `csrf()` 即可：GET/HEAD/OPTIONS/QUERY 只負責簽發或沿用 Cookie，不校驗頭；POST 等寫方法要求 Cookie 與 `x-csrf-token` 一致，否則 **403**。
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -96,7 +96,7 @@ csrf({
 });
 ```
 
-只讀 Header + Cookie，**不讀 body**，和 `body()` 解析互不干擾。預設不校驗的方法是 GET / HEAD / OPTIONS；極少需要改 `ignoreMethods`。
+只讀 Header + Cookie，**不讀 body**，和 `body()` 解析互不干擾。預設不校驗的方法是 GET / HEAD / OPTIONS / QUERY；極少需要改 `ignoreMethods`。
 
 ## 相關
 

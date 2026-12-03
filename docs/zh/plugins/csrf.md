@@ -14,7 +14,7 @@ pnpm add @aomex/csrf
 
 ## 挂在 routers 之前
 
-无参 `csrf()` 即可：GET/HEAD/OPTIONS 只负责签发或沿用 Cookie，不校验头；POST 等写方法要求 Cookie 与 `x-csrf-token` 一致，否则 **403**。
+无参 `csrf()` 即可：GET/HEAD/OPTIONS/QUERY 只负责签发或沿用 Cookie，不校验头；POST 等写方法要求 Cookie 与 `x-csrf-token` 一致，否则 **403**。
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -26,7 +26,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:5]
+  mount: [
+    // [!code focus:5]
     cors({ origin: 'https://app.example.com', credentials: true }),
     csrf(), // [!code highlight]
     routers('./src/routers'),
@@ -50,11 +51,9 @@ const app = new WebApp({
 
 ```typescript
 function readCsrfToken() {
-  const row = document.cookie
-    .split('; ')
-    .find((line) => {
-      return line.startsWith('csrfToken=');
-    });
+  const row = document.cookie.split('; ').find((line) => {
+    return line.startsWith('csrfToken=');
+  });
   return row?.slice('csrfToken='.length);
 }
 
@@ -90,13 +89,14 @@ csrf({
 
 ```typescript
 csrf({
-  ignore: (ctx) => { // [!code focus:3]
+  ignore: (ctx) => {
+    // [!code focus:3]
     return ctx.request.pathname.startsWith('/webhooks/');
   },
 });
 ```
 
-只读 Header + Cookie，**不读 body**，和 `body()` 解析互不干扰。默认不校验的方法是 GET / HEAD / OPTIONS；极少需要改 `ignoreMethods`。
+只读 Header + Cookie，**不读 body**，和 `body()` 解析互不干扰。默认不校验的方法是 GET / HEAD / OPTIONS / QUERY；极少需要改 `ignoreMethods`。
 
 ## 相关
 

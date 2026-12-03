@@ -4,7 +4,7 @@ outline: deep
 
 # ETag
 
-给成功的 GET/HEAD 响应算实体标签：客户端带 If-None-Match 且内容未变时回 **304**，省带宽。适合半静态配置、版本信息；高度个性化的列表收益通常不大。
+给成功的 GET/HEAD/QUERY 响应算实体标签：客户端带 If-None-Match 且内容未变时回 **304**，省带宽。适合半静态配置、版本信息；高度个性化的列表收益通常不大。
 
 ```bash
 pnpm add @aomex/etag
@@ -12,7 +12,7 @@ pnpm add @aomex/etag
 
 ## WebApp 全站挂载
 
-在 `WebApp.mount` 里挂上 `etag()`，成功的 GET/HEAD 会自动带 ETag；客户端回带 If-None-Match 且未变时走 304。业务仍照常 `ctx.send`。
+在 `WebApp.mount` 里挂上 `etag()`，成功的 GET/HEAD/QUERY 会自动带 ETag；客户端回带 If-None-Match 且未变时走 304。业务仍照常 `ctx.send`。
 
 ```typescript
 import { etag } from '@aomex/etag';
@@ -23,7 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     etag(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -32,7 +33,7 @@ const app = new WebApp({
 
 业务仍 ctx.send(data)；匹配且「新鲜」时中间件会走 304，body 为空。
 
-普通 WebMiddleware，不写 ctx 新字段。效果侧：首次响应带 ETag；再次请求头带 If-None-Match 且一致 → **304**。已有 Etag 头、非 2xx、非 GET/HEAD 时一般不会改写。
+普通 WebMiddleware，不写 ctx 新字段。效果侧：首次响应带 ETag；再次请求头带 If-None-Match 且一致 → **304**。已有 Etag 头、非 2xx、非 GET/HEAD/QUERY 时一般不会改写。
 
 ::: tip
 全站开了 [响应体套壳](/zh/web/envelope) 时，套壳会改写 body 并把外层改成 200；框架会**去掉原 ETag**，避免摘要还对应套壳前的内容。需要条件缓存的接口，确认摘要落在套壳之后，或对该出口 `skipEnvelope`。
@@ -74,10 +75,10 @@ mount: [
 ],
 ```
 
-| 环境 | 建议 |
-| --- | --- |
+| 环境 | 建议                                              |
+| ---- | ------------------------------------------------- |
 | 生产 | 静态、半静态接口建议开；个性化 API 可不对全站强上 |
-| 本地 | 调试被 304 盖住时先不挂或硬刷新 |
+| 本地 | 调试被 304 盖住时先不挂或硬刷新                   |
 
 大流量也可把缓存交给 CDN；应用内 ETag 适合你还想自己控 304 语义时。每条响应都个性化还全站强开 ETag，算摘要白耗 CPU。
 

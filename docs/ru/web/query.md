@@ -4,7 +4,9 @@ outline: deep
 
 # Строка запроса
 
-Для GET (и других методов с query) объяви `?page=1&keyword=`: в `mount` маршрута — `query()` и [валидаторы](/ru/validators/). После прохождения — `ctx.query`; иначе автоматически **400**, action не вызывается.
+Для GET (и других методов с querystring) объяви `?page=1&keyword=`: в `mount` маршрута — `query()` и [валидаторы](/ru/validators/). После прохождения — `ctx.query`; иначе автоматически **400**, action не вызывается.
+
+`query()` на этой странице — **middleware строки запроса**, не HTTP-глагол. Сложные фильтры в теле при безопасной идемпотентности — [`router.query` на маршруте](/ru/web/router#http-методы) (HTTP QUERY).
 
 ```typescript
 import { rule } from '@aomex/common';

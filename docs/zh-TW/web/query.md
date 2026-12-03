@@ -4,7 +4,9 @@ outline: deep
 
 # 查詢字串
 
-給 GET（或帶 query 的其它動詞）介面宣告 ?page=1&keyword= 這類引數：在路由 mount 裡掛 query()，用 [驗證器](/zh-TW/validators/) 約束型別和範圍。過關後業務裡直接用 ctx.query；不過關自動 **400**，不進 action。
+給 GET（或帶 querystring 的其它動詞）介面宣告 `?page=1&keyword=` 這類引數：在路由 mount 裡掛 `query()`，用 [驗證器](/zh-TW/validators/) 約束型別和範圍。過關後業務裡直接用 ctx.query；不過關自動 **400**，不進 action。
+
+本頁的 `query()` 是**查詢字串中介軟體**，不是 HTTP 動詞。複雜條件要放請求體、又要保持安全冪等時，用 [路由上的 `router.query`](/zh-TW/web/router#http-方法)（HTTP QUERY）。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -75,7 +77,7 @@ sort: rule.enum(['name', 'createdAt'] as const).default('createdAt'),
 OpenAPI 說明掛在 rule 或路由上：
 
 ```typescript
-page: rule.int().min(1).docs({ description: '页码，从 1 起' }),
+page: rule.int().min(1).docs({ description: '頁碼，從 1 起' }),
 ```
 
 ## 與 body / params 分工

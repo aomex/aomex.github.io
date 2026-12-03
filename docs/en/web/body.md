@@ -4,7 +4,7 @@ outline: deep
 
 # Request body
 
-Describe JSON or form bodies for POST / PUT / PATCH: mount `body()` with validators. After validation `ctx.body` narrows; bad shape → **400**, oversized payload → **413** (configure `body.payload` / `body.formData` on [Web app entry](/en/web/)).
+Describe JSON or form bodies for POST / PUT / PATCH and for HTTP [QUERY](/en/web/router#http-methods) with a request body: mount `body()` with validators. After validation `ctx.body` narrows; bad shape → **400**, oversized payload → **413** (configure `body.payload` / `body.formData` on [Web app entry](/en/web/)). QUERY without `Content-Type` is also **400** (RFC 10008).
 
 ```typescript
 import { rule } from '@aomex/common';

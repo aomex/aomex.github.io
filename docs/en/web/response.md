@@ -158,7 +158,7 @@ router.delete('/users/:id', {
 
 ## Redirect 3xx
 
-Short links, post-login redirect, legacy URL migration—use **3xx** and `ctx.redirect(status, url)`, not hand-set `Location`. Mount `response({ statusCode: 302 })` (or other 3xx) so `redirect` is a typed legal exit.
+Short links, post-login redirect, legacy URL migration—use **3xx** and `ctx.redirect(status, url)`, not hand-set `Location`. Mount `response({ statusCode: 302 })` (or other 3xx) so `redirect` is a typed legal exit. Allowed codes: **300 / 301 / 302 / 303 / 307 / 308** (deprecated 305 is not included).
 
 ```typescript
 router.get('/go', {

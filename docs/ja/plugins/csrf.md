@@ -14,7 +14,7 @@ pnpm add @aomex/csrf
 
 ## routers の前に載せる
 
-引数なし `csrf()` で足りる：GET/HEAD/OPTIONS は Cookie の発行・継続だけで、ヘッダーは検証しない。POST などの書き込みメソッドは Cookie と `x-csrf-token` が一致しないと **403**。
+引数なし `csrf()` で足りる：GET/HEAD/OPTIONS/QUERY は Cookie の発行・継続だけで、ヘッダーは検証しない。POST などの書き込みメソッドは Cookie と `x-csrf-token` が一致しないと **403**。
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -96,7 +96,7 @@ csrf({
 });
 ```
 
-ヘッダーと Cookie だけを見て** body は読まない**。`body()` 解析と干渉しない。デフォルトで検証しないメソッドは GET / HEAD / OPTIONS。`ignoreMethods` を変えるのは稀。
+ヘッダーと Cookie だけを見て** body は読まない**。`body()` 解析と干渉しない。デフォルトで検証しないメソッドは GET / HEAD / OPTIONS / QUERY。`ignoreMethods` を変えるのは稀。
 
 ## 関連
 

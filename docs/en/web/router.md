@@ -158,9 +158,34 @@ Each `router.<method>(uri, { ... })` binds one verb; registration order does not
 | Method | Notes |
 | --- | --- |
 | `get` | `GET`; **HEAD** shares the same match as `GET` |
+| `query` | HTTP **QUERY** ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): safe, idempotent queries with a request body; keep ordinary reads on `get` |
 | `post` / `put` / `patch` / `delete` | Matching verbs |
 | `all` | All of the above |
 | `customize` | Custom verb array |
+
+When filters belong in the body but the call must stay read-only and retry-safe, use `router.query`—do not stuff them into a GET querystring or fake a query with POST:
+
+```typescript
+import { rule } from '@aomex/common';
+import { body, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.query('/search', { // [!code focus:14]
+  mount: [
+    body({
+      keyword: rule.string(),
+      limit: rule.int().min(1).default(10),
+    }),
+  ],
+  action: async (ctx) => {
+    const { keyword, limit } = ctx.body;
+    ctx.send({ items: await search(keyword, limit) });
+  },
+});
+```
+
+QUERY requests **must** send `Content-Type` (RFC requirement) or the framework returns **400**; with `body()` mounted, JSON / form parse as usual. This is not the same as the URL [query string](/en/web/query) middleware (`query()`).
 
 `customize` accepts multiple verbs on one path (GET probe + POST ack)—separate `get`/`post` duplicates routes. Common for webhooks and health checks:
 
@@ -174,11 +199,22 @@ router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
 
 ## Path patterns
 
-Literal segments beat `:param`, so `/users/count` is not swallowed by `/:id`. Param names must match `params()` keys.
+Literal segments beat `:param`, so `/users/count` is not swallowed by `/:id`. Param names must match `params()` keys. `uri` may also be a **string array**: the same mount / action on several paths (aliases, old + new URLs).
+
+```typescript
+router.get(['/users', '/user'], { // [!code highlight]
+  action: async (ctx) => {
+    ctx.send(users);
+  },
+});
+```
+
+An empty array `[]` registers nothing; `disabled: true` skips the whole group.
 
 | Pattern | Meaning |
 | --- | --- |
 | `/users/:id` | Named param `id` |
+| `['/users', '/user']` | Multiple paths share one action |
 | `/users/count` alongside `/users/:id` | Literal wins; do not rely on order—use static segments when you can |
 
 When glob-scanning directories, keep only `Router` exports—extra files make “why is this not registered?” hard.

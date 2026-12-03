@@ -4,7 +4,7 @@ outline: deep
 
 # ETag
 
-Compute an entity tag for successful GET/HEAD responses: when the client sends If-None-Match and the content has not changed, return **304** and save bandwidth. Good for semi-static config and version info; highly personalized lists usually gain little.
+Compute an entity tag for successful GET/HEAD/QUERY responses: when the client sends If-None-Match and the content has not changed, return **304** and save bandwidth. Good for semi-static config and version info; highly personalized lists usually gain little.
 
 ```bash
 pnpm add @aomex/etag
@@ -12,7 +12,7 @@ pnpm add @aomex/etag
 
 ## Mount on WebApp
 
-Mount `etag()` in `WebApp.mount`; successful GET/HEAD responses get an ETag automatically. When the client sends If-None-Match and nothing changed, you get 304. Business code still `ctx.send` as usual.
+Mount `etag()` in `WebApp.mount`; successful GET/HEAD/QUERY responses get an ETag automatically. When the client sends If-None-Match and nothing changed, you get 304. Business code still `ctx.send` as usual.
 
 ```typescript
 import { etag } from '@aomex/etag';
@@ -32,7 +32,7 @@ const app = new WebApp({
 
 Business still `ctx.send(data)`; on a match that is still “fresh”, the middleware returns 304 with an empty body.
 
-Plain WebMiddleware—no new `ctx` fields. On the wire: first response carries ETag; a later request with a matching If-None-Match → **304**. Existing Etag header, non-2xx, or non-GET/HEAD usually leave the response alone.
+Plain WebMiddleware—no new `ctx` fields. On the wire: first response carries ETag; a later request with a matching If-None-Match → **304**. Existing Etag header, non-2xx, or non-GET/HEAD/QUERY usually leave the response alone.
 
 ::: tip
 With site-wide [response envelope](/en/web/envelope), the envelope rewrites the body and sets the outer status to 200; the framework **strips the original ETag** so the digest does not still describe the pre-envelope body. For endpoints that need conditional caching, make sure the digest is computed after the envelope, or `skipEnvelope` on that exit.

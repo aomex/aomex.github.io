@@ -4,7 +4,7 @@ outline: deep
 
 # ETag
 
-給成功的 GET/HEAD 響應算實體標籤：客戶端帶 If-None-Match 且內容未變時回 **304**，省頻寬。適合半靜態配置、版本資訊；高度個性化的列表收益通常不大。
+給成功的 GET/HEAD/QUERY 響應算實體標籤：客戶端帶 If-None-Match 且內容未變時回 **304**，省頻寬。適合半靜態配置、版本資訊；高度個性化的列表收益通常不大。
 
 ```bash
 pnpm add @aomex/etag
@@ -12,7 +12,7 @@ pnpm add @aomex/etag
 
 ## WebApp 全站掛載
 
-在 `WebApp.mount` 裡掛上 `etag()`，成功的 GET/HEAD 會自動帶 ETag；客戶端迴帶 If-None-Match 且未變時走 304。業務仍照常 `ctx.send`。
+在 `WebApp.mount` 裡掛上 `etag()`，成功的 GET/HEAD/QUERY 會自動帶 ETag；客戶端迴帶 If-None-Match 且未變時走 304。業務仍照常 `ctx.send`。
 
 ```typescript
 import { etag } from '@aomex/etag';
@@ -32,7 +32,7 @@ const app = new WebApp({
 
 業務仍 ctx.send(data)；匹配且「新鮮」時中介軟體會走 304，body 為空。
 
-普通 WebMiddleware，不寫 ctx 新欄位。效果側：首次響應帶 ETag；再次請求頭帶 If-None-Match 且一致 → **304**。已有 Etag 頭、非 2xx、非 GET/HEAD 時一般不會改寫。
+普通 WebMiddleware，不寫 ctx 新欄位。效果側：首次響應帶 ETag；再次請求頭帶 If-None-Match 且一致 → **304**。已有 Etag 頭、非 2xx、非 GET/HEAD/QUERY 時一般不會改寫。
 
 ::: tip
 全站開了 [響應體套殼](/zh-TW/web/envelope) 時，套殼會改寫 body 並把外層改成 200；框架會**去掉原 ETag**，避免摘要還對應套殼前的內容。需要條件快取的介面，確認摘要落在套殼之後，或對該出口 `skipEnvelope`。

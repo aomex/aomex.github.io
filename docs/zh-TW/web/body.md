@@ -4,7 +4,7 @@ outline: deep
 
 # 請求實體
 
-給 POST / PUT / PATCH 寫清 JSON 或表單正文：在 mount 裡掛 body()，用驗證器描述欄位。過關後 ctx.body 型別收窄；形狀不對 **400**，包太大 **413**（在 [Web 應用入口](/zh-TW/web/) 調 body.payload / body.formData）。
+給 POST / PUT / PATCH，以及帶請求體的 [HTTP QUERY](/zh-TW/web/router#http-方法) 寫清 JSON 或表單正文：在 mount 裡掛 body()，用驗證器描述欄位。過關後 ctx.body 型別收窄；形狀不對 **400**，包太大 **413**（在 [Web 應用入口](/zh-TW/web/) 調 body.payload / body.formData）。QUERY 缺少 `Content-Type` 也會 **400**（RFC 10008）。
 
 ```typescript
 import { rule } from '@aomex/common';
