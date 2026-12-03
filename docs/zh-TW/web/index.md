@@ -423,7 +423,7 @@ app
 
 生產更常見的是 Nginx / Caddy 終結 TLS，反代到 Node HTTP——同時要配準 proxyIP。
 
-多次呼叫 `http()` / `https()` 會建立多個 Server，共用同一套訊號關停；關掉最後一個 Server 時才會銷燬已登記的 services / lifecycle。多程序、Docker scale、K8s 副本、PM2、`clusterListen` 見 [多程序與擴容](/zh-TW/advanced/cluster)。
+多次呼叫 `http()` / `https()` 會建立多個 Server，共用同一套訊號關停；關掉最後一個 Server 時才會銷燬已登記的 services / lifecycle。多程序擴容是 `pm2-runtime` / `clusterListen` / replicas **三選一**，見 [多程序與擴容](/zh-TW/advanced/cluster)。
 
 ## app.on('error')
 
@@ -455,4 +455,4 @@ app.on('error', (err, ctx) => {
 - [服務端推送 SSE](/zh-TW/web/sse)：`ctx.sse` / stream / 斷線續傳
 - [錯誤格式](/zh-TW/web/errors)：`ctx.throw` 後的 JSON 錯誤體
 - [響應體套殼](/zh-TW/web/envelope)：統一 JSON 外殼、外層 HTTP 200
-- [多程序與擴容](/zh-TW/advanced/cluster)：Docker / K8s / PM2 / `clusterListen`
+- [多程序與擴容](/zh-TW/advanced/cluster)：`pm2-runtime` / `clusterListen` / replicas 三選一

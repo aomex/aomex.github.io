@@ -424,7 +424,7 @@ app
 
 生产更常见的是 Nginx / Caddy 终结 TLS，反代到 Node HTTP——同时要配准 proxyIP。
 
-多次调用 `http()` / `https()` 会创建多个 Server，共用同一套信号关停；关掉最后一个 Server 时才会销毁已登记的 services / lifecycle。多进程、Docker scale、K8s 副本、PM2、`clusterListen` 见 [多进程与扩容](/zh/advanced/cluster)。
+多次调用 `http()` / `https()` 会创建多个 Server，共用同一套信号关停；关掉最后一个 Server 时才会销毁已登记的 services / lifecycle。多进程扩容是 `pm2-runtime` / `clusterListen` / replicas **三选一**，见 [多进程与扩容](/zh/advanced/cluster)。
 
 ## app.on('error')
 
@@ -456,4 +456,4 @@ app.on('error', (err, ctx) => {
 - [服务端推送 SSE](/zh/web/sse)：`ctx.sse` / stream / 断线续传
 - [错误格式](/zh/web/errors)：`ctx.throw` 后的 JSON 错误体
 - [响应体套壳](/zh/web/envelope)：统一 JSON 外壳、外层 HTTP 200
-- [多进程与扩容](/zh/advanced/cluster)：Docker / K8s / PM2 / `clusterListen`
+- [多进程与扩容](/zh/advanced/cluster)：`pm2-runtime` / `clusterListen` / replicas 三选一

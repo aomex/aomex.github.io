@@ -424,7 +424,7 @@ app
 
 Production more often terminates TLS at Nginx / Caddy and proxies plain HTTP to Node—then configure `proxyIP` correctly.
 
-Multiple `http()` / `https()` calls create multiple Servers sharing one signal shutdown; services destroy when the last Server closes. Multi-process, Docker scale, K8s, PM2, `clusterListen`: [Clustering & scale-out](/en/advanced/cluster).
+Multiple `http()` / `https()` calls create multiple Servers sharing one signal shutdown; services destroy when the last Server closes. Scale-out is **one of** `pm2-runtime` / `clusterListen` / replicas: [Clustering & scale-out](/en/advanced/cluster).
 
 ## app.on('error')
 
@@ -456,4 +456,4 @@ app.on('error', (err, ctx) => {
 - [SSE](/en/web/sse): `ctx.sse` / stream / resume
 - [Error format](/en/web/errors): JSON body after `ctx.throw`
 - [Response envelope](/en/web/envelope): unified JSON shell, outer HTTP 200
-- [Clustering & scale-out](/en/advanced/cluster): Docker / K8s / PM2 / `clusterListen`
+- [Clustering & scale-out](/en/advanced/cluster): pick one of `pm2-runtime` / `clusterListen` / replicas

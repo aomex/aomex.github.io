@@ -4,35 +4,36 @@ outline: deep
 
 # Несколько процессов и масштабирование
 
-Когда одного процесса Node не хватает, чтобы загрузить все ядра или выдержать больший QPS, запускают **несколько экземпляров**. Обычно выбирают **один** из подходов ниже — комбинации перемножают число процессов (например PM2 `-i 4` плюс `clusterListen({ workers: 4 })` → 16 рабочих копий приложения).
+Когда одного процесса Node не хватает, чтобы загрузить все ядра или выдержать больший QPS, запускают **несколько экземпляров**. Способов три — **выберите ровно один**. Комбинации перемножают число процессов (например `pm2-runtime` плюс `clusterListen`, или K8s `replicas` поверх сервиса, где уже крутится PM2 cluster):
 
-Сначала разделение ролей:
+| Вариант             | Кто делает fork / поднимает копии                                                                                         | Entry приложения                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **`pm2-runtime`**   | PM2 в контейнере fork’ает по `instances`                                                                                  | Обычный single-process `listen` (`CMD` образа — `pm2-runtime`)                                                         |
+| **`clusterListen`** | Встроенный `cluster` Node в приложении                                                                                    | Entry становится `clusterListen({ listen })` — **без** другого менеджера процессов                                     |
+| **replicas**        | Compose / K8s / managed / PaaS / несколько upstream за прокси / несколько unit systemd… поднимают N независимых процессов | Каждая копия — обычный single-process `listen`; в образе / unit **не** запускать ещё `pm2-runtime` или `clusterListen` |
 
-| Уровень                           | За что отвечает                                                                                                                                        |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Кто держит процессы / реплики** | Docker / K8s / PM2 / systemd / managed-хостинг… — сколько поднять, перезапуск, rolling deploy                                                          |
-| **Что писать в entry приложения** | В большинстве случаев: **в одном процессе один `app.listen`**; `clusterListen` — только если на одной машине встроенный cluster без внешнего менеджера |
+Два уровня:
+
+| Уровень                           | За что отвечает                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Кто держит процессы / реплики** | Тот из трёх вариантов, который выбрали: сколько поднять, перезапуск, rolling deploy                          |
+| **Что писать в entry**            | replicas или `pm2-runtime`: **в одном процессе один `app.listen`**; только `clusterListen` оборачивает entry |
 
 In-memory rate limit, memory-кэш и Map в процессе **не** разделяются между процессами. При нескольких репликах счётчики и session — во внешнее хранилище (Redis и т.д.), см. [rate limit](/ru/plugins/rate-limit) и [кэш](/ru/core/cache).
 
 ## Как выбрать
 
-| Способ                                                            | Когда уместен                                                                                         |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Обратный прокси + несколько инстансов**                         | Bare metal / классические VM: несколько портов Node за Nginx / Caddy / HAProxy                        |
-| **systemd** (несколько unit / шаблон)                             | Одна Linux-машина, те же start/stop и журнал, что у системных сервисов, без отдельного Node-менеджера |
-| **PM2 `-i` / `instances`**                                        | Одна VM: управление процессами, логи, reload без простоя                                              |
-| **`clusterListen`**                                               | Одна машина / VM, встроенный `cluster` Node, без внешнего менеджера                                   |
-| **Docker Compose `scale` / Swarm + Nginx**                        | Уже в контейнерах; прокси в том же стеке, DNS крутит реплики                                          |
-| **K8s `replicas` / HPA**                                          | Прод-оркестрация: rollout, пробы, квоты, autoscale                                                    |
-| **Управляемые реплики** (ECS/Fargate, Cloud Run, Container Apps…) | Меньше своей control plane; семантика «один процесс в образе × число реплик»                          |
-| **Горизонтальный scale PaaS** (Fly.io, Render, Heroku dyno…)      | Платформа расширяет по «числу инстансов»; entry — один listen                                         |
+| Способ                           | Когда уместен                                                                                                                                                                                      |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`pm2-runtime` (в контейнере)** | Уже в контейнерах; нужны **несколько процессов в одном контейнере** (cluster) как PID 1                                                                                                            |
+| **`clusterListen`**              | Одна машина / VM, встроенный `cluster` Node, без внешнего менеджера                                                                                                                                |
+| **replicas**                     | Горизонтально N одиночных процессов: Compose `scale` / Swarm, K8s `replicas` / HPA, managed-реплики, число инстансов PaaS; на bare metal — несколько upstream за прокси или несколько unit systemd |
 
-Ниже — по сценариям. Кнопки «реплики / instances» в облачных консолях следуют тем же принципам, что Docker / K8s; команды по вендорам не повторяем.
+Ниже — по сценариям. Все формы replicas — одно правило (entry в один процесс, масштаб снаружи). Кнопки «реплики / instances» в облачных консолях по вендорам не повторяем.
 
-## Entry в один процесс (общий для большинства схем)
+## Entry в один процесс (общий для replicas и pm2-runtime)
 
-Docker, K8s, managed-хостинг, PaaS, systemd, несколько upstream в Nginx, PM2 `-i` — в entry обычный single-process listen. `CMD` образа, `ExecStart` в systemd, `pm2 start` указывают на этот файл:
+Выбрали **replicas** или **`pm2-runtime`** — в entry обычный single-process listen. `CMD` образа, `ExecStart` в systemd и каждый Node за прокси указывают на этот файл (`pm2-runtime` тоже запускает его, fork только внутри контейнера). Если выбрали `clusterListen` — пишите entry из того раздела, не смешивая с этим голым `listen`:
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
@@ -52,66 +53,33 @@ app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
 
 Остановку согласуйте с [graceful shutdown](/ru/web/#shutdown): оркестратор или менеджер шлёт `SIGTERM`, приложение сливает соединения, срабатывает `exit` — в entry вызывайте `process.exit(code)`.
 
-## Обратный прокси + несколько инстансов
+## pm2-runtime (в контейнере)
 
-Без оркестрации контейнеров типичная схема: несколько Node на одной или нескольких машинах (разные порты или хосты), спереди Nginx / Caddy / HAProxy.
+Из трёх вариантов — этот: уже в контейнерах и нужно **несколько процессов Node в одном контейнере** (загрузить ядра) — берите **`pm2-runtime`**. Он рассчитан на foreground PID 1 (`SIGTERM`, жизнь контейнера). Entry приложения — тот же single-process `listen`; число инстансов — в `ecosystem.config.mjs`. Скаффолд `--cluster=pm2` генерирует этот файл и `CMD` в Dockerfile.
 
-```nginx
-upstream aomex {
-  least_conn;
-  server 127.0.0.1:3001;
-  server 127.0.0.1:3002;
-  server 127.0.0.1:3003;
-}
-
-server {
-  listen 80;
-  location / {
-    proxy_pass http://aomex;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-  }
-}
+```js
+// ecosystem.config.mjs
+export const apps = [
+  {
+    name: 'api',
+    script: 'src/web.js',
+    instances: 'max', // или число, например 4
+    exec_mode: 'cluster',
+    node_args: '--config-file=node.config.json --env-file-if-exists=.env',
+  },
+];
 ```
 
-Каждый backend — entry выше (`PORT=3001` / `3002`…). Настройте [proxyIP](/ru/web/) в WebApp, иначе ключи rate limit и аудит увидят адрес прокси, а не клиента. Масштаб = больше процессов и правка upstream; health check и drain — на прокси или в скрипте выката.
-
-## systemd
-
-На Linux приложение можно оформить как системный сервис: автозапуск, рестарт при падении, логи в journal — как у Nginx. Несколько процессов — **несколько unit** или **шаблон** (`aomex@3001`, `aomex@3002`), у каждого свой `PORT`, спереди обратный прокси.
-
-```ini
-# фрагмент /etc/systemd/system/aomex@.service
-[Service]
-Environment=PORT=%i
-ExecStart=/usr/bin/node /opt/aomex/dist/main.js
-Restart=on-failure
-KillSignal=SIGTERM
-TimeoutStopSec=15
+```dockerfile
+# Dockerfile: PID 1 внутри контейнера; не делайте pm2 start на хосте
+CMD ["./node_modules/.bin/pm2-runtime", "ecosystem.config.mjs"]
 ```
 
-```bash
-systemctl enable --now aomex@3001 aomex@3002 aomex@3003
-```
-
-`TimeoutStopSec` должен перекрывать `shutdown.timeout` приложения. В **`ExecStart` не вкладывайте** `clusterListen` или PM2.
-
-## PM2
-
-На одной машине без оркестрации, когда нужен привычный Node-менеджер: PM2 поднимает несколько инстансов, логи, `reload` без простоя. Entry остаётся single listen, число инстансов — в `-i`:
-
-```bash
-pm2 start dist/main.js -i max
-# или ecosystem: instances: 'max' / число, exec_mode: 'cluster'
-```
-
-`-i max` — примерно по числу ядер CPU; явное число предсказуемее. Уже используется cluster PM2 — **`clusterListen` не накладывайте**.
+Зависимость `pm2` (даёт `pm2-runtime`). `instances: 'max'` — примерно по CPU; явное число предсказуемее. Выбрав этот путь, **не** накладывайте `clusterListen` и **не** добавляйте replicas (`compose --scale` / несколько реплик K8s) для того же сервиса — из трёх только один; иначе число процессов перемножится. Локально можно single-process `node src/web.ts`; в проде — `pm2-runtime` в образе.
 
 ## clusterListen
 
-Если не хотите PM2 / несколько unit systemd, но на одной машине нужен встроенный `cluster` Node — `clusterListen` из `@aomex/web`: primary только `fork` и сигналы, **`listen` только в worker**. Сам `WebApp.listen` не меняется, в worker — прежняя цепочка shutdown.
+Из трёх вариантов — этот: без `pm2-runtime` и без оркестрации / нескольких unit systemd, но на одной машине нужен встроенный `cluster` Node — `clusterListen` из `@aomex/web`: primary только `fork` и сигналы, **`listen` только в worker**. Сам `WebApp.listen` не меняется, в worker — прежняя цепочка shutdown.
 
 Сборку App и `listen` поместите в callback `listen`, чтобы primary не гонял бизнес-инициализацию зря. **Каждый worker** слушает `exit` у `WebApp` и сам вызывает `process.exit(code)` (фреймворк процесс не завершает):
 
@@ -150,12 +118,72 @@ clusterListen({
 | `onListening` / `onExit` | на primary наблюдать listen / выход worker                             | —                                      |
 
 ::: warning
-Уже есть обратный прокси с несколькими инстансами, несколько unit systemd, реплики Docker / managed, K8s `replicas`, PM2 `-i` или горизонтальный scale PaaS — **`clusterListen` не добавляйте**. Плановый shutdown и выход из‑за `disconnect` не respawn'ятся; только неожиданный краш — по политике выше.
+Из трёх — один: уже выбрали `pm2-runtime` или replicas (прокси с несколькими инстансами, несколько unit systemd, Docker / managed / K8s / PaaS) — **`clusterListen` не добавляйте**. Плановый shutdown и выход из‑за `disconnect` не respawn'ятся; только неожиданный краш — по политике выше.
 :::
 
-## Docker Compose scale
+## Куда ставить Nginx (replicas)
 
-В образе по-прежнему **один процесс, один `app.listen`**; реплики задаёт Compose. В том же `compose.yaml` часто Nginx: наружу 80/443, прокси на имя сервиса `web` — встроенный DNS Docker резолвит **все реплики одноимённого сервиса**, при конфигурации ниже получается round-robin без ручного `3001`/`3002`/`3003` в Nginx.
+Выбрали **replicas** — перед копиями обычно ещё один reverse proxy (Nginx / Caddy / HAProxy…), который раздаёт трафик. **Где** он стоит относительно Node, меняет запись upstream / бэкендов: неверное место — нет соединения или бьёт только в один инстанс.
+
+Сначала таблица, потом копируйте блоки ниже:
+
+| Где стоит Nginx (прокси) | Как достучаться до реплик |
+| ------------------------ | ------------------------- |
+| **Та же машина** bare metal / несколько портов systemd | upstream вручную `127.0.0.1:3001`, `3002`… |
+| **Несколько машин** / VM | в upstream каждый `IP:PORT` |
+| **Compose / Swarm один стек** | одна строка `server web:3000;`; Docker DNS отдаёт IP всех реплик |
+| **Хост** Nginx → Node **в контейнерах** | лучше завести Nginx в ту же Docker-сеть (строка выше); если остаётся на хосте — у каждого контейнера **свой** host-порт в publish и список в upstream (с `--scale` неудобно; один стек проще) |
+| **Kubernetes** | Ingress (или облачный LB) → **Service** → Pod; Pod IP **не** писать руками |
+
+В любом варианте настройте [proxyIP](/ru/web/) у WebApp, иначе ключи rate limit и аудит увидят адрес прокси. Caddy / HAProxy / Traefik — та же логика: место решает «список IP, имя сервиса или объект Service».
+
+### Одна машина: порты вручную
+
+Bare metal или несколько unit systemd: у каждого Node свой `PORT`. Nginx на той же машине — перечислите локальные порты в upstream.
+
+```nginx
+upstream aomex {
+  least_conn;
+  server 127.0.0.1:3001;
+  server 127.0.0.1:3002;
+  server 127.0.0.1:3003;
+}
+
+server {
+  listen 80;
+  location / {
+    proxy_pass http://aomex;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+```
+
+Масштаб = больше процессов и правка upstream; health check и drain — на прокси или в скрипте выката. На нескольких машинах замените `127.0.0.1` на private IP; блок `location` тот же.
+
+Несколько unit systemd — типичная схема на одной машине (автозапуск, journal), у каждого свой `PORT`, спереди тот же Nginx:
+
+```ini
+# фрагмент /etc/systemd/system/aomex@.service
+[Service]
+Environment=PORT=%i
+ExecStart=/usr/bin/node /opt/aomex/dist/main.js
+Restart=on-failure
+KillSignal=SIGTERM
+TimeoutStopSec=15
+```
+
+```bash
+systemctl enable --now aomex@3001 aomex@3002 aomex@3003
+```
+
+`TimeoutStopSec` должен перекрывать `shutdown.timeout` приложения. В **`ExecStart` не вкладывайте** `clusterListen` или `pm2-runtime`.
+
+### Compose один стек: одно имя сервиса
+
+В образе по-прежнему **один процесс, один `app.listen`**; число реплик — у Compose / Swarm. Nginx в **той же compose-сети**, что и `web`: наружу только 80/443, прокси по имени сервиса — DNS Docker резолвит **все реплики одноимённого сервиса**, **без** ручных `3001`/`3002`/`3003`.
 
 ```yaml
 # compose.yaml
@@ -164,7 +192,7 @@ services:
     build: .
     environment:
       PORT: '3000'
-    # без publish наружу; только сеть compose
+    # наружу не publish; только сеть compose
     deploy:
       replicas: 3 # [!code highlight]
 
@@ -180,16 +208,14 @@ services:
 
 ```bash
 docker stack deploy -c compose.yaml aomex
-# локально без Swarm, попробовать реплики:
+# без Swarm локально, быстрый тест реплик:
 # docker compose up --scale web=3 -d
 ```
 
-`deploy` — семантика Swarm: несколько реплик по файлу даёт `docker stack deploy` (или совместимый инструмент). Обычный `docker compose up` **часто игнорирует** `deploy`, временно — `--scale web=3`.
-
-В Nginx достаточно одной строки upstream с именем сервиса. DNS Docker отдаёт **все адреса реплик** `web`; несколько IP — round-robin между ними, **без** трёх ручных `server`.
+`deploy` — семантика Swarm: много реплик из файла поднимает `docker stack deploy` (или совместимые инструменты). Обычный `docker compose up` часто **игнорирует** `deploy`; для пробы — `--scale web=3`.
 
 ```nginx
-# nginx.conf
+# nginx.conf (та же сеть, что у web)
 events {}
 
 http {
@@ -211,17 +237,24 @@ http {
 }
 ```
 
-Важно: OSS Nginx по умолчанию резолвит имена при **старте / reload** и кэширует. Если Nginx поднимается после реплик (`depends_on: web`), round-robin работает. После `scale` нужен **`nginx -s reload`** (или рестарт контейнера Nginx), иначе список peer устареет.
+OSS Nginx по умолчанию резолвит имена при **старте / reload** и кэширует. Если Nginx поднимается после реплик (`depends_on: web`), round-robin работает. После `scale` нужен **`nginx -s reload`** (или рестарт контейнера Nginx), иначе список peer устареет.
 
-Чтобы после scale **без reload** подхватывать новые адреса — DNS Docker (`resolver 127.0.0.11`) и `proxy_pass` через переменную (`set $upstream web; proxy_pass http://$upstream:3000;`) с периодом `valid`. Для многих стеков хватает upstream + reload после scale.
+Чтобы после scale **без reload** подхватывать адреса — DNS Docker (`resolver 127.0.0.11`) и `proxy_pass` через переменную (`set $upstream web; proxy_pass http://$upstream:3000;`) с периодом `valid`. Для многих стеков хватает upstream + reload после scale.
 
-WebApp: корректный [proxyIP](/ru/web/). **Не** запускайте в entry образа `clusterListen` или PM2 `-i`. Остановка — `SIGTERM` и [graceful shutdown](/ru/web/#shutdown).
+Traefik / Caddy с Docker provider часто находят реплики по labels без ручного reload.
 
-Traefik / Caddy с Docker provider часто находят реплики по labels и при scale обходятся без ручного reload Nginx.
+### Хост Nginx → Node в контейнерах
 
-## Kubernetes и managed-хостинг
+Nginx на хосте, Node в контейнерах: хост по умолчанию **не** резолвит имя сервиса compose `web`. Проще завести Nginx в тот же стек (предыдущий подраздел). Если пакет обязан остаться на хосте:
 
-Та же логика, что у Docker: **в Pod / задаче один процесс**, масштаб — числом реплик.
+1. У каждого контейнера **свой** host-порт (`3001:3000`, `3002:3000`…) и в upstream `127.0.0.1:3001`… — как «одна машина: порты вручную».
+2. Не ждите, что одна строка `ports: ["3000:3000"]` плюс `--scale web=3` в обычном Compose даст три различимых host-порта; ingress Swarm — другая, более тяжёлая схема.
+
+`docker network connect` хостового Nginx в сеть приложения — снова можно `server web:3000`, как в одном стеке.
+
+### Kubernetes: Ingress → Service
+
+Тоже **replicas**: в Pod один процесс, число реплик у Deployment. Путь трафика: **Ingress (или облачный LB) → Service → Endpoints (Pod)**. В Ingress только имя Service — Pod IP в Nginx **не** пишите.
 
 ```yaml
 apiVersion: apps/v1
@@ -230,22 +263,60 @@ metadata:
   name: aomex-web
 spec:
   replicas: 3 # [!code highlight]
+  selector:
+    matchLabels:
+      app: aomex-web
   template:
+    metadata:
+      labels:
+        app: aomex-web
     spec:
       containers:
         - name: web
           image: your-registry/aomex-web:latest
           ports:
             - containerPort: 3000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aomex-web
+spec:
+  selector:
+    app: aomex-web
+  ports:
+    - port: 80
+      targetPort: 3000
+---
+# с ingress-nginx: бэкенд — только Service
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aomex-web
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: aomex-web # [!code highlight]
+                port:
+                  number: 80
 ```
 
-Пробы и `terminationGracePeriodSeconds` должны быть больше (или как минимум покрывать) `shutdown.timeout` приложения, иначе оркестратор убьёт раньше. HPA меняет `replicas` по CPU / своим метрикам без правок кода.
+Пробы и `terminationGracePeriodSeconds` должны быть больше (или как минимум покрывать) `shutdown.timeout`, иначе оркестратор убьёт раньше. HPA меняет `replicas` по CPU / своим метрикам; код приложения и имя бэкенда Ingress не трогают.
 
-Managed-контейнеры (ECS/Fargate, Cloud Run, Container Apps, ACK/SAE и т.д.) забирают реплики, rollout и пробы в консоль или Terraform: вы поставляете **образ с одним процессом**, scale — платформе. Nomad и аналоги — та же модель «реплики job × одна задача-процесс».
+Managed-контейнеры (ECS/Fargate, Cloud Run, Container Apps, ACK/SAE и т.д.) забирают реплики, rollout, пробы и входной LB в консоль или Terraform: вы поставляете **образ с одним процессом**, scale и публикацию — платформе. Nomad и аналоги — та же модель «реплики job × одна задача-процесс».
+
+Выбрали replicas — в entry образа **не** запускайте ещё `clusterListen` или `pm2-runtime`. Остановка — `SIGTERM` и [graceful shutdown](/ru/web/#shutdown).
 
 ## Горизонтальный scale PaaS
 
-Fly.io Machines, Render, Heroku dynos расширяют по «числу инстансов». Платформа поднимает процессы и раздаёт трафик; в репозитории — single listen, количество — в scale / instances документации платформы, без `fork` в приложении.
+Тоже **replicas**: Fly.io Machines, Render, Heroku dynos расширяют по «числу инстансов». Платформа поднимает процессы и раздаёт трафик; в репозитории — single listen, количество — в scale / instances документации платформы; не накладывайте `pm2-runtime` или `clusterListen`.
 
 ## Дальше
 

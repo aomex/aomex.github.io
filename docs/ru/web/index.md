@@ -424,7 +424,7 @@ app
 
 На проде TLS чаще на Nginx / Caddy с прокси на Node HTTP — настрой `proxyIP` точно.
 
-Повторные вызовы `http()` / `https()` создают несколько Server с общим shutdown по сигналам; зарегистрированные services / lifecycle уничтожаются при закрытии последнего Server. Docker scale, K8s, PM2, `clusterListen` — [кластер и масштаб](/ru/advanced/cluster).
+Повторные вызовы `http()` / `https()` создают несколько Server с общим shutdown по сигналам; зарегистрированные services / lifecycle уничтожаются при закрытии последнего Server. Масштаб — **один из** `pm2-runtime` / `clusterListen` / replicas: [кластер и масштаб](/ru/advanced/cluster).
 
 ## app.on('error')
 
@@ -456,4 +456,4 @@ app.on('error', (err, ctx) => {
 - [SSE](/ru/web/sse): `ctx.sse` / stream / reconnect
 - [Формат ошибок](/ru/web/errors): JSON после `ctx.throw`
 - [Обёртка ответа](/ru/web/envelope): единая JSON-оболочка, HTTP 200 снаружи
-- [Кластер](/ru/advanced/cluster): Docker / K8s / PM2 / `clusterListen`
+- [Кластер](/ru/advanced/cluster): один из `pm2-runtime` / `clusterListen` / replicas

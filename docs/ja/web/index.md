@@ -424,7 +424,7 @@ app
 
 本番では Nginx / Caddy が TLS を終端し Node HTTP にリバースプロキシすることが多い——`proxyIP` も合わせる。
 
-`http()` / `https()` を複数回呼ぶと複数 Server が作られ、同一のシグナルシャットダウンを共有する。最後の Server を閉じたときに登録済み services / lifecycle が破棄される。マルチプロセス、Docker scale、K8s レプリカ、PM2、`clusterListen` は [マルチプロセスとスケール](/ja/advanced/cluster)。
+`http()` / `https()` を複数回呼ぶと複数 Server が作られ、同一のシグナルシャットダウンを共有する。最後の Server を閉じたときに登録済み services / lifecycle が破棄される。マルチプロセス拡張は `pm2-runtime` / `clusterListen` / replicas の**三択**、[マルチプロセスとスケール](/ja/advanced/cluster)。
 
 ## app.on('error')
 
@@ -456,4 +456,4 @@ app.on('error', (err, ctx) => {
 - [サーバープッシュ SSE](/ja/web/sse)：`ctx.sse` / stream / 再接続
 - [エラー形式](/ja/web/errors)：`ctx.throw` 後の JSON エラー体
 - [レスポンスのエンベロープ](/ja/web/envelope)：統一 JSON 外殻、外側 HTTP 200
-- [マルチプロセスとスケール](/ja/advanced/cluster)：Docker / K8s / PM2 / `clusterListen`
+- [マルチプロセスとスケール](/ja/advanced/cluster)：`pm2-runtime` / `clusterListen` / replicas の三択
