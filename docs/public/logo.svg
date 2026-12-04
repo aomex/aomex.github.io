@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- aomex mark: geometric A + three bars + route node -->
+  <defs>
+    <linearGradient id="a" x1="64" y1="8" x2="64" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#05E0D3"/>
+      <stop offset="0.55" stop-color="#0BC4D4"/>
+      <stop offset="1" stop-color="#22B4F0"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="64" y1="56" x2="64" y2="84" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#14D4E8"/>
+      <stop offset="1" stop-color="#22CCFF"/>
+    </linearGradient>
+  </defs>
+  <!-- A silhouette with open counter (even-odd) -->
+  <path
+    fill="url(#a)"
+    fill-rule="evenodd"
+    d="M64 10 L110 108 H92 L82 86 H46 L36 108 H18 L64 10 Z
+       M64 34 L74 58 H54 L64 34 Z"
+  />
+  <!-- three crossbars -->
+  <rect x="30" y="58" width="68" height="6" rx="1" fill="url(#bar)"/>
+  <rect x="28" y="68" width="72" height="6" rx="1" fill="url(#bar)"/>
+  <rect x="26" y="78" width="76" height="6" rx="1" fill="url(#bar)"/>
+  <!-- route node in lower counter -->
+  <g stroke="#22CCFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <circle cx="48" cy="96" r="5"/>
+    <path d="M53 96 H62 V104 H74"/>
+    <circle cx="78" cy="104" r="3.5" fill="#22CCFF" stroke="none"/>
+  </g>
+</svg>

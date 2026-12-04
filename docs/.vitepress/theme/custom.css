@@ -1,3 +1,9 @@
+/* 顶栏 logo */
+.VPNavBarTitle .logo {
+  height: 28px;
+  width: auto;
+}
+
 /* 根 locale 仅作跳转页，语言菜单里用零宽字符占位，这里藏掉空项 */
 .VPNavBarTranslations .items .link:empty,
 .VPNavScreenTranslations .items .link:empty,
