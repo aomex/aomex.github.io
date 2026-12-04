@@ -26,7 +26,8 @@ import { logger } from '@/services/logger.service';
 const app = new ConsoleApp({
   logger,
   language: 'en-US',
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     crons({
       commanders: './src/commanders', // [!code highlight]
       port: 9786,
@@ -48,7 +49,8 @@ import { cron } from '@aomex/cron';
 
 export const commander = new Commander();
 
-commander.create('report:daily', { // [!code focus:6]
+commander.create('report:daily', {
+  // [!code focus:6]
   mount: [cron('0 9 * * *')], // [!code highlight]
   action: async (ctx) => {
     await sendReport();
@@ -68,13 +70,16 @@ Scheduled actions and hand-run CLI share the Console context. In long-running jo
 - `isAlive()`: respond to ops stop signals
 - `isCurrentEpoch()`: whether this round’s time window has expired
 
+Each call to `isAlive()` / `isCurrentEpoch()` also **resets the stuck-timeout countdown from now** (the boolean return value does not affect renewal)—so a long-lived loop that keeps checking liveness won’t be killed by the default timeout by mistake.
+
 ### isAlive(): long-lived loops must honor stop
 
-For queue consumers or polling external state—“keep going until someone says stop”—use `while (ctx.cron.isAlive())`. After ops runs `cron:stop` it becomes `false` and the loop should exit; if you don’t check, the child process may spin until you kill it manually.
+For queue consumers or polling external state—“keep going until someone says stop”—use `while (ctx.cron.isAlive())`. After ops runs `cron:stop` it becomes `false` and the loop should exit; if you don’t check, the child may spin until you kill it, or until stuck-timeout force-kills it.
 
 ```typescript
 action: async (ctx) => {
-  while (ctx.cron.isAlive()) { // [!code highlight]
+  while (ctx.cron.isAlive()) {
+    // [!code highlight]
     await drainQueue();
   }
 };
@@ -87,7 +92,8 @@ For work that should wrap up before the next scheduled fire (reconciliation, tab
 ```typescript
 action: async (ctx) => {
   for (const chunk of chunks) {
-    if (!ctx.cron.isCurrentEpoch()) { // [!code highlight]
+    if (!ctx.cron.isCurrentEpoch()) {
+      // [!code highlight]
       break;
     }
     await processChunk(chunk);
@@ -97,7 +103,7 @@ action: async (ctx) => {
 
 ## Overlap control and scheduled args
 
-Long jobs default to `concurrent: 1`: if the previous run hasn’t finished, a new due trigger goes into a waiting pool and is dropped after timeout (default about `10_000` ms, tunable with `waitingTimeout`) to avoid stacking. Raise `concurrent`, or set `'infinity'`, when different time slots may overlap.
+Long jobs default to `concurrent: 1`: if the previous run hasn’t finished, a new due trigger goes into a waiting pool and is dropped after timeout (default `10s`, tunable with `waitingTimeout` as milliseconds or durations like `1m`; `0` means don’t wait) to avoid stacking. Raise `concurrent`, or set `'infinity'`, when different time slots may overlap.
 
 When a scheduled run also needs CLI args, use `args`—they go through the same [options()](/en/console/options) validation as a hand-typed command; field names must match:
 
@@ -108,9 +114,11 @@ import { rule } from '@aomex/common';
 
 commander.create('export', {
   mount: [
-    cron({ // [!code focus:8]
+    cron({
+      // [!code focus:9]
       time: '0 2 * * *',
       concurrent: 1,
+      waitingTimeout: '30s',
       args: ['--out', '/data/nightly.csv', '--limit', '1000'],
     }),
     options({
@@ -123,6 +131,35 @@ commander.create('export', {
   },
 });
 ```
+
+## Stuck timeout (`stuckTimeout`)
+
+When a child runs too long without exiting (dead loop, stuck `await`, forgot to check `isAlive`), the scheduler enforces **stuckTimeout**: at the deadline it sends `SIGTERM`, then `SIGKILL` if the process still won’t exit. The clock starts when the **child process starts**. Must be greater than 0; use milliseconds or durations such as `10m` / `1 hour`.
+
+```typescript
+commander.create('report:hourly', {
+  mount: [
+    cron({
+      // [!code focus:5]
+      time: '0 * * * *',
+      stuckTimeout: '45m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await heavyReport();
+  },
+});
+```
+
+If you **omit** it, an automatic ceiling still applies so zombie children don’t hold slots forever:
+
+| Situation                                                                                    | Behavior                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schedule interval **&lt; 30 minutes**                                                        | Kill after **30 minutes** stuck from start                                                                                                                          |
+| Schedule interval **≥ 30 minutes**                                                           | Exit **10 seconds before the next fire**; if you already won the slot inside that 10s window, **skip** this round—don’t start a child, release the slot immediately |
+| After start you call `isAlive()` / `isCurrentEpoch()` (still no hand-written `stuckTimeout`) | Countdown resets to **30 minutes** from now                                                                                                                         |
+
+If the process keeps the event loop busy after the action finishes, the scheduler also starts a separate force-kill path (warn, then kill)—separate from stuck timeout. Finish the work in the action and let the process exit normally.
 
 ## Shared store for multiple replicas
 
@@ -137,7 +174,8 @@ import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 crons({
   commanders: './src/commanders',
   port: 9786,
-  store: new Caching( // [!code highlight]
+  store: new Caching(
+    // [!code highlight]
     new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
   ),
 });
@@ -147,10 +185,10 @@ crons({
 If multiple replicas still use the default in-memory store, the same cron fires **once per** replica. Local single-process setups don’t need Redis.
 :::
 
-| Approach | When to use |
-| --- | --- |
-| In-process `@aomex/cron` | Share with `options()`, need mutex and control port |
-| System crontab calling `aomex xxx` | Minimal scheduling; OK without in-process locking |
+| Approach                           | When to use                                         |
+| ---------------------------------- | --------------------------------------------------- |
+| In-process `@aomex/cron`           | Share with `options()`, need mutex and control port |
+| System crontab calling `aomex xxx` | Minimal scheduling; OK without in-process locking   |
 
 ## Next steps
 

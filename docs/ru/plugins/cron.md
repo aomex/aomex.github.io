@@ -26,7 +26,8 @@ import { logger } from '@/services/logger.service';
 const app = new ConsoleApp({
   logger,
   language: 'zh-CN',
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     crons({
       commanders: './src/commanders', // [!code highlight]
       port: 9786,
@@ -48,7 +49,8 @@ import { cron } from '@aomex/cron';
 
 export const commander = new Commander();
 
-commander.create('report:daily', { // [!code focus:6]
+commander.create('report:daily', {
+  // [!code focus:6]
   mount: [cron('0 9 * * *')], // [!code highlight]
   action: async (ctx) => {
     await sendReport();
@@ -68,13 +70,16 @@ Action по таймеру и ручной CLI делят Console-контекс
 - `isAlive()`: реакция на остановку оператором
 - `isCurrentEpoch()`: не истекло ли окно текущего прогона
 
+Каждый вызов `isAlive()` / `isCurrentEpoch()` ещё **сбрасывает отсчёт stuck-timeout с текущего момента** (сам boolean на продление не влияет) — полувечный цикл, который продолжает проверять живость, не убьёт дефолтный таймаут по ошибке.
+
 ### isAlive(): полувечный цикл должен слушаться
 
-Очереди, опрос внешнего состояния — логика «крутится, пока кто-то не остановит»: `while (ctx.cron.isAlive())`. После `cron:stop` станет `false`, цикл должен выйти; без проверки дочерний процесс может крутиться вхолостую, пока вы не убьёте его вручную.
+Очереди, опрос внешнего состояния — логика «крутится, пока кто-то не остановит»: `while (ctx.cron.isAlive())`. После `cron:stop` станет `false`, цикл должен выйти; без проверки дочерний процесс может крутиться вхолостую, пока вы не убьёте его вручную или пока не сработает stuck-timeout.
 
 ```typescript
 action: async (ctx) => {
-  while (ctx.cron.isAlive()) { // [!code highlight]
+  while (ctx.cron.isAlive()) {
+    // [!code highlight]
     await drainQueue();
   }
 };
@@ -87,7 +92,8 @@ action: async (ctx) => {
 ```typescript
 action: async (ctx) => {
   for (const chunk of chunks) {
-    if (!ctx.cron.isCurrentEpoch()) { // [!code highlight]
+    if (!ctx.cron.isCurrentEpoch()) {
+      // [!code highlight]
       break;
     }
     await processChunk(chunk);
@@ -97,7 +103,7 @@ action: async (ctx) => {
 
 ## Анти-перекрытие и аргументы по таймеру
 
-У длинных задач по умолчанию `concurrent: 1`: пока предыдущий прогон не закончен, новое срабатывание ждёт в пуле и после таймаута (по умолчанию около `10_000` ms, настраивается `waitingTimeout`) отбрасывается. Когда разные моменты времени могут перекрываться — поднимите `concurrent` или поставьте `'infinity'`.
+У длинных задач по умолчанию `concurrent: 1`: пока предыдущий прогон не закончен, новое срабатывание ждёт в пуле и после таймаута (по умолчанию `10s`; `waitingTimeout` — миллисекунды или длительности вроде `1m`; `0` — не ждать) отбрасывается. Когда разные моменты времени могут перекрываться — поднимите `concurrent` или поставьте `'infinity'`.
 
 Если таймер ещё должен нести CLI-аргументы — `args`: они снова проходят ту же проверку [options()](/ru/console/options), что и ручной ввод; имена полей должны совпадать:
 
@@ -108,9 +114,11 @@ import { rule } from '@aomex/common';
 
 commander.create('export', {
   mount: [
-    cron({ // [!code focus:8]
+    cron({
+      // [!code focus:9]
       time: '0 2 * * *',
       concurrent: 1,
+      waitingTimeout: '30s',
       args: ['--out', '/data/nightly.csv', '--limit', '1000'],
     }),
     options({
@@ -123,6 +131,35 @@ commander.create('export', {
   },
 });
 ```
+
+## Таймаут зависания (`stuckTimeout`)
+
+Если дочерний процесс слишком долго не выходит (бесконечный цикл, зависший `await`, забыли `isAlive`), планировщик режет по **stuckTimeout**: в срок шлёт `SIGTERM`, затем `SIGKILL`, если процесс всё ещё жив. Отсчёт с **старта дочернего процесса**. Должно быть больше 0; миллисекунды или длительности вроде `10m` / `1 hour`.
+
+```typescript
+commander.create('report:hourly', {
+  mount: [
+    cron({
+      // [!code focus:5]
+      time: '0 * * * *',
+      stuckTimeout: '45m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await heavyReport();
+  },
+});
+```
+
+Если **не задавать**, всё равно действует автопотолок, чтобы зомби не держали слот вечно:
+
+| Ситуация                                                                           | Поведение                                                                                                                                                       |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Интервал расписания **&lt; 30 минут**                                              | Убить после **30 минут** зависания от старта                                                                                                                    |
+| Интервал **≥ 30 минут**                                                            | Выйти **за 10 секунд до следующего срабатывания**; если слот уже выигран внутри этих 10 с — **пропустить** раунд (дочерний не стартовать, слот сразу отпустить) |
+| После старта вызвали `isAlive()` / `isCurrentEpoch()` (без ручного `stuckTimeout`) | Отсчёт снова **30 минут** от сейчас                                                                                                                             |
+
+Если после action процесс всё ещё держит event loop, планировщик отдельно форсирует выход (сначала предупреждение, потом kill) — это не тот же путь, что stuck-timeout. Доведите работу в action и дайте процессу нормально завершиться.
 
 ## Несколько реплик: общий store
 
@@ -137,7 +174,8 @@ import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 crons({
   commanders: './src/commanders',
   port: 9786,
-  store: new Caching( // [!code highlight]
+  store: new Caching(
+    // [!code highlight]
     new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
   ),
 });
@@ -147,10 +185,10 @@ crons({
 Несколько реплик с дефолтным memory store — один и тот же cron сработает на **каждой** реплике. Локально одному процессу Redis не нужен.
 :::
 
-| Способ | Когда |
-| --- | --- |
-| In-process `@aomex/cron` | общие `options()`, взаимное исключение и порт управления |
-| Системный crontab → `aomex xxx` | минимальный таймер, можно без in-process lock |
+| Способ                          | Когда                                                    |
+| ------------------------------- | -------------------------------------------------------- |
+| In-process `@aomex/cron`        | общие `options()`, взаимное исключение и порт управления |
+| Системный crontab → `aomex xxx` | минимальный таймер, можно без in-process lock            |
 
 ## Дальше
 

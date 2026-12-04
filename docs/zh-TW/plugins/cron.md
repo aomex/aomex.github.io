@@ -68,9 +68,11 @@ commander.create('report:daily', { // [!code focus:6]
 - `isAlive()`：響應運維叫停
 - `isCurrentEpoch()`：本輪時間窗是否還沒過期
 
+每次呼叫 `isAlive()` / `isCurrentEpoch()` 還會把下面的**卡住超時**倒計時從現在重新算一遍（返回值本身不影響續期）——半永久迴圈只要還在查存活，就不會被預設超時誤殺。
+
 ### isAlive()：半永久迴圈要聽停
 
-消費佇列、輪詢外部狀態這類「一直轉到有人喊停」的邏輯，用 `while (ctx.cron.isAlive())`。運維執行 `cron:stop` 後會變 `false`，迴圈應退出；不查的話子程序可能空轉到你手動殺。
+消費佇列、輪詢外部狀態這類「一直轉到有人喊停」的邏輯，用 `while (ctx.cron.isAlive())`。運維執行 `cron:stop` 後會變 `false`，迴圈應退出；不查的話子程序可能空轉到你手動殺，也可能拖到卡住超時被強制終止。
 
 ```typescript
 action: async (ctx) => {
@@ -97,7 +99,7 @@ action: async (ctx) => {
 
 ## 防重疊與定時帶參
 
-長任務預設 `concurrent: 1`：上一輪還沒跑完，新到點的觸發會進等待池，超時（預設約 `10_000` ms，可用 `waitingTimeout` 調）後丟掉，避免疊車。需要不同時間點允許重疊時再把 `concurrent` 調大，或設 `'infinity'`。
+長任務預設 `concurrent: 1`：上一輪還沒跑完，新到點的觸發會進等待池，超時（預設 `10s`，可用 `waitingTimeout` 調成毫秒數或 `1m` 這類時長；`0` 表示不等待）後丟掉，避免疊車。需要不同時間點允許重疊時再把 `concurrent` 調大，或設 `'infinity'`。
 
 定時跑還要帶 CLI 引數時，用 `args`——會再走一遍與手敲相同的 [options()](/zh-TW/console/options) 校驗，欄位名必須對齊：
 
@@ -108,9 +110,10 @@ import { rule } from '@aomex/common';
 
 commander.create('export', {
   mount: [
-    cron({ // [!code focus:8]
+    cron({ // [!code focus:9]
       time: '0 2 * * *',
       concurrent: 1,
+      waitingTimeout: '30s',
       args: ['--out', '/data/nightly.csv', '--limit', '1000'],
     }),
     options({
@@ -123,6 +126,34 @@ commander.create('export', {
   },
 });
 ```
+
+## 卡住超時 stuckTimeout
+
+子程序跑太久還不退出（死迴圈、卡在某個 await、業務忘了查 `isAlive`）時，排程會按 **stuckTimeout** 強制收尾：到點先發 `SIGTERM`，仍不退出再 `SIGKILL`。計時從**子程序啟動**算起；必須大於 0，可寫毫秒或 `10m`、`1 hour` 這類時長。
+
+```typescript
+commander.create('report:hourly', {
+  mount: [
+    cron({ // [!code focus:5]
+      time: '0 * * * *',
+      stuckTimeout: '45m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await heavyReport();
+  },
+});
+```
+
+**不設定**時也有自動上限，避免殭屍子程序一直佔槽：
+
+| 情況 | 行為 |
+| ---- | ---- |
+| 排程間隔 **小於** 30 分鐘 | 從啟動起卡住超過 **30 分鐘** 才終止 |
+| 排程間隔 **≥** 30 分鐘 | 在**下次觸發前 10 秒**退出；搶到執行權時若已經進入這 10 秒，本輪放棄、**不啟**子程序並立刻放槽 |
+| 跑起來後調了 `isAlive()` / `isCurrentEpoch()`（仍未手寫 `stuckTimeout`） | 倒計時從現在起按 **30 分鐘** 重新算 |
+
+業務結束後進程若還佔著事件迴圈不退出，排程也會另起一段強制終止（先警告再殺），與卡住超時是兩條線——正常 action 裡把活幹完並讓程序自然退出即可。
 
 ## 多副本換共享 store
 

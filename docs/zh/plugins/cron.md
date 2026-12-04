@@ -26,7 +26,8 @@ import { logger } from '@/services/logger.service';
 const app = new ConsoleApp({
   logger,
   language: 'zh-CN',
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     crons({
       commanders: './src/commanders', // [!code highlight]
       port: 9786,
@@ -48,7 +49,8 @@ import { cron } from '@aomex/cron';
 
 export const commander = new Commander();
 
-commander.create('report:daily', { // [!code focus:6]
+commander.create('report:daily', {
+  // [!code focus:6]
   mount: [cron('0 9 * * *')], // [!code highlight]
   action: async (ctx) => {
     await sendReport();
@@ -68,13 +70,16 @@ commander.create('report:daily', { // [!code focus:6]
 - `isAlive()`：响应运维叫停
 - `isCurrentEpoch()`：本轮时间窗是否还没过期
 
+每次调用 `isAlive()` / `isCurrentEpoch()` 还会把下面的**卡住超时**倒计时从现在重新算一遍（返回值本身不影响续期）——半永久循环只要还在查存活，就不会被默认超时误杀。
+
 ### isAlive()：半永久循环要听停
 
-消费队列、轮询外部状态这类「一直转到有人喊停」的逻辑，用 `while (ctx.cron.isAlive())`。运维执行 `cron:stop` 后会变 `false`，循环应退出；不查的话子进程可能空转到你手动杀。
+消费队列、轮询外部状态这类「一直转到有人喊停」的逻辑，用 `while (ctx.cron.isAlive())`。运维执行 `cron:stop` 后会变 `false`，循环应退出；不查的话子进程可能空转到你手动杀，也可能拖到卡住超时被强制终止。
 
 ```typescript
 action: async (ctx) => {
-  while (ctx.cron.isAlive()) { // [!code highlight]
+  while (ctx.cron.isAlive()) {
+    // [!code highlight]
     await drainQueue();
   }
 };
@@ -87,7 +92,8 @@ action: async (ctx) => {
 ```typescript
 action: async (ctx) => {
   for (const chunk of chunks) {
-    if (!ctx.cron.isCurrentEpoch()) { // [!code highlight]
+    if (!ctx.cron.isCurrentEpoch()) {
+      // [!code highlight]
       break;
     }
     await processChunk(chunk);
@@ -97,7 +103,7 @@ action: async (ctx) => {
 
 ## 防重叠与定时带参
 
-长任务默认 `concurrent: 1`：上一轮还没跑完，新到点的触发会进等待池，超时（默认约 `10_000` ms，可用 `waitingTimeout` 调）后丢掉，避免叠车。需要不同时间点允许重叠时再把 `concurrent` 调大，或设 `'infinity'`。
+长任务默认 `concurrent: 1`：上一轮还没跑完，新到点的触发会进等待池，超时（默认 `10s`，可用 `waitingTimeout` 调成毫秒数或 `1m` 这类时长；`0` 表示不等待）后丢掉，避免叠车。需要不同时间点允许重叠时再把 `concurrent` 调大，或设 `'infinity'`。
 
 定时跑还要带 CLI 参数时，用 `args`——会再走一遍与手敲相同的 [options()](/zh/console/options) 校验，字段名必须对齐：
 
@@ -108,9 +114,11 @@ import { rule } from '@aomex/common';
 
 commander.create('export', {
   mount: [
-    cron({ // [!code focus:8]
+    cron({
+      // [!code focus:9]
       time: '0 2 * * *',
       concurrent: 1,
+      waitingTimeout: '30s',
       args: ['--out', '/data/nightly.csv', '--limit', '1000'],
     }),
     options({
@@ -123,6 +131,35 @@ commander.create('export', {
   },
 });
 ```
+
+## 卡住超时 stuckTimeout
+
+子进程跑太久还不退出（死循环、卡在某个 await、业务忘了查 `isAlive`）时，调度会按 **stuckTimeout** 强制收尾：到点先发 `SIGTERM`，仍不退出再 `SIGKILL`。计时从**子进程启动**算起；必须大于 0，可写毫秒或 `10m`、`1 hour` 这类时长。
+
+```typescript
+commander.create('report:hourly', {
+  mount: [
+    cron({
+      // [!code focus:5]
+      time: '0 * * * *',
+      stuckTimeout: '45m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await heavyReport();
+  },
+});
+```
+
+**不设置**时也有自动上限，避免僵尸子进程一直占槽：
+
+| 情况                                                                     | 行为                                                                                           |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 调度间隔 **小于** 30 分钟                                                | 从启动起卡住超过 **30 分钟** 才终止                                                            |
+| 调度间隔 **≥** 30 分钟                                                   | 在**下次触发前 10 秒**退出；抢到执行权时若已经进入这 10 秒，本轮放弃、**不启**子进程并立刻放槽 |
+| 跑起来后调了 `isAlive()` / `isCurrentEpoch()`（仍未手写 `stuckTimeout`） | 倒计时从现在起按 **30 分钟** 重新算                                                            |
+
+业务结束后进程若还占着事件循环不退出，调度也会另起一段强制终止（先警告再杀），与卡住超时是两条线——正常 action 里把活干完并让进程自然退出即可。
 
 ## 多副本换共享 store
 
@@ -137,7 +174,8 @@ import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 crons({
   commanders: './src/commanders',
   port: 9786,
-  store: new Caching( // [!code highlight]
+  store: new Caching(
+    // [!code highlight]
     new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
   ),
 });
@@ -147,10 +185,10 @@ crons({
 多副本仍用默认内存 store 时，同一 cron 会在**每个**副本各触发一次。本地单进程不必上 Redis。
 :::
 
-| 方式 | 什么时候用 |
-| --- | --- |
-| 进程内 `@aomex/cron` | 与 `options()` 共用、要互斥与管控口 |
-| 系统 crontab 调 `aomex xxx` | 极简定时、可接受无进程内抢锁 |
+| 方式                        | 什么时候用                          |
+| --------------------------- | ----------------------------------- |
+| 进程内 `@aomex/cron`        | 与 `options()` 共用、要互斥与管控口 |
+| 系统 crontab 调 `aomex xxx` | 极简定时、可接受无进程内抢锁        |
 
 ## 下一步
 

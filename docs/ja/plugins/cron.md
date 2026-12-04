@@ -26,7 +26,8 @@ import { logger } from '@/services/logger.service';
 const app = new ConsoleApp({
   logger,
   language: 'zh-CN',
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     crons({
       commanders: './src/commanders', // [!code highlight]
       port: 9786,
@@ -48,7 +49,8 @@ import { cron } from '@aomex/cron';
 
 export const commander = new Commander();
 
-commander.create('report:daily', { // [!code focus:6]
+commander.create('report:daily', {
+  // [!code focus:6]
   mount: [cron('0 9 * * *')], // [!code highlight]
   action: async (ctx) => {
     await sendReport();
@@ -68,13 +70,16 @@ commander.create('report:daily', { // [!code focus:6]
 - `isAlive()`：運用の停止指示に応じる
 - `isCurrentEpoch()`：今回の時間窓がまだ切れていないか
 
+`isAlive()` / `isCurrentEpoch()` を呼ぶたびに、後述の**停滞タイムアウト**のカウントダウンも「今」からやり直しになる（戻り値そのものは更新に影響しない）。生存確認を続けている半永久ループは、既定タイムアウトで誤って殺されない。
+
 ### isAlive()：半永久ループは停止を聞く
 
-キュー消費や外部状態のポーリングなど「誰かが止めるまで回る」ロジックは `while (ctx.cron.isAlive())`。運用が `cron:stop` を実行すると `false` になり、ループは抜けるべき。見ないと子プロセスが空回りし、手で殺すことになる。
+キュー消費や外部状態のポーリングなど「誰かが止めるまで回る」ロジックは `while (ctx.cron.isAlive())`。運用が `cron:stop` を実行すると `false` になり、ループは抜けるべき。見ないと子プロセスが空回りし、手で殺すか、停滞タイムアウトで強制終了される。
 
 ```typescript
 action: async (ctx) => {
-  while (ctx.cron.isAlive()) { // [!code highlight]
+  while (ctx.cron.isAlive()) {
+    // [!code highlight]
     await drainQueue();
   }
 };
@@ -87,7 +92,8 @@ action: async (ctx) => {
 ```typescript
 action: async (ctx) => {
   for (const chunk of chunks) {
-    if (!ctx.cron.isCurrentEpoch()) { // [!code highlight]
+    if (!ctx.cron.isCurrentEpoch()) {
+      // [!code highlight]
       break;
     }
     await processChunk(chunk);
@@ -97,7 +103,7 @@ action: async (ctx) => {
 
 ## 重なり防止と定期の引数
 
-長いタスクのデフォルトは `concurrent: 1`：前ラウンドが終わっていないと、新しい時刻のトリガーは待機プールに入り、タイムアウト（デフォルト約 `10_000` ms、`waitingTimeout` で調整可）後に捨て、重なりを防ぐ。異なる時刻で重なりを許すなら `concurrent` を上げるか `'infinity'`。
+長いタスクのデフォルトは `concurrent: 1`：前ラウンドが終わっていないと、新しい時刻のトリガーは待機プールに入り、タイムアウト（デフォルト `10s`。`waitingTimeout` はミリ秒または `1m` などの長さ。`0` は待たない）後に捨て、重なりを防ぐ。異なる時刻で重なりを許すなら `concurrent` を上げるか `'infinity'`。
 
 定期実行で CLI 引数も付けるときは `args`——手打ちと同じ [options()](/ja/console/options) 検証をもう一度通る。フィールド名は揃える：
 
@@ -108,9 +114,11 @@ import { rule } from '@aomex/common';
 
 commander.create('export', {
   mount: [
-    cron({ // [!code focus:8]
+    cron({
+      // [!code focus:9]
       time: '0 2 * * *',
       concurrent: 1,
+      waitingTimeout: '30s',
       args: ['--out', '/data/nightly.csv', '--limit', '1000'],
     }),
     options({
@@ -123,6 +131,35 @@ commander.create('export', {
   },
 });
 ```
+
+## 停滞タイムアウト stuckTimeout
+
+子プロセスが長く終わらない（無限ループ、止まった `await`、`isAlive` を見忘れ）とき、スケジューラは **stuckTimeout** で強制終了する。期限でまず `SIGTERM`、まだ生きていれば `SIGKILL`。計測は**子プロセス起動**から。0 より大きく、ミリ秒または `10m` / `1 hour` などの長さで書く。
+
+```typescript
+commander.create('report:hourly', {
+  mount: [
+    cron({
+      // [!code focus:5]
+      time: '0 * * * *',
+      stuckTimeout: '45m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await heavyReport();
+  },
+});
+```
+
+**未設定**でも自動上限があり、ゾンビ子プロセスが枠を握り続けない：
+
+| 状況                                                                               | 動き                                                                                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| スケジュール間隔が **30 分未満**                                                   | 起動から **30 分** 停滞したら終了                                                                                        |
+| 間隔が **30 分以上**                                                               | **次の発火の 10 秒前**に退出。その 10 秒に入ってから実行権を取った場合は本ラウンドを**放棄**（子を起動せず枠をすぐ解放） |
+| 起動後に `isAlive()` / `isCurrentEpoch()` を呼んだ（手書きの `stuckTimeout` なし） | カウントダウンを今から **30 分** でやり直す                                                                              |
+
+action 終了後もイベントループを握ったままなら、スケジューラは別経路で強制終了する（警告のあと kill）。停滞タイムアウトとは別線。action で仕事を終え、プロセスを普通に終了させればよい。
 
 ## 複数レプリカは共有 store に替える
 
@@ -137,7 +174,8 @@ import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 crons({
   commanders: './src/commanders',
   port: 9786,
-  store: new Caching( // [!code highlight]
+  store: new Caching(
+    // [!code highlight]
     new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
   ),
 });
@@ -147,9 +185,9 @@ crons({
 複数レプリカでデフォルトのメモリ store のままだと、同じ cron が**各**レプリカで一度ずつトリガーされる。ローカル単プロセスに Redis は不要。
 :::
 
-| 方式 | いつ使う |
-| --- | --- |
-| プロセス内 `@aomex/cron` | `options()` と共用し、排他と管理口が要るとき |
+| 方式                            | いつ使う                                     |
+| ------------------------------- | -------------------------------------------- |
+| プロセス内 `@aomex/cron`        | `options()` と共用し、排他と管理口が要るとき |
 | システム crontab で `aomex xxx` | 極簡の定期、プロセス内ロックが無くてよいとき |
 
 ## 次のステップ
