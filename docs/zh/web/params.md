@@ -12,9 +12,11 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/users/:id', { // [!code focus:15]
+router.get('/users/:id', {
+  // [!code focus:15]
   mount: [
-    params({ // [!code highlight]
+    params({
+      // [!code highlight]
       id: rule.int().min(1),
     }),
   ],
@@ -46,9 +48,11 @@ params({ id: rule.uuid() }),
 ```
 
 ```typescript
-router.get('/users/:userId/posts/:postId', { // [!code focus:12]
+router.get('/users/:userId/posts/:postId', {
+  // [!code focus:12]
   mount: [
-    params({ // [!code highlight]
+    params({
+      // [!code highlight]
       userId: rule.int().min(1),
       postId: rule.int().min(1),
     }),
@@ -77,7 +81,8 @@ export const userIdParamSchema = schema({
 import { params } from '@aomex/web';
 import { userIdParamSchema } from '@/schemas/user-id-param.schema';
 
-router.get('/users/:id', { // [!code focus:5]
+router.get('/users/:id', {
+  // [!code focus:5]
   mount: [params(userIdParamSchema)], // [!code highlight]
   action: async (ctx) => {
     ctx.send(await findUser(ctx.params.id));
@@ -87,8 +92,28 @@ router.get('/users/:id', { // [!code focus:5]
 
 挂 params() 后 OpenAPI 里 path 参数自动 in: path 且 required。
 
+## 可选段与多段通配
+
+路由模板用了 `:id?`、`:path*` 时，匹配结果里**可能没有这个键**。schema 里对应字段要 `.optional()`（或给 default），否则「没带这段」的合法请求会在校验层变 400。
+
+```typescript
+router.get('/users/:id?', {
+  // [!code focus:8]
+  mount: [params({ id: rule.int().min(1).optional() })],
+  action: async (ctx) => {
+    if (ctx.params.id == null) {
+      ctx.send(await listUsers());
+      return;
+    }
+    ctx.send(await findUser(ctx.params.id));
+  },
+});
+```
+
+`:path+` 至少一段，字段一般必填；`:path*` 允许零段，字段同样用 `optional()`。路径模板怎么写、和静态段谁优先，见 [接口路由 · 路径写法](/zh/web/router#路径写法rou3)。
+
 ## 下一步
 
 - [查询字符串](/zh/web/query)
 - [请求实体](/zh/web/body)
-- [接口路由](/zh/web/router)：静态路径与 :id 并存
+- [接口路由](/zh/web/router)：rou3 路径模板（可选 / 通配 / 正则）

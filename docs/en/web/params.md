@@ -39,6 +39,8 @@ After `params({ id: rule.int().min(1) })`, `ctx.params.id` is `number`. Template
 
 For public UUID ids use `rule.uuid()` so arbitrary strings are not valid primary keys. Multiple placeholders (`/users/:userId/posts/:postId`) belong in one `params({ ... })` with keys matching the template.
 
+For resources exposed with UUIDs:
+
 ```typescript
 params({ id: rule.uuid() }),
 ```
@@ -85,8 +87,28 @@ router.get('/users/:id', { // [!code focus:5]
 
 With `params()` mounted, OpenAPI path parameters get `in: path` and `required` automatically.
 
+## Optional segments and multi-segment wildcards
+
+When the route template uses `:id?` or `:path*`, the match result **may omit that key**. Mark the corresponding schema field `.optional()` (or give a default), or legitimate requests “without this segment” become **400** at validation.
+
+```typescript
+router.get('/users/:id?', {
+  // [!code focus:8]
+  mount: [params({ id: rule.int().min(1).optional() })],
+  action: async (ctx) => {
+    if (ctx.params.id == null) {
+      ctx.send(await listUsers());
+      return;
+    }
+    ctx.send(await findUser(ctx.params.id));
+  },
+});
+```
+
+`:path+` requires at least one segment—the field is usually required; `:path*` allows zero segments—use `optional()` on the field as well. How to write templates and static-segment priority: [HTTP routes · Path patterns](/en/web/router#path-patterns-rou3).
+
 ## Next steps
 
 - [Query string](/en/web/query)
 - [Request body](/en/web/body)
-- [HTTP routing](/en/web/router): static paths alongside `:id`
+- [HTTP routes](/en/web/router): rou3 path templates (optional / wildcard / regex)

@@ -37,7 +37,7 @@ router.get('/users/:id', { // [!code focus:15]
 
 ## UUID и несколько сегментов
 
-Публичный ID — UUID: `rule.uuid()`. Несколько плейсхолдеров (`/users/:userId/posts/:postId`) — все ключи в **одном** `params({ ... })`, имена как в шаблоне.
+Публичный ID — UUID: `rule.uuid()`, чтобы произвольная строка не считалась валидным первичным ключом. Несколько плейсхолдеров (`/users/:userId/posts/:postId`) — все ключи в **одном** `params({ ... })`, имена как в шаблоне.
 
 Ресурс с UUID наружу:
 
@@ -87,8 +87,28 @@ router.get('/users/:id', { // [!code focus:5]
 
 После `params()` в OpenAPI path-параметры автоматически `in: path` и `required`.
 
+## Необязательные сегменты и многосегментные шаблоны
+
+Если в шаблоне есть `:id?` или `:path*`, в результате match **может не быть этого ключа**. Поле в schema помечайте `.optional()` (или задайте default), иначе законный запрос «без этого сегмента» превратится в **400** на валидации.
+
+```typescript
+router.get('/users/:id?', {
+  // [!code focus:8]
+  mount: [params({ id: rule.int().min(1).optional() })],
+  action: async (ctx) => {
+    if (ctx.params.id == null) {
+      ctx.send(await listUsers());
+      return;
+    }
+    ctx.send(await findUser(ctx.params.id));
+  },
+});
+```
+
+`:path+` — минимум один сегмент, поле обычно обязательно; `:path*` допускает ноль сегментов — для поля тоже `optional()`. Как писать шаблоны и приоритет статики: [HTTP-маршруты · Синтаксис пути](/ru/web/router#синтаксис-пути-rou3).
+
 ## Дальше
 
 - [Строка запроса](/ru/web/query)
 - [Тело запроса](/ru/web/body)
-- [Маршруты](/ru/web/router): статический путь и `:id`
+- [HTTP-маршруты](/ru/web/router): шаблоны rou3 (необязательные / wildcard / regex)

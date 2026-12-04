@@ -87,8 +87,28 @@ router.get('/users/:id', { // [!code focus:5]
 
 掛 params() 後 OpenAPI 裡 path 引數自動 in: path 且 required。
 
+## 可選段與多段通配
+
+路由模板用了 `:id?`、`:path*` 時，匹配結果裡**可能沒有這個鍵**。schema 裡對應欄位要 `.optional()`（或給 default），否則「沒帶這段」的合法請求會在校驗層變 400。
+
+```typescript
+router.get('/users/:id?', {
+  // [!code focus:8]
+  mount: [params({ id: rule.int().min(1).optional() })],
+  action: async (ctx) => {
+    if (ctx.params.id == null) {
+      ctx.send(await listUsers());
+      return;
+    }
+    ctx.send(await findUser(ctx.params.id));
+  },
+});
+```
+
+`:path+` 至少一段，欄位一般必填；`:path*` 允許零段，欄位同樣用 `optional()`。路徑模板怎麼寫、和靜態段誰優先，見 [介面路由 · 路徑寫法](/zh-TW/web/router#路徑寫法rou3)。
+
 ## 下一步
 
 - [查詢字串](/zh-TW/web/query)
 - [請求實體](/zh-TW/web/body)
-- [介面路由](/zh-TW/web/router)：靜態路徑與 :id 並存
+- [介面路由](/zh-TW/web/router)：rou3 路徑模板（可選 / 通配 / 正則）

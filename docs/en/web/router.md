@@ -249,9 +249,124 @@ router.all('/health', {
 });
 ```
 
-## Path patterns
+## Path patterns (rou3)
 
-When registering uri, **literal segments** beat `:param`, so `/users/count` is not swallowed by `/:id`. Named param keys must match fields in `params()`. Uri can also be a **string array**: the same mount / action on multiple paths (aliases, old and new URLs side by side).
+`router.get` / `post` / … `uri` values are matched with **[rou3](https://www.npmjs.com/package/rou3)** (URLPattern-style). Day to day you need: **static segments, `:name`, optional `?`, multi-segment `+` / `*`, in-segment regex**. Invalid templates throw at **registration** with `rou3: …`, not on the first request.
+
+Named parameter keys are the field names in `ctx.request.params` / `params()`. Mount [params()](/en/web/params) for type and range checks; without it everything stays a string.
+
+### Static segments and named parameters
+
+Fix literal path segments first, then add `:name` where you need a value. **Literal segments beat parameters**, so `/users/count` is not swallowed by `/users/:id`—do not rely on registration order to save you.
+
+```typescript
+router.get('/users', {
+  action: async (ctx) => {
+    ctx.send(users);
+  },
+});
+
+router.get('/users/:id', { // [!code focus:7]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
+  },
+});
+```
+
+Put multiple placeholders on one path; key names must align with `params({ ... })`:
+
+```typescript
+router.get('/users/:userId/posts/:postId', {
+  // [!code focus:6]
+  mount: [
+    params({
+      userId: rule.int().min(1),
+      postId: rule.int().min(1),
+    }),
+  ],
+  action: async (ctx) => {
+    const { userId, postId } = ctx.params;
+    ctx.send({ userId, postId });
+  },
+});
+```
+
+A trailing `/` on the request path usually still matches (`/users/2/posts/5678/` equals the path without it). Parameter values are passed through `decodeURIComponent`; failed decode keeps the original string. Static segments match `URL.pathname` **literally**: `/%61dmin` does not match `/admin`, and `/a%2Fb` is not treated as `/a/b`.
+
+### Optional segment `:name?`
+
+When you want one action for both detail and list—or “with id fetch one, without id list all”—append `?` after the parameter:
+
+```typescript
+router.get('/users/:id?', { // [!code focus:8]
+  mount: [params({ id: rule.int().min(1).optional() })],
+  action: async (ctx) => {
+    if (ctx.params.id == null) {
+      ctx.send(await listUsers());
+      return;
+    }
+    ctx.send(await findUser(ctx.params.id));
+  },
+});
+```
+
+`/users` → no `id`; `/users/42` → `id: '42'` (becomes `number` after validation); `/users/42/extra` → **404** (optional consumes only **this one** segment, not the rest of the path).
+
+### Multi-segment wildcards `:name+` / `:name*`
+
+To consume “everything after this point” (object-storage keys, nested document paths), use modifiers—**prefer the named form** so values flow into `params()`:
+
+| Pattern | Matches | `ctx.request.params` |
+| --------------- | ---------------------------- | ------------------------- |
+| `/files/:path+` | At least one segment: `/files/a/b` | `{ path: 'a/b' }` |
+| `/files/:path*` | Zero or more: `/files`, `/files/a/b` | `{}` or `{ path: 'a/b' }` |
+
+```typescript
+router.get('/files/:path+', { // [!code focus:6]
+  mount: [params({ path: rule.string() })],
+  action: async (ctx) => {
+    ctx.send({ path: ctx.params.path });
+  },
+});
+```
+
+`/files` is **404** for `:path+`; for “the directory itself should match” use `:path*` and mark the field `optional()` in the schema.
+
+Anonymous `*` / `**` can match multiple segments too, but parameter keys are `"0"` / `"_"`, which do not line up with `params({ path: … })`—prefer `:name+` / `:name*` in application routes. Full syntax: [rou3 docs](https://www.npmjs.com/package/rou3).
+
+### In-segment regex constraints
+
+When only one segment should be digits, a file extension, and so on, put the constraint in parentheses. In JavaScript strings, **double** backslashes:
+
+```typescript
+router.get('/users/:id(\\d+)', { // [!code focus:5]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
+  },
+});
+```
+
+`/users/12` matches; `/users/ab` → **404** (never reaches the action, so no params **400**). Regex only decides route match; business rules (`min(1)`, UUID shape) still belong in `params()`.
+
+You can split multiple named parameters in one segment—for example file name and extension—**the last parameter eats the remainder** (including inner `.`):
+
+```typescript
+router.get('/:file.:ext', {
+  // [!code focus:5]
+  action: async (ctx) => {
+    ctx.send(ctx.request.params);
+    // /foo.json.html → { file: 'foo', ext: 'json.html' }
+  },
+});
+```
+
+`/foo` and `/foo.` do not match. OpenAPI generation normalizes `:id`, `:path+`, `:id(\\d+)`, and similar to `{id}` / `{path}` path parameters; see [Generate OpenAPI](/en/openapi/).
+
+### Multiple paths sharing one action
+
+`uri` can be a **string array**: aliases or old and new URLs side by side share the same mount / action.
 
 ```typescript
 router.get(['/users', '/user'], {
@@ -264,11 +379,9 @@ router.get(['/users', '/user'], {
 
 An empty array `[]` registers no routes; with `disabled: true` the whole group is skipped.
 
-| Pattern | Meaning |
-| ----------------------------------- | -------------------------------------------------------------------------------- |
-| `/users/:id` | Named parameter `id` |
-| `['/users', '/user']` | Multiple paths sharing one action |
-| `/users/count` alongside `/users/:id` | Literal paths win—`:id` does not eat `count`; do not rely on registration order—prefer explicit static segments |
+### Registration-time validation and debugging
+
+Illegal templates such as `/:` or unclosed parentheses in a segment throw when the route is constructed (messages start with `rou3:`). When debugging 404s, build the full path with `prefix`, check whether a more specific static segment won, or whether an anonymous `*` wildcard makes `params()` keys misalign.
 
 When glob-scanning a directory, keep only Router exports—extra files make “why was this not registered?” harder to debug.
 

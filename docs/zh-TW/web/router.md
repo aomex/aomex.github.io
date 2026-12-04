@@ -249,9 +249,124 @@ router.all('/health', {
 });
 ```
 
-## 路徑寫法
+## 路徑寫法（rou3）
 
-註冊 uri 時，**字面量段**優先於 `:param`，所以 `/users/count` 不會被 `/:id` 吃掉。命名引數鍵名要和 `params()` 裡的欄位一致。uri 也可以是**字串陣列**：同一套 mount / action 掛到多條路徑（別名、新舊 URL 並存）。
+`router.get` / `post` / … 的 uri 按 **[rou3](https://www.npmjs.com/package/rou3)** 匹配（URLPattern 風格）。日常只要會：**靜態段、`:name`、可選 `?`、多段 `+` / `*`、段內正則**。非法模板在**註冊時**就拋 `rou3: …`，不會拖到第一個請求才爆。
+
+命名引數的鍵就是 `ctx.request.params` / `params()` 裡的欄位名。掛 [params()](/zh-TW/web/params) 做型別與範圍校驗；不掛時全是字串。
+
+### 靜態段與命名引數
+
+先寫死路徑，再在需要取值的段上加 `:name`。**字面量段優先於引數**，所以 `/users/count` 不會被 `/users/:id` 吃掉——別指望靠註冊順序救場。
+
+```typescript
+router.get('/users', {
+  action: async (ctx) => {
+    ctx.send(users);
+  },
+});
+
+router.get('/users/:id', { // [!code focus:7]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
+  },
+});
+```
+
+多段佔位寫在同一條路徑裡，鍵名和 `params({ ... })` 對齊：
+
+```typescript
+router.get('/users/:userId/posts/:postId', {
+  // [!code focus:6]
+  mount: [
+    params({
+      userId: rule.int().min(1),
+      postId: rule.int().min(1),
+    }),
+  ],
+  action: async (ctx) => {
+    const { userId, postId } = ctx.params;
+    ctx.send({ userId, postId });
+  },
+});
+```
+
+請求路徑末尾多一個 `/` 一般仍能匹配（`/users/2/posts/5678/` 與不帶尾斜槓等價）。引數值會做 `decodeURIComponent`；解碼失敗則保留原串。靜態段按 `URL.pathname` **字面**匹配：`/%61dmin` 對不上 `/admin`，`/a%2Fb` 也不會當成 `/a/b`。
+
+### 可選段 `:name?`
+
+資源詳情和列表想共用一條 action、或「有 id 查一個、沒有列全部」時，在引數後加 `?`：
+
+```typescript
+router.get('/users/:id?', { // [!code focus:8]
+  mount: [params({ id: rule.int().min(1).optional() })],
+  action: async (ctx) => {
+    if (ctx.params.id == null) {
+      ctx.send(await listUsers());
+      return;
+    }
+    ctx.send(await findUser(ctx.params.id));
+  },
+});
+```
+
+`/users` → 沒有 `id`；`/users/42` → `id: '42'`（校驗後是 number）；`/users/42/extra` → **404**（可選只吃**這一段**，不會吞後面的路徑）。
+
+### 多段通配 `:name+` / `:name*`
+
+要吃掉「後面一整截路徑」（物件儲存 key、巢狀文件路徑）時用修飾符，**優先寫命名形式**，這樣能直接進 `params()`：
+
+| 寫法            | 匹配                         | `ctx.request.params`      |
+| --------------- | ---------------------------- | ------------------------- |
+| `/files/:path+` | 至少一段：`/files/a/b`       | `{ path: 'a/b' }`         |
+| `/files/:path*` | 零段或多段：`/files`、`/files/a/b` | `{}` 或 `{ path: 'a/b' }` |
+
+```typescript
+router.get('/files/:path+', { // [!code focus:6]
+  mount: [params({ path: rule.string() })],
+  action: async (ctx) => {
+    ctx.send({ path: ctx.params.path });
+  },
+});
+```
+
+`/files` 對 `:path+` 是 **404**；要「目錄本身也命中」用 `:path*`，並在 schema 裡把欄位標成 `optional()`。
+
+匿名 `*` / `**` 也能匹配多段，但引數鍵是 `"0"` / `"_"`，和 `params({ path: … })` 對不上——業務路由優先 `:name+` / `:name*`。更全的語法見 [rou3 文件](https://www.npmjs.com/package/rou3)。
+
+### 段內正則約束
+
+只想讓某一段滿足數字、列舉副檔名等時，在括號裡寫約束。JavaScript 字串裡反斜槓要**寫兩遍**：
+
+```typescript
+router.get('/users/:id(\\d+)', { // [!code focus:5]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
+  },
+});
+```
+
+`/users/12` 命中；`/users/ab` → **404**（根本進不了 action，也就談不上 params 的 400）。正則只負責「能不能匹配路由」；業務範圍（`min(1)`、UUID 形態）仍交給 `params()`。
+
+同段裡還可以拆多個命名引數，例如檔名與副檔名——**最後一個引數會吃掉剩餘部分**（含中間的 `.`）：
+
+```typescript
+router.get('/:file.:ext', {
+  // [!code focus:5]
+  action: async (ctx) => {
+    ctx.send(ctx.request.params);
+    // /foo.json.html → { file: 'foo', ext: 'json.html' }
+  },
+});
+```
+
+`/foo`、`/foo.` 匹配不到。OpenAPI 生成時會把 `:id`、`:path+`、`:id(\\d+)` 等歸一成 `{id}` / `{path}` 這類 path 引數，詳見 [生成 OpenAPI](/zh-TW/openapi/)。
+
+### 多路徑共用一套 action
+
+uri 可以是**字串陣列**：別名、新舊 URL 並存時，同一套 mount / action 掛多條路徑。
 
 ```typescript
 router.get(['/users', '/user'], {
@@ -264,11 +379,9 @@ router.get(['/users', '/user'], {
 
 空陣列 `[]` 不會註冊任何路由；`disabled: true` 時整組都不掛。
 
-| 寫法                                | 含義                                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------------- |
-| `/users/:id`                        | 命名引數 `id`                                                                    |
-| `['/users', '/user']`               | 多路徑共用同一 action                                                            |
-| `/users/count` 與 `/users/:id` 並存 | 字面量路徑優先，`:id` 不會吃掉 `count`；別指望註冊順序救場，能寫靜態段就寫靜態段 |
+### 註冊期校驗與排查
+
+寫成 `/:`、括號不在同一段閉合等非法模板，構造路由時就會拋錯（資訊以 `rou3:` 開頭）。聯調 404 時先拼上 `prefix` 看全路徑，再確認是不是被更具體的靜態段搶走、或通配寫成了匿名 `*` 導致 `params()` 鍵對不上。
 
 glob 掃目錄時儘量只放 Router 匯出，雜檔案多了難排查「為什麼沒註冊上」。
 

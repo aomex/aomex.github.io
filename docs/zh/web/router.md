@@ -132,9 +132,13 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router({
   prefix: '/admin',
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     auth.authenticate('bearer'),
-    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+    query({
+      page: rule.int().min(1).default(1),
+      pageSize: rule.int().min(1).max(100).default(20),
+    }),
   ],
 });
 
@@ -249,9 +253,128 @@ router.all('/health', {
 });
 ```
 
-## 路径写法
+## 路径写法（rou3）
 
-注册 uri 时，**字面量段**优先于 `:param`，所以 `/users/count` 不会被 `/:id` 吃掉。命名参数键名要和 `params()` 里的字段一致。uri 也可以是**字符串数组**：同一套 mount / action 挂到多条路径（别名、新旧 URL 并存）。
+`router.get` / `post` / … 的 uri 按 **[rou3](https://www.npmjs.com/package/rou3)** 匹配（URLPattern 风格）。日常只要会：**静态段、`:name`、可选 `?`、多段 `+` / `*`、段内正则**。非法模板在**注册时**就抛 `rou3: …`，不会拖到第一个请求才爆。
+
+命名参数的键就是 `ctx.request.params` / `params()` 里的字段名。挂 [params()](/zh/web/params) 做类型与范围校验；不挂时全是字符串。
+
+### 静态段与命名参数
+
+先写死路径，再在需要取值的段上加 `:name`。**字面量段优先于参数**，所以 `/users/count` 不会被 `/users/:id` 吃掉——别指望靠注册顺序救场。
+
+```typescript
+router.get('/users', {
+  action: async (ctx) => {
+    ctx.send(users);
+  },
+});
+
+router.get('/users/:id', {
+  // [!code focus:7]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
+  },
+});
+```
+
+多段占位写在同一条路径里，键名和 `params({ ... })` 对齐：
+
+```typescript
+router.get('/users/:userId/posts/:postId', {
+  // [!code focus:6]
+  mount: [
+    params({
+      userId: rule.int().min(1),
+      postId: rule.int().min(1),
+    }),
+  ],
+  action: async (ctx) => {
+    const { userId, postId } = ctx.params;
+    ctx.send({ userId, postId });
+  },
+});
+```
+
+请求路径末尾多一个 `/` 一般仍能匹配（`/users/2/posts/5678/` 与不带尾斜杠等价）。参数值会做 `decodeURIComponent`；解码失败则保留原串。静态段按 `URL.pathname` **字面**匹配：`/%61dmin` 对不上 `/admin`，`/a%2Fb` 也不会当成 `/a/b`。
+
+### 可选段 `:name?`
+
+资源详情和列表想共用一条 action、或「有 id 查一个、没有列全部」时，在参数后加 `?`：
+
+```typescript
+router.get('/users/:id?', {
+  // [!code focus:8]
+  mount: [params({ id: rule.int().min(1).optional() })],
+  action: async (ctx) => {
+    if (ctx.params.id == null) {
+      ctx.send(await listUsers());
+      return;
+    }
+    ctx.send(await findUser(ctx.params.id));
+  },
+});
+```
+
+`/users` → 没有 `id`；`/users/42` → `id: '42'`（校验后是 number）；`/users/42/extra` → **404**（可选只吃**这一段**，不会吞后面的路径）。
+
+### 多段通配 `:name+` / `:name*`
+
+要吃掉「后面一整截路径」（对象存储 key、嵌套文档路径）时用修饰符，**优先写命名形式**，这样能直接进 `params()`：
+
+| 写法            | 匹配                               | `ctx.request.params`      |
+| --------------- | ---------------------------------- | ------------------------- |
+| `/files/:path+` | 至少一段：`/files/a/b`             | `{ path: 'a/b' }`         |
+| `/files/:path*` | 零段或多段：`/files`、`/files/a/b` | `{}` 或 `{ path: 'a/b' }` |
+
+```typescript
+router.get('/files/:path+', {
+  // [!code focus:6]
+  mount: [params({ path: rule.string() })],
+  action: async (ctx) => {
+    ctx.send({ path: ctx.params.path });
+  },
+});
+```
+
+`/files` 对 `:path+` 是 **404**；要「目录本身也命中」用 `:path*`，并在 schema 里把字段标成 `optional()`。
+
+匿名 `*` / `**` 也能匹配多段，但参数键是 `"0"` / `"_"`，和 `params({ path: … })` 对不上——业务路由优先 `:name+` / `:name*`。更全的语法见 [rou3 文档](https://www.npmjs.com/package/rou3)。
+
+### 段内正则约束
+
+只想让某一段满足数字、枚举扩展名等时，在括号里写约束。JavaScript 字符串里反斜杠要**写两遍**：
+
+```typescript
+router.get('/users/:id(\\d+)', {
+  // [!code focus:5]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
+  },
+});
+```
+
+`/users/12` 命中；`/users/ab` → **404**（根本进不了 action，也就谈不上 params 的 400）。正则只负责「能不能匹配路由」；业务范围（`min(1)`、UUID 形态）仍交给 `params()`。
+
+同段里还可以拆多个命名参数，例如文件名与扩展名——**最后一个参数会吃掉剩余部分**（含中间的 `.`）：
+
+```typescript
+router.get('/:file.:ext', {
+  // [!code focus:5]
+  action: async (ctx) => {
+    ctx.send(ctx.request.params);
+    // /foo.json.html → { file: 'foo', ext: 'json.html' }
+  },
+});
+```
+
+`/foo`、`/foo.` 匹配不到。OpenAPI 生成时会把 `:id`、`:path+`、`:id(\\d+)` 等归一成 `{id}` / `{path}` 这类 path 参数，详见 [生成 OpenAPI](/zh/openapi/)。
+
+### 多路径共用一套 action
+
+uri 可以是**字符串数组**：别名、新旧 URL 并存时，同一套 mount / action 挂多条路径。
 
 ```typescript
 router.get(['/users', '/user'], {
@@ -264,11 +387,9 @@ router.get(['/users', '/user'], {
 
 空数组 `[]` 不会注册任何路由；`disabled: true` 时整组都不挂。
 
-| 写法                                | 含义                                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------------- |
-| `/users/:id`                        | 命名参数 `id`                                                                    |
-| `['/users', '/user']`               | 多路径共用同一 action                                                            |
-| `/users/count` 与 `/users/:id` 并存 | 字面量路径优先，`:id` 不会吃掉 `count`；别指望注册顺序救场，能写静态段就写静态段 |
+### 注册期校验与排查
+
+写成 `/:`、括号不在同一段闭合等非法模板，构造路由时就会抛错（信息以 `rou3:` 开头）。联调 404 时先拼上 `prefix` 看全路径，再确认是不是被更具体的静态段抢走、或通配写成了匿名 `*` 导致 `params()` 键对不上。
 
 glob 扫目录时尽量只放 Router 导出，杂文件多了难排查「为什么没注册上」。
 
