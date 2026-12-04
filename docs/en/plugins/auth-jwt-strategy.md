@@ -4,9 +4,9 @@ outline: deep
 
 # JWT strategy
 
-When you use “self-contained” tokens: the gateway or service verifies the signature locally and rarely hits Redis. Revocation usually relies on short TTL, refresh tokens, or a blacklist; do not put passwords in the payload. If you need the server to invalidate any session at any time, [Bearer + stored session](/en/plugins/auth-bearer-strategy) is often smoother.
+Self-contained tokens: gateways or services verify locally with less Redis. Revocation usually needs short TTL, refresh tokens, or blocklists—do not put passwords in payload. To revoke arbitrary sessions anytime, [Bearer + stored session](/en/plugins/auth-bearer-strategy) is often simpler.
 
-Install `@aomex/auth-jwt-strategy`, configure the secret and `onVerified`; mount `authenticate('jwt')` on the Router, and read `ctx.auth.jwt` in business code (that is the return value of `onVerified`, not a `{ token, data }` shape).
+Install `@aomex/auth-jwt-strategy`, set secret and `onVerified`; Router mounts `authenticate('jwt')`; business reads `ctx.auth.jwt` (`onVerified` return value—not `{ token, data }`).
 
 ## Install
 
@@ -26,7 +26,8 @@ const auth = new Auth({
   strategies: {
     jwt: new AuthJwtStrategy({
       secret: process.env.JWT_SECRET!,
-      onVerified: (payload) => { // [!code highlight]
+      onVerified: (payload) => {
+        // [!code highlight]
         return {
           userId: String(payload.sub),
           roles: (payload.roles as string[]) ?? [],
@@ -52,33 +53,32 @@ router.get('/me', {
 });
 ```
 
-Issue a token in the login or refresh action:
+Sign on login or refresh:
 
 ```typescript
-const token = auth.strategy('jwt').signature(
-  { sub: user.id, roles: user.roles },
-  { expiresIn: '7d' },
-);
+const token = auth
+  .strategy('jwt')
+  .signature({ sub: user.id, roles: user.roles }, { expiresIn: '7d' });
 ```
 
 ## ctx.auth shape vs Bearer
 
-| Strategy | Rough shape of `ctx.auth[name]` |
-| --- | --- |
-| Bearer | `{ token, data }` |
-| JWT | The object returned by `onVerified` itself |
+| Strategy | Rough `ctx.auth[name]` shape |
+| -------- | --------------------------- |
+| Bearer   | `{ token, data }`           |
+| JWT      | `onVerified` return object  |
 
-So JWT routes commonly use `ctx.auth.jwt.userId`, not `ctx.auth.jwt.data.userId`. Do not mix Bearer’s `ctx.auth` shape—when you migrate strategies, update how business code reads identity.
+JWT routes use `ctx.auth.jwt.userId`, not `ctx.auth.jwt.data.userId`. Migrating strategies—update read paths.
 
-The argument types of `authorize('jwt', level)` follow your `onAuthorize` definition.
+`authorize('jwt', level)` args follow `onAuthorize`.
 
 ::: warning
-Do not put passwords or other sensitive fields in the JWT payload: the claims can be decoded and read. Put only identifiers and roles.
+Do not put passwords in JWT payload—claims are decodable; identifiers and roles only.
 :::
 
-## Tighten verification and revocation
+## Tighten verify and revocation
 
-In production, pin algorithm and audience so unexpected algorithms are rejected. In `onVerified`, check a blacklist: return `false` on a hit → **401**. The token is taken from `Authorization` Bearer by default; add cookie/query via `tokenLoaders` when you need Bearer-like sources.
+Production often pins algorithm and audience. Blocklist in `onVerified`: `false` → **401**.
 
 ```typescript
 new AuthJwtStrategy({
@@ -96,12 +96,29 @@ new AuthJwtStrategy({
 });
 ```
 
-Role gates on admin APIs still go through `onAuthorize`, using `this.getIdentity()` on the instance. For asymmetric keys, old-key rotation, and other advanced setups, see [Advanced: custom auth strategy](/en/advanced/auth-strategy).
+Default token from `Authorization` Bearer. Cookie or query for SPA/debug—add **`tokenLoaders`** (first match wins):
 
-When verification fails, check whether server clocks are in sync first. There is no silver bullet for revocation: short `expiresIn` plus a refresh endpoint is a common combo; blacklists are yours to maintain.
+```typescript
+new AuthJwtStrategy({
+  secret: process.env.JWT_SECRET!,
+  verifyOptions: { algorithms: ['HS256'], audience: 'api' },
+  tokenLoaders: [
+    // [!code focus:3]
+    { type: 'cookie', key: 'access_token' },
+    { type: 'query', key: 'access_token' },
+  ],
+  onVerified: (payload) => {
+    return { userId: String(payload.sub) };
+  },
+});
+```
+
+Role gates still use `onAuthorize` with `this.getIdentity()`. Asymmetric keys and rotation: [Advanced: custom auth strategy](/en/advanced/auth-strategy).
+
+Verify failures—check clock sync. Revocation: short `expiresIn` + refresh is common; blocklists are your own.
 
 ## Related
 
-- [Authentication](/en/plugins/auth)
+- [Auth](/en/plugins/auth)
 - [Bearer strategy](/en/plugins/auth-bearer-strategy)
 - [Generate OpenAPI](/en/openapi/)

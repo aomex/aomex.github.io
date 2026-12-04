@@ -4,9 +4,9 @@ outline: deep
 
 # Quick install
 
-Spin up a runnable aomex project from scratch: HTTP works and the terminal can run commands. The scaffold wires required pieces like logger, language, and shutdown so you are not assembling from nothing. The scaffold requires **Node.js `>=26.13.0`**.
+Bootstrap a runnable aomex project: HTTP and Console CLI. The scaffold wires logger / language / shutdown and more—faster than empty setup. Requires **Node.js `>=26.13.0`**.
 
-Whichever create command you use picks that package manager (override with `--pm`).
+The create command picks your package manager; override with `--pm`.
 
 ```bash
 pnpm create aomex
@@ -14,16 +14,16 @@ yarn create aomex
 npm create aomex
 ```
 
-Follow the prompts for ORM, auth, middleware, and so on; then enter the project and start:
+Choose ORM, auth, middleware, etc.; then:
 
 ```bash
 cd <project>
 pnpm start   # or yarn start / npm start
 ```
 
-The generated project root includes `AGENTS.md` → `aomex-skill.md` so AI assistants can extend the code by convention.
+Project root includes `AGENTS.md` → `aomex-skill.md` for AI-assisted conventions.
 
-After it starts, hit the health check or home page in the browser (port from template `PORT`). On the terminal side (`aomex` script in `package.json` points at `@aomex/console/bin`, see [Console app entry](/en/console/)):
+Hit health or home in the browser (see template `PORT`). Console (`package.json` `aomex` script → `@aomex/console/bin`, [Console entry](/en/console/)):
 
 ```bash
 pnpm aomex -h
@@ -31,60 +31,64 @@ pnpm aomex -h
 
 ## Non-interactive flags
 
-Every option can be passed as a CLI flag to skip prompts (handy for scripts / CI). Anything you omit is still asked interactively.
+Skip prompts for CI—unset options still prompt.
 
 | Flag | Meaning | Example |
 | --- | --- | --- |
-| `--project` | Project directory name | `--project=my-api` |
-| `--node` | Node version (omit to pick LTS interactively, ≥26.13.0) | `--node=26.13.0` |
-| `--pm` | Package manager (defaults to the create command’s) | `--pm=pnpm` \| `yarn` \| `npm` |
+| `--project` | Directory name | `--project=my-api` |
+| `--node` | Node version (interactive LTS if omitted, ≥26.13.0) | `--node=26.13.0` |
+| `--pm` | Package manager (follows create command) | `--pm=pnpm` \| `yarn` \| `npm` |
 | `--orm` | ORM | `--orm=prisma` \| `mongoose` \| `none` |
-| `--db` | Prisma database (only with `--orm=prisma`) | `--db=mysql` \| `postgresql` \| … |
-| `--auth` | Auth strategies, comma-separated; `none` for none | `--auth=bearer,jwt` \| `--auth=none` |
-| `--web-plugins` | Optional Web middleware (`cors` / `etag` / `helmet` / `response-time` are always installed) | `--web-plugins=access-log,async-trace` |
-| `--docs` | Docs UI | `--docs=swagger` \| `redoc` \| `scalar` \| `none` |
-| `--logger` | Log transports, comma-separated | `--logger=console,file` |
-| `--console-middlewares` | Console plugins; `cron` is always installed, you can add more | `--console-middlewares=openapi` |
+| `--db` | Prisma DB (only `--orm=prisma`) | `--db=mysql` \| `postgresql` \| … |
+| `--auth` | Auth strategies, comma-separated; `none` | `--auth=bearer,jwt` \| `--auth=none` |
+| `--web-plugins` | Optional Web middleware (`cors` / `etag` / `helmet` / `response-time` always on) | `--web-plugins=access-log,async-trace` |
+| `--docs` | Doc UI | `--docs=swagger` \| `redoc` \| `scalar` \| `none` |
+| `--logger` | Log sinks, comma-separated | `--logger=console,file` |
+| `--console-middlewares` | Console plugins; `cron` always; add e.g. `openapi` | `--console-middlewares=openapi` |
 | `--lang` | Default language (BCP 47) | `--lang=en-US` |
-| `--docker` | Whether to generate Docker production artifacts | `--docker=true` \| `false` |
-| `--tz` / `--timezone` | Process timezone | `--tz=Asia/Shanghai` |
-| `--cluster` | Cluster plan (do not stack) | `--cluster=none` \| `cluster-listen` \| `pm2` |
+| `--docker` | Generate Docker production assets | `--docker=true` \| `false` |
+| `--tz` / `--timezone` | Process timezone | `--tz=America/New_York` |
+| `--cluster` | Cluster mode (one only) | `--cluster=none` \| `cluster-listen` \| `pm2` |
+
+CI one-shot (all flags → no prompts):
 
 ```bash
 pnpm create aomex -- \
   --project=HelloAomex \
+  --node=26.13.0 \
   --pm=pnpm \
   --orm=prisma \
   --db=mysql \
   --auth=bearer \
+  --web-plugins=access-log,async-trace \
   --docs=swagger \
+  --logger=console,file \
+  --console-middlewares=openapi \
   --lang=en-US \
   --docker=true \
-  --tz=Asia/Shanghai \
-  --web-plugins=access-log,async-trace \
-  --logger=console,file \
+  --tz=America/New_York \
   --cluster=none
 ```
 
-## Directory layout
+## Layout
 
-The scaffold looks roughly like this (versions may tweak details). Hold onto three lines: `src/web.ts` starts HTTP, `src/cli.ts` starts the terminal / Cron / OpenAPI dump, and `src/routers/` / `src/commanders/` hold APIs and commands; reusable middleware (auth, error format, access log) goes in `src/middleware/`, DB and cache in `src/services/`—**shared by both sides**.
+Rough scaffold layout (versions vary). Three lines: `src/web.ts` HTTP, `src/cli.ts` Console / Cron / OpenAPI disk, `src/routers/` and `src/commanders/` for routes and commands; shared middleware in `src/middleware/`, data access in `src/services/`.
 
-| File / directory | What you change it for |
+| Path | Purpose |
 | --- | --- |
-| `src/web.ts` | Start HTTP |
-| `src/cli.ts` | Start CLI commands / Cron / dump OpenAPI |
-| `src/routers/` | Write APIs |
-| `src/commanders/` | Write CLI commands |
-| `src/middleware/` | Auth, formatError, access log, Swagger, and other reusable middleware—then mount on `web.ts` / route mount |
-| `src/services/` | DB, cache, email—keep business SQL out of route `action`s |
-| `src/schemas/` | Reusable validation, named `xxx.schema.ts` (same files for OpenAPI and CLI) |
+| `src/web.ts` | HTTP server |
+| `src/cli.ts` | Console / Cron / OpenAPI export |
+| `src/routers/` | HTTP routes |
+| `src/commanders/` | CLI commands |
+| `src/middleware/` | Auth, formatError, access log, Swagger—mount from `web.ts` / routes |
+| `src/services/` | DB, cache, mail—keep SQL out of route actions |
+| `src/schemas/` | Reusable validation `xxx.schema.ts` (OpenAPI + CLI) |
 
-Delete what you do not need (prisma, i18n, …)—no need to keep empty shells. CORS, auth, OpenAPI, and similar are separate packages; install when you use them.
+Delete unused pieces (prisma, i18n…). CORS, auth, OpenAPI are separate packages—install when needed.
 
-## Try changing an API
+## Try one route
 
-The scaffold already has `src/routers/`. New files `export const router = new Router()`; `routers('./src/routers')` picks them up. Validate before the action:
+Scaffold includes `src/routers/`. New file `export const router = new Router()`; `routers('./src/routers')` picks it up. Validate before action:
 
 ```typescript
 // src/routers/hello.router.ts
@@ -103,23 +107,23 @@ router.get('/hello', {
 });
 ```
 
-After `pnpm start`, hit `/hello?name=ada`—`ctx.query.name` is already a string.
+After `pnpm start`, `/hello?name=ada` → `ctx.query.name` is `string`.
 
-## Try running a command
+## Try one command
 
-Console and Web **share** services / schemas. Edit commands under `src/commanders/`, or run what the scaffold ships:
+Console shares services / schemas with Web:
 
 ```bash
 pnpm aomex hello
 pnpm aomex hello --user Ada
 ```
 
-Cron and OpenAPI dumps also go through `src/cli.ts`—see [Cron](/en/plugins/cron) · [Generate OpenAPI](/en/openapi/).
+Cron and OpenAPI export via `src/cli.ts`—[Cron](/en/plugins/cron) · [Generate OpenAPI](/en/openapi/).
 
 ## Next steps
 
-1. [Web app entry](/en/web/) — WebApp required options, language, shutdown  
-2. [API routing](/en/web/router) — mount, docs, disabled  
-3. [Validators](/en/validators/) — how fields are checked and types narrowed  
-4. [Services](/en/core/service) — where DB and cache live  
-5. [Console app entry](/en/console/) — commands and Cron
+1. [Web app entry](/en/web/) — `WebApp` required fields, language, shutdown
+2. [Route](/en/web/router) — mount, docs, disabled
+3. [Validators](/en/validators/) — fields and narrowing
+4. [Service layer](/en/core/service) — where DB/cache live
+5. [Console entry](/en/console/) — commands and Cron

@@ -4,13 +4,13 @@ outline: deep
 
 # Стратегия API Key
 
-Канал «с ключом можно вызывать» для скриптов, партнёров или внутренних сервисов. AuthApiKeyStrategy читает **голый** ключ из заголовка (или настроенных query/cookie) и отображает в личность приложения — это **не** двухчастная форма Bearer. Для входа конечного пользователя — [Bearer](/ru/plugins/auth-bearer-strategy) или [JWT](/ru/plugins/auth-jwt-strategy).
+Канал «есть ключ — можно вызывать» для скриптов, партнёров и внутренних сервисов. `AuthApiKeyStrategy` читает **сырой** ключ из заголовка (или query/cookie по настройке) и мапит в идентичность приложения — **не** формат Bearer «две части». Вход пользователей — [Bearer](/ru/plugins/auth-bearer-strategy) или [JWT](/ru/plugins/auth-jwt-strategy).
 
-Проверка `x-api-key` (или своего заголовка); после успеха в бизнесе — `ctx.auth.apiKey`; открытую платформу можно вынести на другой prefix Router, отдельно от пользовательского входа.
+Проверка `x-api-key` (или своего заголовка); в бизнесе `ctx.auth.apiKey`. Открытую платформу удобно вынести в отдельный префикс Router.
 
 ## Установка
 
-Тот же основной пакет `@aomex/auth`, что и Bearer.
+С Bearer общий пакет `@aomex/auth`.
 
 ```bash
 pnpm add @aomex/auth
@@ -53,7 +53,7 @@ openApi.get('/usage', {
 });
 ```
 
-Рядом с пользовательским Bearer имена стратегий независимы — вешайте на разные Router.
+С пользовательским Bearer стратегии независимы — разные Router.
 
 После успеха:
 
@@ -61,13 +61,13 @@ openApi.get('/usage', {
 ctx.auth.apiKey // { key: string; data: T }
 ```
 
-Тип доп. аргументов `authorize('apiKey', …)` как у Bearer — из вашего `onAuthorize`. Без `onAuthorize` обычно только слой «есть ли валидный key».
+Тип доп. аргументов `authorize('apiKey', …)` как у Bearer — из вашего `onAuthorize`. Без `onAuthorize` обычно только «валидный ключ».
 
-## Key из нескольких источников и измерение лимита
+## Источники ключа и лимиты
 
-`onLoaded` обязателен: проверить key и вернуть личность приложения. По умолчанию только заголовок `x-api-key`; для порядка header / query / cookie — `keyLoaders`. Доп. слой по scope / тарифу — `onAuthorize`.
+`onLoaded` обязателен: проверка и возврат идентичности. По умолчанию заголовок `x-api-key`; цепочка header / query / cookie — `keyLoaders`. Доп. проверка scope — `onAuthorize`.
 
-Поддерживаемые loader: header (голое значение заголовка, имя в нижнем регистре), query (осторожно — легко в логи), cookie. **Чтение Key из body не поддерживается**, чтобы ключ не попадал в логи тела. В проде предпочтителен header.
+loader: **header** (сырое значение, имя в нижнем регистре), **query** (осторожно — в логах), **cookie**. **Из body ключ не читается**, чтобы не попасть в логи тела. В проде — header.
 
 ```typescript
 new AuthApiKeyStrategy({
@@ -81,10 +81,41 @@ new AuthApiKeyStrategy({
 });
 ```
 
+При выдаче клиента платформы — `signature()` на стратегии (алгоритм и business id для изоляции), в БД — хеш:
 
-`signature()` генерирует случайную строку Key (при выдаче нового клиента), похоже на стратегию Bearer.
+```typescript
+router.post('/open/clients', {
+  action: async (ctx) => {
+    const app = await createAppRecord(ctx.body);
+    const rawKey = auth.strategy('apiKey').signature('sha256', app.id);
+    await storeApiKeyHash(app.id, rawKey);
+    ctx.send({ appId: app.id, apiKey: rawKey });
+  },
+});
+```
 
-Вместе с [@aomex/rate-limit](/ru/plugins/rate-limit) можно мерить квоту по key — обычно аутентификация уже должна пройти до лимита, или key читаете сами из header:
+По scope — `onAuthorize`, метод экземпляра или каррирование:
+
+```typescript
+new AuthApiKeyStrategy({
+  onLoaded: async (key) => {
+    return lookup(key);
+  },
+  onAuthorize(requiredScope: string) {
+    const identity = this.getIdentity();
+    return identity.scopes.includes(requiredScope);
+  },
+});
+
+openApi.delete('/resources/:id', {
+  mount: [auth.authenticate('apiKey').authorize('write')],
+  action: async (ctx) => {
+    ctx.send(204, null);
+  },
+});
+```
+
+С [@aomex/rate-limit](/ru/plugins/rate-limit) квота по ключу — после auth или чтение header вручную:
 
 ```typescript
 rateLimit({
@@ -94,16 +125,16 @@ rateLimit({
 });
 ```
 
-OpenAPI получит apiKey scheme; `in` / `name` обычно из **первого** keyLoader.
+OpenAPI добавит схему apiKey; `in` / `name` обычно от **первого** keyLoader.
 
 ::: warning
-Утечка ключа = утечка прав: храните хеш, поддерживайте ротацию, не держите plaintext долго в БД. API Key — не замена C-end логина; продукты для людей — Bearer/JWT.
+Утечка ключа = утечка прав: храните хеш, ротация. API Key не замена login пользователя — клиентским продуктам Bearer/JWT.
 :::
 
-Не смешивайте пользовательскую session и API Key в одной группе маршрутов: у открытой платформы отдельный prefix + `authenticate('apiKey')` понятнее.
+Не смешивайте session и API Key в одной группе маршрутов: отдельный prefix + `authenticate('apiKey')`.
 
-## Связанное
+## См. также
 
-- [Аутентификация](/ru/plugins/auth)
-- [Стратегия Bearer](/ru/plugins/auth-bearer-strategy)
-- [Лимит запросов](/ru/plugins/rate-limit)
+- [Auth](/ru/plugins/auth)
+- [Bearer](/ru/plugins/auth-bearer-strategy)
+- [Ограничение запросов](/ru/plugins/rate-limit)

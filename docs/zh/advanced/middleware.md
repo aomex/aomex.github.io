@@ -110,6 +110,51 @@ export const traceId = middleware.web<{
 
 重新跑 [生成OpenAPI](/zh/openapi/) 或打开 Swagger：挂了该中间件的 operation 上应能看到 `X-Trace-Id`。钩子里改错结构不会在 `pnpm start` 时报错，要在生成结果里核对。
 
+### onDocument：动整份规范
+
+鉴权方案、全局 `components` 等**所有 operation 共用**的块，用 `onDocument` 在扫路由前写入 Document：
+
+```typescript
+export const bearerOpenapi = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    onDocument(document) {
+      document.components ||= {};
+      document.components.securitySchemes = {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      };
+    },
+  },
+});
+```
+
+### postMethod：等别人写完再改 operation
+
+`postMethod` 在**同一条 operation** 上、于其它注入（路由 `response()`、`formatError` 等）之后执行，适合统一补字段而不抢谁先谁后。例如给每个 operation 标同一个默认 security（具体键名以你 `securitySchemes` 为准）：
+
+```typescript
+export const defaultBearerSecurity = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    postMethod(methodItem) {
+      if (!methodItem.security) {
+        methodItem.security = [{ bearerAuth: [] }];
+      }
+    },
+  },
+});
+```
+
+挂在全局 `mount` 时，对所有扫到的 operation 都会跑一遍 `postMethod`——若只想作用于部分路由，改挂到那些路由的 `mount` 上。
+
 ::: tip
 中间件若**运行时什么都不做**、只为改文档，先问自己能不能写在路由 `docs` 或生成器配置里——空跑一层会让 mount 更难读。
 :::

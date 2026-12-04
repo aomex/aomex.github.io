@@ -2,23 +2,23 @@
 outline: deep
 ---
 
-# Rate limiting
+# Rate limit
 
-Count requests per client identity inside a time window; over the limit return **429**. Use it to blunt scrapers and traffic spikes.
+Count per client key in a time window; over limit → **429**—blocks abuse and bursts.
 
-**For site-wide IP / connection limits in production, prefer Nginx** (`limit_req_zone` / `limit_req`): traffic never reaches Node, and multi-replica setups do not need Redis first. `@aomex/rate-limit` fits **per-user / API Key business keys**, tightening a single route (login, SMS), or holding the line locally when there is no reverse proxy yet.
+**IP / connection limits in production: prefer Nginx** (`limit_req_zone` / `limit_req`)—stops traffic before Node; replicas need no Redis. `@aomex/rate-limit` fits **per-user / API Key** buckets, tight single routes (SMS login), or local without a proxy.
 
-Default counting is **in-process memory**—fine on one node. Multi-replica that must share counts needs Redis, or the effective cap is roughly `limit × instances`.
+Default **in-memory** per process—fine single instance; multiple replicas in-app counting need Redis or effective limit ≈ `limit × instances`.
 
 ```bash
 pnpm add @aomex/rate-limit
-# Multi-instance and you must share counts in the app:
+# Shared in-app counting across instances:
 pnpm add @aomex/rate-limit-redis-store
 ```
 
-## Mount site-wide
+## Site-wide mount
 
-If the edge already limits by IP, you do not need another full-site `rateLimit()`. For business keys or local direct access, put `rateLimit()` early in mount: over limit → **429**, with no per-action counters.
+If the edge already rate-limits by IP, skip another site-wide layer. For business keys or local direct, mount `rateLimit()` early—**429** without per-action counting.
 
 ```typescript
 import { rateLimit } from '@aomex/rate-limit';
@@ -29,7 +29,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     rateLimit({
       limit: 100,
       window: 60_000, // [!code highlight]
@@ -39,19 +40,28 @@ const app = new WebApp({
 });
 ```
 
-`window` is the counting window (milliseconds or readable durations like `'1 hour'` / `'30s'`; default 1 hour). `limit` is how many hits are allowed in that window (default 2500). With no options you get “per IP, 2500 per hour”—keep it loose on local direct access so you do not lock yourself out while debugging.
+`window`: ms or `'1 hour'`, `'30s'` (default 1 hour). `limit`: allowed hits per window (default 2500). Unconfigured ≈ IP, 2500/hour—loosen locally so you do not lock yourself out.
 
-Plain WebMiddleware; over limit throws an HTTP error with status **429**. Responses include `X-RateLimit-*` headers; pass `headers: false` to turn them off.
-
-## Per Key / user, skip health checks
-
-Default `id` is `ctx.request.ip`. To bucket by API Key or logged-in user, write your own `id`; return `false` to skip counting (common for health checks). Skip a whole intranet range with `allowList`; block certain IPs outright with `denyList` (hits throw **403**, no counting).
+Plain WebMiddleware; **429** on exceed. Default `X-RateLimit-*` headers; hide with:
 
 ```typescript
 rateLimit({
+  limit: 100,
+  window: 60_000,
+  headers: false, // [!code highlight]
+});
+```
+
+## Custom id, skip health, deny list
+
+Default `id` is `ctx.request.ip`. API Key or user buckets—custom `id`; `false` skips counting (health). **`allowList`** skips; **`denyList`** → **403** without window.
+
+```typescript
+rateLimit({
+  // [!code focus:18]
   limit: 60,
   window: 60_000,
-  id: (ctx) => { // [!code highlight]
+  id: (ctx) => {
     if (ctx.request.pathname === '/health') {
       return false;
     }
@@ -64,14 +74,17 @@ rateLimit({
   allowList: (ctx) => {
     return ctx.request.ip === '127.0.0.1';
   },
+  denyList: (ctx) => {
+    return ctx.request.ip === '203.0.113.9';
+  },
 });
 ```
 
-IP-only limits behind NAT share one key for a whole office—easy false positives. Login and SMS routes suit user or API Key keys better. When the site-wide cap is too loose, mount a tighter limit on hot routes.
+IP-only behind NAT can hurt offices; login/SMS fit user or API Key keys. Very tight site limits → per-route mounts for hot paths.
 
-## Limit a single route
+## Single route only
 
-Login and captcha endpoints often need a tighter cap than the site-wide one. Mount `rateLimit()` on that route next to `body()`.
+Login / OTP—mount on route `mount` beside `body()`:
 
 ```typescript
 import { body } from '@aomex/web';
@@ -88,17 +101,18 @@ router.post('/login', {
 });
 ```
 
-## Multi-replica production: Redis
+## Production replicas: Redis
 
-If every pod still uses the default memory store, each instance counts alone and the total quota multiplies. For shared counts, switch to `@aomex/rate-limit-redis-store`.
+Memory store per Pod doubles quotas. `RateLimitRedisStore` shares counts.
 
-Pass `RedisOptions` only (`host` / `port`, …)—not an already-built `Redis` instance. `ioredis` ships with the package; you do not add it separately. The store `lazyConnect`s; `rateLimit()` registers connect / disconnect via [`registerLifecycle`](/en/core/service#lifecycle-hooks).
+Pass `RedisOptions` only—not a built `Redis` instance. `ioredis` bundled. `lazyConnect` via [`registerLifecycle`](/en/core/service#lifecycle-hooks).
 
 ```typescript
 import { RateLimitRedisStore } from '@aomex/rate-limit-redis-store';
 
 rateLimit({
-  store: new RateLimitRedisStore({ // [!code highlight]
+  store: new RateLimitRedisStore({
+    // [!code highlight]
     host: '127.0.0.1',
     port: 6379,
   }),
@@ -114,16 +128,16 @@ rateLimit({
 });
 ```
 
-You can also import the default memory store explicitly from `@aomex/rate-limit/memory`; shutdown clears in-process counts. Custom stores implement atomic `getAndSet` on `RateLimitStore`; override `onInit` / `onDestroy` when you need connect / disconnect (`rateLimit()` registers them). Follow the type definitions.
+Explicit memory: `@aomex/rate-limit/memory`; cleared on shutdown. Custom store: atomic `getAndSet`; optional `onInit` / `onDestroy`—see types.
 
 ::: tip
-With Nginx in production: **prefer** `limit_req` (and similar) for IP / connection limits; leave the app layer for login, SMS, and per-key quotas. Do not stack the same tight IP cap on both gateway and app until you false-positive yourself.
+With Nginx: **prefer** `limit_req` for IP; app layer for login/SMS/key quotas—do not stack identical tight IP limits.
 :::
 
-## Next
+## Next steps
 
-- Honeypot / error tallies / IP blocks: [Abuse protection](/en/plugins/abuse)
-- WebSocket inbound message limits: [Rate limiting (WebSocket)](/en/websocket/rate-limit)
-- Real client IP (rate-limit key): `proxyIP` on [Web entry](/en/web/)
+- Honeypot / counters / IP ban: [Abuse protection](/en/plugins/abuse)
+- WebSocket message limits: [Rate limit (WebSocket)](/en/websocket/rate-limit)
+- Real IP: [Web app entry](/en/web/) `proxyIP`
 - Identity: [Auth](/en/plugins/auth)
-- Error shape: [Error format](/en/web/errors)
+- Errors: [Error format](/en/web/errors)

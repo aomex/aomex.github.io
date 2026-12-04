@@ -57,7 +57,24 @@ Console 落盘（`openapi()` / `pnpm aomex openapi`）同样接收 `docs`，字�
 
 ## 在路由里写
 
-单条 operation 的长说明写在方法级 `docs.description`；`summary` 给列表用的短句。Router 级也可写 `deprecated` 等，与方法级浅合并。
+单条 operation 的长说明写在方法级 `docs.description`；`summary` 给列表用的短句。Router 级也可写 `deprecated` 等，与方法级浅合并。整文件准备下线时，在 `new Router` 上标一次即可让该文件里所有 operation 在 UI 里显示删除线：
+
+```typescript
+export const router = new Router({
+  prefix: '/legacy',
+  docs: {
+    tags: ['Legacy'],
+    deprecated: true,
+  },
+});
+
+router.get('/ping', {
+  docs: { summary: '旧版心跳（请改用 /v2/ping）' },
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
 
 ```typescript
 import { response, Router } from '@aomex/web';

@@ -110,6 +110,51 @@ export const traceId = middleware.web<{
 
 [OpenAPI の生成](/ja/openapi/) を再実行するか Swagger を開く：このミドルウェアを載せた operation に `X-Trace-Id` が見えるはずです。フック内の構造ミスは `pnpm start` では出にくい — 生成結果で確認してください。
 
+### onDocument：ドキュメント全体を触る
+
+認証方式やグローバル `components` など**全 operation 共通**のブロックは、ルートスキャン前に `onDocument` で Document へ書き込みます：
+
+```typescript
+export const bearerOpenapi = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    onDocument(document) {
+      document.components ||= {};
+      document.components.securitySchemes = {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      };
+    },
+  },
+});
+```
+
+### postMethod：他の注入のあとで operation を直す
+
+`postMethod` は**同一 operation**上で、ルート `response()` や `formatError` などのあとに実行されます。優先順を争わず共通フィールドを足すのに向きます。例：各 operation に同じデフォルト security（キー名は自分の `securitySchemes` に合わせる）：
+
+```typescript
+export const defaultBearerSecurity = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    postMethod(methodItem) {
+      if (!methodItem.security) {
+        methodItem.security = [{ bearerAuth: [] }];
+      }
+    },
+  },
+});
+```
+
+グローバル `mount` に載せると、スキャンされた operation すべてで `postMethod` が走ります——一部のルートだけに効かせたいなら、そのルートの `mount` に移してください。
+
 ::: tip
 ランタイムで**何もしない**ミドルウェアがドキュメントだけのためなら、ルートの `docs` やジェネレータ設定で足せないか先に検討 — 空の 1 層は mount を読みにくくします。
 :::

@@ -4,17 +4,17 @@ outline: deep
 
 # Generate AsyncAPI
 
-OpenAPI describes HTTP APIs; realtime channels use **AsyncAPI**. You already declare shapes with `payload()` / `emit()` on Channels—the generator scans those into an AsyncAPI 3.x document for frontends, partners, or [AsyncAPI UI](/en/asyncapi/asyncapi-ui).
+OpenAPI describes HTTP; realtime channels use **AsyncAPI**. On Channels you already declare shapes with `payload()` / `emit()`—the generator scans those into AsyncAPI 3.x for frontend, partners, or [AsyncAPI UI](/en/asyncapi/asyncapi-ui).
 
-Events without payload / emit leave empty sections in the doc. The service still runs; the contract is just incomplete, and integrators have to guess.
+Events without payload / emit leave empty sections in the doc. The service still runs; the contract is incomplete and partners must guess.
 
 ```bash
 pnpm add @aomex/asyncapi-generator
 ```
 
-## Declare the full contract on Channels first
+## Declare the contract on Channels first
 
-Inbound via `payload()`, outbound via `emit()`. Runtime validation, type narrowing, and docs share one source—change once, both sides move.
+Inbound: `payload()`. Outbound: `emit()`. Runtime validation and narrowing share the same source—change once, both update.
 
 ```typescript
 // src/channels/chat.channel.ts
@@ -31,7 +31,7 @@ channel.on('chat.send', { // [!code focus:18]
     }),
     emit({
       event: 'chat.message',
-      description: 'Chat message in the room',
+      description: 'Chat message in room',
       data: {
         from: rule.string(),
         text: rule.string(),
@@ -48,9 +48,9 @@ channel.on('chat.send', { // [!code focus:18]
 });
 ```
 
-## Generate from a script
+## Generate in a script
 
-`generateAsyncapi` takes a Channel directory (or instance array). You must set `docs.asyncapi` yourself (`3.0.0` or `3.1.0`)—the generator will not guess:
+`generateAsyncapi` accepts a Channel directory (or instance array). You must set `docs.asyncapi` (`3.0.0` or `3.1.0`)—the generator does not guess:
 
 ```typescript
 import { writeFile } from 'node:fs/promises';
@@ -67,7 +67,7 @@ const document = await generateAsyncapi({ // [!code focus:8]
 await writeFile('asyncapi.json', JSON.stringify(document, null, 2));
 ```
 
-To fill fields the generator does not own (e.g. `servers`), mutate the Document in `fix`:
+Patch fields the generator does not own (e.g. `servers`) in `fix`:
 
 ```typescript
 await generateAsyncapi({
@@ -88,9 +88,9 @@ await generateAsyncapi({
 });
 ```
 
-## Write to disk from Console (for CI)
+## Console to disk (for CI)
 
-Same pattern as OpenAPI: mount on `ConsoleApp`, run one terminal command. Default `commandName` is `asyncapi`; default `saveToFile` is `asyncapi.json`—or use `.yaml` / `.yml` (format follows the extension).
+Same pattern as OpenAPI: mount on `ConsoleApp`, run one terminal command. Default `commandName` is `asyncapi`; default `saveToFile` is `asyncapi.json`, or `.yaml` / `.yml` (format by extension).
 
 ```typescript
 import { asyncapi } from '@aomex/asyncapi-generator';
@@ -120,10 +120,49 @@ pnpm aomex asyncapi
 # or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
 ```
 
-The terminal spins through a few steps (find files → parse → save → validate). Prefer `generateAsyncapi` above when calling from your own scripts—no spinner, easier assertions.
+For human diff or YAML-only repos, set `saveToFile` to `.yaml` / `.yml` (same rules as OpenAPI disk export):
 
-## Next
+```typescript
+asyncapi({
+  commandName: 'asyncapi',
+  channels: './src/channels',
+  saveToFile: 'asyncapi.yaml',
+  docs: {
+    asyncapi: '3.1.0',
+    info: { title: 'Realtime', version: '1.0.0' },
+  },
+});
+```
 
-- [AsyncAPI UI](/en/asyncapi/asyncapi-ui) — browse the document in a browser
-- [Outbound emit](/en/websocket/emit) / [Inbound payload](/en/websocket/payload)
-- [Event channels](/en/websocket/channel)
+Multiple Channel trees → mount `asyncapi()` multiple times with different `commandName` and `saveToFile`:
+
+```typescript
+mount: [
+  asyncapi({
+    commandName: 'asyncapi:public',
+    channels: './src/channels/public',
+    saveToFile: 'asyncapi-public.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Public WS', version: '1.0.0' } },
+  }),
+  asyncapi({
+    commandName: 'asyncapi:admin',
+    channels: './src/channels/admin',
+    saveToFile: 'asyncapi-admin.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Admin WS', version: '1.0.0' } },
+  }),
+  commanders('./src/commanders'),
+],
+```
+
+```bash
+pnpm aomex asyncapi:public
+pnpm aomex asyncapi:admin
+```
+
+The CLI may show spinner steps (find → parse → save → validate). Prefer `generateAsyncapi` in your own scripts for assertions without spinner.
+
+## Next steps
+
+- [AsyncAPI UI](/en/asyncapi/asyncapi-ui) — browse in the browser
+- Outbound [emit](/en/websocket/emit) / inbound [payload](/en/websocket/payload)
+- [Event routing](/en/websocket/channel)

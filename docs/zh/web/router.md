@@ -102,20 +102,51 @@ router.get('/:id', {
 
 最终路径 = prefix + 注册时的 uri（多余斜杠会归一）。联调 404 时别只看 `router.get('/:id')`，要先拼上 prefix 全路径。
 
-OpenAPI 按域分组用 `Router({ docs: { tags: ['User'] } })`；单路由 `docs.summary` 可覆盖。
+OpenAPI 按域分组、标废弃接口时，分别在 **Router 构造** 和 **单条路由** 上写 `docs`（路由级 tags / deprecated 会合并进每条 operation）：
+
+```typescript
+export const router = new Router({
+  prefix: '/users',
+  docs: { tags: ['User'] }, // [!code highlight]
+});
+
+router.get('/legacy-list', {
+  docs: { deprecated: true, summary: '请改用 /users' }, // [!code highlight]
+  action: async (ctx) => {
+    ctx.send([]);
+  },
+});
+```
+
+单路由的 `docs.summary` 会覆盖同组默认标题；详见 [Tags 分组](/zh/openapi/tags)。
 
 ## 路由级 mount
 
 路由级 `Router({ mount: [...] })` 把中间件挂在整个文件的所有方法上：整组都要登录、记审计、或统一挂 query 默认值时用这个入口，比在每个 `router.get` 里重复 mount 省事。
 
-整文件都要登录、审计时：
+整文件都要登录、审计，或统一挂上分页默认值时，在 `Router({ mount })` 里写一次即可：
 
 ```typescript
-new Router({
+import { rule } from '@aomex/common';
+import { query, Router } from '@aomex/web';
+
+export const router = new Router({
   prefix: '/admin',
-  mount: [auth.authenticate('bearer')],
+  mount: [ // [!code focus:4]
+    auth.authenticate('bearer'),
+    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+  ],
+});
+
+router.get('/users', {
+  action: async (ctx) => {
+    const { page, pageSize } = ctx.query;
+    ctx.send(await listUsers(page, pageSize));
+  },
 });
 ```
+
+本文件里每条路由的 action 都会带上 `ctx.query.page` / `ctx.query.pageSize`（已是 number）；单条路由若要另一套分页，再在方法级 mount 里覆盖或叠挂。
 
 路由级 mount 对该文件内**所有**方法生效；公开接口和要登录的接口别挤在同一 Router 里——公开页拆文件，或改方法级 mount / skip。
 
@@ -202,6 +233,16 @@ QUERY 请求**必须**带 `Content-Type`（RFC 要求），否则框架直接 **
 ```typescript
 router.customize(['GET', 'POST'], '/webhook', {
   // [!code highlight]
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
+
+`all` 接受框架支持的**全部**动词（含 `GET` / `HEAD` / `QUERY` / `POST` / `PUT` / `PATCH` / `DELETE`），同一路径一套 mount / action 时省得逐个注册：
+
+```typescript
+router.all('/health', {
   action: async (ctx) => {
     ctx.send({ ok: true });
   },

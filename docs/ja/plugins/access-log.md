@@ -14,7 +14,7 @@ pnpm add @aomex/access-log
 
 ## routers の前に載せる
 
-`httpAccessLog()` は `routers` の**前**に置く。玉ねぎ一通り終わったあと 1 行書く。404 や検証 400 も記録される。後ろすぎると、所要時間や早期 return が「全站監査」と揃わない。
+`httpAccessLog()` は `routers` の**前**に置く。玉ねぎ一通り終わったあと 1 行書く。404 や検証 400 も記録される。後ろすぎると、所要時間や早期 return が「サイト全体の監査」と揃わない。
 
 ```typescript
 import { httpAccessLog } from '@aomex/access-log';
@@ -35,7 +35,7 @@ const app = new WebApp({
 何も渡さないと既定でコンソールへ、だいたい combined 風：ip、method、url、statusCode、duration、contentLength。ローカル直結ならこれで十分。遅いルートを追うときは [応答時間](/ja/plugins/response-time) も足す。
 
 ::: warning
-routers の**後ろ**に載せると、鎖全体の所要時間や早期 404 が「全站監査」と合わないことがある。
+routers の**後ろ**に載せると、鎖全体の所要時間や早期 404 が「サイト全体の監査」と合わないことがある。
 :::
 
 ## 形式を変え、ファイルに落とす
@@ -59,11 +59,21 @@ httpAccessLog({
 });
 ```
 
-空の `transports` や `disabled: true` はアクセスログをオフにするのと同じ。本番に Nginx があるときは**優先**してゲートウェイの `access_log`。カスタム token が要る、または前段が無いときだけアプリ層で落盤 / 収集し、業務ログと分ける。
+前段に Nginx があり、アプリ層の行が要らないときは、既定のコンソール出力を残したままにしない——次のどちらかで十分（ミドルウェアは `next()` だけして行を書かない）：
 
-## userId を載せる
+```typescript
+httpAccessLog({ transports: [] });
+```
 
-行は `await next()` の**あと**に書くので、内側の認証が付けた `ctx.auth` はだいたい読める。`customTokens` で業務フィールドを `format` に差し込む。コールバックが受け取るのは完全な `WebContext`。
+```typescript
+httpAccessLog({ disabled: true });
+```
+
+本番で Nginx があるときは**優先**してゲートウェイの `access_log` を使う。カスタム token が要る、または前段にプロキシが無いときだけアプリ層で落とす／収集に流し、業務ログとは分離する。
+
+## userId を行に載せる
+
+ログは `await next()` の**後**に書くため、内側の認証で付いた `ctx.auth` は通常読める。`customTokens` で `format` に業務フィールドを差し込む。コールバックにはフルの `WebContext` が渡る。
 
 ```typescript
 httpAccessLog({
@@ -76,12 +86,12 @@ httpAccessLog({
 });
 ```
 
-よく [応答時間](/ja/plugins/response-time) と組む：ヘッダーの `X-Response-Time` はクライアント / ゲートウェイ向け、ログの duration は収集基盤向け。
+[応答時間](/ja/plugins/response-time) と併用することも多い。ヘッダの `X-Response-Time` はクライアント／ゲートウェイ向け、ログの duration は収集基盤向け。
 
-アクセスログはトラフィックと所要時間向き。**機密操作の唯一の監査にしない**——注文や権限変更は業務ログや監査表に書く。
+アクセスログはトラフィックと所要時間の把握向け。**機微な操作の唯一の監査**にはしない——注文や権限変更は業務ログや監査テーブルへ。
 
 ## 次のステップ
 
-- 応答ヘッダーの所要時間：[応答時間](/ja/plugins/response-time)
-- WebSocket の接続 / メッセージアクセスログ：[アクセスログ（WebSocket）](/ja/websocket/access-log)
-- レベル付き出口 / requestId：[ログ](/ja/core/logger)
+- 応答ヘッダの所要時間：[応答時間](/ja/plugins/response-time)
+- WebSocket の接続／メッセージアクセスログ：[アクセスログ（WebSocket）](/ja/websocket/access-log)
+- レベル別出力／requestId：[ログ](/ja/core/logger)

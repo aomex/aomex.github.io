@@ -96,7 +96,25 @@ csrf({
 });
 ```
 
-只读 Header + Cookie，**不读 body**，和 `body()` 解析互不干扰。默认不校验的方法是 GET / HEAD / OPTIONS / QUERY；极少需要改 `ignoreMethods`。
+只读 Header + Cookie，**不读 body**，和 `body()` 解析互不干扰。
+
+默认不校验 CSRF 的方法是 GET / HEAD / OPTIONS / QUERY。若你希望 **PUT 也当「安全方法」**（只签发 Cookie、不要求头），或反过来连 GET 也要带头，用 **`ignoreMethods`** 覆盖整份列表（传了就不再叠加默认值）：
+
+```typescript
+// PUT 也不校验头（仍会签发 / 沿用 Cookie）
+csrf({
+  ignoreMethods: ['GET', 'HEAD', 'OPTIONS', 'QUERY', 'PUT'], // [!code highlight]
+});
+```
+
+```typescript
+// 连 GET 也要求 Cookie 与头一致（测试或特殊网关）；空数组 = 所有方法都校验
+csrf({
+  ignoreMethods: [], // [!code highlight]
+});
+```
+
+绝大多数站点保持默认即可；放行 webhook 请用上面的 `ignore`，不要把写方法整批塞进 `ignoreMethods`。
 
 ## 相关
 

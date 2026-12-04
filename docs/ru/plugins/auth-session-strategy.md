@@ -4,18 +4,18 @@ outline: deep
 
 # Стратегия Session
 
-Состояние входа в браузере лежит в **HttpOnly Cookie**: в Cookie только непрозрачный `sessionId`, данные пользователя — в адаптере `@aomex/cache` (memory / Redis). Для кросс-доменного SPA нужны и [CORS](/ru/plugins/cors) (с Cookie), и [CSRF](/ru/plugins/csrf) (против кросс-сайтовой записи) — без куска либо сессия не доедет, либо чужой сайт сможет ею злоупотребить.
+Сессия в **HttpOnly Cookie**: в cookie только непрозрачный `sessionId`, данные пользователя в общем [`Caching`](/ru/core/cache) (memory / Redis). Для cross-origin SPA нужны [CORS](/ru/plugins/cors) с cookie и [CSRF](/ru/plugins/csrf) — иначе сессия не доедет или POST с чужого сайта пройдёт с вашими cookie.
 
-Подходит для «свой или доверенный фронт + сессию можно гасить на сервере в любой момент»; чисто мобильные / машинные вызовы чаще идут через [Bearer](/ru/plugins/auth-bearer-strategy) или [JWT](/ru/plugins/auth-jwt-strategy).
+Подходит для same-site / доверенного фронта и отзыва на сервере; мобильные клиенты и machine-to-machine — [Bearer](/ru/plugins/auth-bearer-strategy) или [JWT](/ru/plugins/auth-jwt-strategy).
 
 ## Установка
 
-Стратегия Session идёт с основным `@aomex/auth`; для хранения сессии ещё `@aomex/cache` (и Redis-адаптер в проде). Для кросс-доменных Cookie — CORS / CSRF.
+Session в `@aomex/auth`; хранилище — `@aomex/cache` (+ Redis в проде). Cross-origin — CORS / CSRF.
 
 ```bash
 pnpm add @aomex/auth @aomex/cache
-# 跨域 Cookie：pnpm add @aomex/cors @aomex/csrf
-# 多实例共享会话：pnpm add @aomex/cache-redis-adapter
+# Cross-origin cookie: pnpm add @aomex/cors @aomex/csrf
+# Общая сессия на несколько инстансов: pnpm add @aomex/cache-redis-adapter
 ```
 
 ```typescript
@@ -24,13 +24,13 @@ import { AuthSessionStrategy } from '@aomex/auth/session';
 
 ## Сначала CORS и CSRF
 
-Кросс-доменный фронт с Cookie требует от браузера:
+Cross-origin с cookie в браузере:
 
-1. Запрос с `credentials: 'include'` (или XHR `withCredentials`)
-2. В ответе `Access-Control-Allow-Credentials: true` и `Access-Control-Allow-Origin` — **конкретный домен** (не `*`)
-3. Запросы записи с CSRF-заголовком, иначе чужая страница «одолжит» ваш Cookie для POST
+1. `credentials: 'include'` (или `withCredentials`)
+2. `Access-Control-Allow-Credentials: true` и **конкретный** `Access-Control-Allow-Origin` (не `*`)
+3. CSRF-заголовок на записывающие запросы
 
-При `credentials: true` **обязателен явный `origin`**, нельзя полагаться на дефолтное отражение безаргументного cors() — упадёт уже на старте. CSRF — double-submit Cookie: читаемый Cookie `csrfToken` совпадает с заголовком `x-csrf-token`.
+При `credentials: true` **обязателен явный `origin`** — без отражения по умолчанию, иначе ошибка при старте. CSRF: читаемый `csrfToken` + заголовок `x-csrf-token`.
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -42,7 +42,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:8]
+  mount: [
+    // [!code focus:8]
     cors({
       origin: 'https://app.example.com',
       credentials: true,
@@ -55,12 +56,12 @@ const app = new WebApp({
 ```
 
 ::: tip
-Локально на разных портах поставьте origin `http://localhost:5173` (или адрес вашего фронта), не `*`. Same-origin деплой (фронт и API один origin) может обойтись без cors(), но CSRF лучше оставить.
+Локально: `http://localhost:5173` (или ваш фронт), не `*`. Same-origin можно без cors(), CSRF всё равно желателен.
 :::
 
-Порядок: cors → csrf → routers. Оба **перед** routers, иначе ошибочные ответы не получат CORS / свежий CSRF Cookie.
+Порядок: cors → csrf → routers; оба **до** routers, чтобы ошибки несли CORS и свежий CSRF cookie.
 
-Типичный запрос изменения данных с фронта:
+Типичный запрос с фронта:
 
 ```typescript
 const csrfToken = document.cookie
@@ -79,11 +80,11 @@ await fetch('https://api.example.com/api/posts', {
 });
 ```
 
-Безопасные методы вроде GET по умолчанию CSRF не проверяют; при первом визите выдаётся Cookie `csrfToken` (`HttpOnly=false`, JS может читать). Детали: [CSRF](/ru/plugins/csrf).
+GET по умолчанию без проверки CSRF; при первом визите выдаётся `csrfToken` (`HttpOnly=false`). Подробнее: [CSRF](/ru/plugins/csrf).
 
 ## store, cookie и onLoaded
 
-`cookie.maxAge` (секунды) обязателен и одновременно TTL кеша. `onLoaded` превращает Stored из cache в бизнес-личность; уже вышедший пользователь — `false` → **401**.
+`cookie.maxAge` (секунды) обязателен и задаёт TTL кэша. `onLoaded` превращает Stored в бизнес-идентичность; удалённый пользователь — `false` → **401**.
 
 ```typescript
 import { Auth } from '@aomex/auth';
@@ -101,7 +102,7 @@ const auth = new Auth({
       store: cache, // [!code highlight]
       cookie: {
         maxAge: 7 * 24 * 3600,
-        // 生产跨站前端常见：sameSite: 'none', secure: true
+        // Прод cross-site SPA: sameSite: 'none', secure: true
       },
       onLoaded: async (data: { userId: number }) => {
         const user = await findActiveUser(data.userId);
@@ -115,20 +116,59 @@ const auth = new Auth({
 });
 ```
 
-В проде или на нескольких инстансах — внешний адаптер вроде Redis, см. [Кеш](/ru/core/cache). Имя Cookie по умолчанию `sessionId`; у `setCookie` по умолчанию `httpOnly: true`, `sameSite: Strict` (кросс-сайт фронту нужен `'none'` и `secure`). `cookie.name` / `path` / `domain` выровняйте с доменом фронта.
+В проде / несколько инстансов — тот же `Caching` с Redis: [Кэш](/ru/core/cache).
 
-Чтобы активных пользователей реже выкидывало — `sliding`: при каждой успешной аутентификации продлевается TTL + Cookie. Свой префикс ключа кеша — `generateCacheKey` (по умолчанию `auth:session:${sessionId}`). `onAuthorize` пишите, когда нужен `authorize(роль)`.
+Имя cookie по умолчанию **`sessionId`**; `httpOnly: true`, `sameSite: 'strict'`. Cross-site SPA: `'none'` + `secure`, выровнять `name` / `path` / `domain`:
 
-## Логин, аутентификация, выход
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: {
+    // [!code focus:7]
+    maxAge: 7 * 24 * 3600,
+    name: 'sid',
+    path: '/',
+    domain: '.example.com',
+    sameSite: 'none',
+    secure: true,
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
 
-На маршрут логина **не** вешайте `authenticate`. `strategy.login(ctx, stored)` пишет кеш и ставит Cookie (новый `sessionId`; если в запросе уже был старый Cookie, после успешной записи старая сессия удаляется). На приватные интерфейсы — `authenticate('session')`, читайте `ctx.auth.session`.
+**`sliding`**: при каждой успешной аутентификации продлить TTL и cookie. **`generateCacheKey`** — свой префикс (дефолт `auth:session:${sessionId}`):
+
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: { maxAge: 7 * 24 * 3600 },
+  sliding: true, // [!code highlight]
+  generateCacheKey: (sessionId) => {
+    return `shop:session:${sessionId}`;
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
+
+`onAuthorize` для ролей — в полном примере выше.
+
+## Логин, доступ, выход
+
+На login **без** `authenticate`. `strategy.login(ctx, stored)` — кэш + cookie (новый `sessionId`; старая сессия удаляется). Приватные маршруты — `authenticate('session')`, читайте `ctx.auth.session`.
 
 ```typescript
 const session = auth.strategy('session');
 
 export const publicRouter = new Router({ prefix: '/api' });
 
-publicRouter.post('/login', { // [!code focus:12]
+publicRouter.post('/login', {
+  // [!code focus:12]
   mount: [body({ email: rule.email(), password: rule.string() })],
   action: async (ctx) => {
     const user = await verifyPassword(ctx.body);
@@ -163,30 +203,30 @@ privateRouter.get('/me', {
 После успеха:
 
 ```typescript
-ctx.auth.session // { sessionId: string; data: Loaded }
+ctx.auth.session; // { sessionId: string; data: Loaded }
 ```
 
-`data` — возврат `onLoaded`. `logout` чистит кеш и Cookie; `touch` только продлевает, не меняя содержимое. После повышения прав или чувствительной операции смените id через `regenerateSessionId(ctx)` (можно сразу передать новый Stored).
+`data` — возврат `onLoaded`. `logout` — очистка кэша и cookie; `touch` — только продление. После повышения прав — `regenerateSessionId(ctx)` (опционально новый Stored).
 
 ::: warning
-При кросс-домене фронт обязан `credentials: 'include'`, иначе браузер не приложит Cookie `sessionId` — выглядит как «логин успешен, сразу 401».
+Фронт обязан `credentials: 'include'`, иначе `sessionId` не уйдёт — «логин OK, сразу 401».
 :::
 
-## Выбор между Bearer / JWT
+## Session vs Bearer / JWT
 
-| | Session | Bearer / JWT |
-| --- | --- | --- |
-| Где учётные данные | HttpOnly Cookie | заголовок / локальное хранилище |
-| Кросс-домен | CORS credentials + часто CSRF | обычно только `Authorization` |
-| Отзыв | удалить кеш | Bearer — удалить сессию; JWT — короткий TTL / чёрный список |
-| Типичный клиент | браузерный SPA / админка | App, открытая платформа, сервис–сервис |
+|            | Session                         | Bearer / JWT                         |
+| ---------- | ------------------------------- | ------------------------------------ |
+| Где credential | HttpOnly Cookie             | Заголовок / localStorage             |
+| Cross-origin | CORS credentials + часто CSRF | Обычно только `Authorization`        |
+| Отзыв      | Удалить из кэша                 | Bearer — удалить сессию; JWT — TTL / blacklist |
+| Клиенты    | Браузер SPA / админка           | App, open API, service-to-service    |
 
-Same-origin админка — предпочтительно Session; открытое API — Bearer или JWT. Общий вход: [Аутентификация](/ru/plugins/auth).
+Same-site админка — Session; open API — Bearer или JWT. Обзор: [Auth](/ru/plugins/auth).
 
-## Связанное
+## См. также
 
-- [Кросс-домен CORS](/ru/plugins/cors)
+- [CORS](/ru/plugins/cors)
 - [CSRF](/ru/plugins/csrf)
-- [Аутентификация](/ru/plugins/auth)
-- [Кеш](/ru/core/cache)
-- [Стратегия Bearer](/ru/plugins/auth-bearer-strategy)
+- [Auth](/ru/plugins/auth)
+- [Кэш](/ru/core/cache)
+- [Bearer](/ru/plugins/auth-bearer-strategy)

@@ -2,9 +2,9 @@
 outline: deep
 ---
 
-# 非同期リンクトレース
+# 非同期トレース
 
-アクセスログは「このリクエストが 800ms」としか教えてくれない。**どの await が時間を食ったか**を、このリクエスト内で木にまとめる——遅い API の切り分けや、Service 内の一連の IO の分解に向く。日常の CRUD でデフォルト依存する必要はない。標準の分散トレースなら OpenTelemetry。本パッケージはより軽く、アプリ内の障害切り分け向け。
+アクセスログは「このリクエストが 800ms」としか言わない。**どの await が時間を食ったか**を 1 リクエスト内で木にまとめたい——遅い API の切り分けや、Service 内の IO 連鎖の内訳向け。日常の CRUD でデフォルト依存にする必要はない。標準の分散トレースなら OpenTelemetry を検討。本パッケージは軽量でアプリ内トラブルシュート寄り。
 
 ```bash
 pnpm add @aomex/async-trace
@@ -12,7 +12,7 @@ pnpm add @aomex/async-trace
 
 ## リクエスト全体を包む
 
-`traceMiddleware` を `WebApp.mount`（または特定の Router グループ）に載せる。リクエストごとに根ノードを開き、第 2 引数はリクエスト終了後のコールバック。「遅いリクエストだけ」ログに載せるときに向く。
+`traceMiddleware` を `WebApp.mount`（または特定の Router 群）に載せる。各リクエストでルートノードが開く。第 2 引数はリクエスト終了後のコールバックで、「遅いものだけログ」に向く。
 
 ```typescript
 import { asyncTrace, traceMiddleware } from '@aomex/async-trace';
@@ -34,17 +34,17 @@ const app = new WebApp({
 });
 ```
 
-載せたあと、Web コンテキストは **AsyncTraceMiddlewareProps** をマージする。リクエスト内では `ctx.asyncTrace.record` が使える（具体フィールドは型ヒントに従う）。載せずに `ctx.asyncTrace` を期待しても、型にも実行時にも根レコードは出ない。ミドルウェアを載せるか、局所の `traceBlock` だけ使う。
+載せたあとは Web コンテキストに **AsyncTraceMiddlewareProps** がマージされる。リクエスト内で `ctx.asyncTrace.record` が使える（詳細は型ヒントどおり）。ミドルウェア無しで `ctx.asyncTrace` を期待すると、型も実行時もルート記録は無い。載せるか、局所の `traceBlock` だけ使う。
 
-`traceMiddleware` は **mixin** ミドルウェアで、`middleware.web` 専用ファクトリではないが、Web mount にそのまま入れられる。Console / command mount にも載せられる。特定グループの API だけ遅く、サイト全体のオーバーヘッドを避けたいときは、その Router の mount に載せればよい。
+`traceMiddleware` は **mixin** ミドルウェアで、`middleware.web` 専用ファクトリではないが、そのまま Web mount に入れられる。Console / command mount にも同様。一部 API だけ遅い、サイト全体のオーバーヘッドを避けたいときは、その Router の mount だけに載せる。
 
 ::: warning
-本番で全量スタックを出し、しきい値なしだと実行時コストがある。callback で duration やサンプリングに合わせてログシステムへつなぐ。
+本番でスタックを全件、閾値無しで出すと実行時コストがかかる。callback で duration やサンプリングを切ってログ基盤へ送る。
 :::
 
-## Service でホットスポットを分ける
+## Service 内でホットスポットを分割
 
-リクエスト全体では総所要時間しか見えない。「どの DB 照会が遅いか」を分けるには、Service で `traceBlock` に一段の await を包む。入れ子になると `toStack` はインデント構造で出る。
+全リクエストでは合計時間しか見えない。「どの DB 問い合わせが遅いか」は Service で `traceBlock` が await 塊を包む。ネストすると `toStack` はインデント構造になる。
 
 ```typescript
 import { traceBlock } from '@aomex/async-trace';
@@ -58,7 +58,7 @@ async loadUser(id: number) {
 }
 ```
 
-クラスメソッドに複数 await があるときは、手書き `traceBlock` よりデコレータの方がきれい。label 未指定時のデフォルトはだいたい `ClassName.methodName` で、スタックが見やすい：
+クラスメソッドで await が複数あるときは、手書き `traceBlock` よりデコレータがすっきりする。label を渡さないと既定は `ClassName.methodName` 付近で、スタック上も識別しやすい：
 
 ```typescript
 import { traceMethod } from '@aomex/async-trace';
@@ -71,11 +71,40 @@ class UserService {
 }
 ```
 
-`asyncTrace.run(label, callback)` は、すでに開いている木の中に子ノードを足す。レコードにはだいたい label、duration、parent / children、error などがある——障害切り分けでは duration と label を見れば足りることが多い。
+`asyncTrace.run(label, callback)` は既に開いている木の子ノードを開く。サイト全体 `traceMiddleware` なしで、一部ロジックだけ剖分するときも単独で使える（コールバックに子ノード `id` が渡り、`getRecord` と照合しやすい）：
 
-[@aomex/access-log](/ja/plugins/access-log) と補完関係：アクセスログは総所要時間、リンクトレースは子ステップを分ける。本パッケージは OpenTelemetry などの分散 trace の代わりにはならない。サービス横断は標準方式が必要。
+```typescript
+import { asyncTrace } from '@aomex/async-trace';
+
+router.get('/report', {
+  action: async (ctx) => {
+    const data = await asyncTrace.run('build-report', async () => {
+      const summary = await loadSummary();
+      const details = await asyncTrace.run('load-details', async () => {
+        return loadDetails();
+      });
+      return { summary, details };
+    });
+    ctx.send(data);
+  },
+});
+```
+
+リクエスト終了時や遅いパスの callback で `AsyncTraceRecord[]` を得たら、`toStack` でインデントテキストにしてログへ（第 2 引数は子のインデント空白数、既定 `4`）：
+
+```typescript
+traceMiddleware('request', (record) => {
+  if (record.duration > 500) {
+    void logger.warn(asyncTrace.toStack([record]));
+  }
+});
+```
+
+記録には label、duration、parent / children、error など——多くの切り分けでは duration と label だけで足りる。
+
+[@aomex/access-log](/ja/plugins/access-log) と補完関係。アクセスログは合計時間、トレースは子ステップ。OpenTelemetry 等の分散 trace の代替ではない。サービス横断は標準手段を使う。
 
 ## 関連
 
-- ミドルウェア順：[Web アプリ](/ja/web/)、[カスタムミドルウェア](/ja/advanced/middleware)
-- ログに requestId を載せる：[ログ · withBindings](/ja/core/logger#リクエスト単位のコンテキストwithbindings)
+- ミドルウェアの順序：[Web アプリ](/ja/web/)、[カスタムミドルウェア](/ja/advanced/middleware)
+- requestId 付きログ：[ログ · withBindings](/ja/core/logger#リクエスト単位のコンテキストwithbindings)

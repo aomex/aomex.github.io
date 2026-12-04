@@ -26,7 +26,8 @@ import { logger } from '@/services/logger.service';
 const app = new ConsoleApp({
   logger,
   language: 'zh-CN',
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     crons({
       commanders: './src/commanders', // [!code highlight]
       port: 9786,
@@ -48,7 +49,8 @@ import { cron } from '@aomex/cron';
 
 export const commander = new Commander();
 
-commander.create('report:daily', { // [!code focus:6]
+commander.create('report:daily', {
+  // [!code focus:6]
   mount: [cron('0 9 * * *')], // [!code highlight]
   action: async (ctx) => {
     await sendReport();
@@ -56,7 +58,32 @@ commander.create('report:daily', { // [!code focus:6]
 });
 ```
 
-字串寫法等價 `{ time: '...' }`（五段從分起，或六段含秒）。也可用欄位組合：`minute` / `hour` / `dayOfMonth` 等。
+字串寫法等價 `{ time: '...' }`（五段從分起，或六段含秒）。不想記整段表示式時，用欄位組合（未寫的欄位按 `*` / 秒位預設 `0`）：
+
+```typescript
+commander.create('heartbeat', {
+  mount: [
+    cron({
+      // [!code focus:4]
+      minute: '*/15',
+      hour: '9-17',
+      dayOfWeek: '1-5', // 周一到周五，工作时段每 15 分钟
+    }),
+  ],
+  action: async () => {
+    await ping();
+  },
+});
+```
+
+同一計劃允許**多趟重疊跑**（例如吞吐型匯出）時把 `concurrent` 調大，或設 `'infinity'`：
+
+```typescript
+cron({
+  time: '0 * * * *',
+  concurrent: 'infinity', // [!code highlight]
+});
+```
 
 執行：程序常作為常駐服務；也可只靠 aomex CLI 手跑同一條指令做排障。`crons()` 還會註冊管控類子命令（如 `cron:stats`、`cron:stop` 等，以包內 `--help` 為準）。
 
@@ -70,13 +97,32 @@ commander.create('report:daily', { // [!code focus:6]
 
 每次呼叫 `isAlive()` / `isCurrentEpoch()` 還會把下面的**卡住超時**倒計時從現在重新算一遍（返回值本身不影響續期）——半永久迴圈只要還在查存活，就不會被預設超時誤殺。
 
+定時任務裡打審計日誌時，可以直接讀這三個 `Date`（手跑 CLI 時它們通常都接近 `now`）：
+
+```typescript
+import { logger } from '@/services/logger.service';
+
+commander.create('report:daily', {
+  mount: [cron('0 9 * * *')],
+  action: async (ctx) => {
+    logger.info({
+      scheduleTime: ctx.cron.scheduleTime.toISOString(),
+      executionTime: ctx.cron.executionTime.toISOString(),
+      nextScheduleTime: ctx.cron.nextScheduleTime.toISOString(),
+    });
+    await sendReport();
+  },
+});
+```
+
 ### isAlive()：半永久迴圈要聽停
 
 消費佇列、輪詢外部狀態這類「一直轉到有人喊停」的邏輯，用 `while (ctx.cron.isAlive())`。運維執行 `cron:stop` 後會變 `false`，迴圈應退出；不查的話子程序可能空轉到你手動殺，也可能拖到卡住超時被強制終止。
 
 ```typescript
 action: async (ctx) => {
-  while (ctx.cron.isAlive()) { // [!code highlight]
+  while (ctx.cron.isAlive()) {
+    // [!code highlight]
     await drainQueue();
   }
 };
@@ -89,7 +135,8 @@ action: async (ctx) => {
 ```typescript
 action: async (ctx) => {
   for (const chunk of chunks) {
-    if (!ctx.cron.isCurrentEpoch()) { // [!code highlight]
+    if (!ctx.cron.isCurrentEpoch()) {
+      // [!code highlight]
       break;
     }
     await processChunk(chunk);
@@ -97,11 +144,43 @@ action: async (ctx) => {
 };
 ```
 
-## 防重疊與定時帶參
+## 防重疊：concurrent 與 waitingTimeout
 
-長任務預設 `concurrent: 1`：上一輪還沒跑完，新到點的觸發會進等待池，超時（預設 `10s`，可用 `waitingTimeout` 調成毫秒數或 `1m` 這類時長；`0` 表示不等待）後丟掉，避免疊車。需要不同時間點允許重疊時再把 `concurrent` 調大，或設 `'infinity'`。
+長任務預設 **`concurrent: 1`**：上一輪還沒跑完，新到點的觸發會進等待池，不斷嘗試搶槽；搶不到就等到 **`waitingTimeout`** 後丟掉，避免疊車。需要不同時間點允許重疊時再把 `concurrent` 調大，或設 `'infinity'`。
 
-定時跑還要帶 CLI 引數時，用 `args`——會再走一遍與手敲相同的 [options()](/zh-TW/console/options) 校驗，欄位名必須對齊：
+`waitingTimeout` 預設 **`10s`**，可寫毫秒數或 `30s` / `1m` 這類時長；**`0` 表示不等待**（搶不到立刻丟）。它管的是「等執行權」，不是子程序跑多久——跑多久見下面的 [stuckTimeout](#卡住超時-stucktimeout)。
+
+上一輪經常略超點、希望新觸發多等一會兒時：
+
+```typescript
+commander.create('reconcile', {
+  mount: [
+    cron({
+      // [!code focus:5]
+      time: '*/5 * * * *',
+      concurrent: 1,
+      waitingTimeout: '30s', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await reconcile();
+  },
+});
+```
+
+明確不要排隊（到點搶不到就跳過）時：
+
+```typescript
+cron({
+  time: '0 * * * *',
+  concurrent: 1,
+  waitingTimeout: 0, // [!code highlight]
+});
+```
+
+## 定時帶參 args
+
+定時跑還要帶 CLI 引數時，用 **`args`**——會再走一遍與手敲相同的 [options()](/zh-TW/console/options) 校驗，欄位名必須對齊：
 
 ```typescript
 import { cron } from '@aomex/cron';
@@ -110,11 +189,10 @@ import { rule } from '@aomex/common';
 
 commander.create('export', {
   mount: [
-    cron({ // [!code focus:9]
+    cron({
+      // [!code focus:6]
       time: '0 2 * * *',
-      concurrent: 1,
-      waitingTimeout: '30s',
-      args: ['--out', '/data/nightly.csv', '--limit', '1000'],
+      args: ['--out', '/data/nightly.csv', '--limit', '1000'], // [!code highlight]
     }),
     options({
       out: rule.string(),
@@ -131,10 +209,13 @@ commander.create('export', {
 
 子程序跑太久還不退出（死迴圈、卡在某個 await、業務忘了查 `isAlive`）時，排程會按 **stuckTimeout** 強制收尾：到點先發 `SIGTERM`，仍不退出再 `SIGKILL`。計時從**子程序啟動**算起；必須大於 0，可寫毫秒或 `10m`、`1 hour` 這類時長。
 
+已知「這份報表最久 40 分鐘」時，顯式封頂，避免殭屍佔槽：
+
 ```typescript
 commander.create('report:hourly', {
   mount: [
-    cron({ // [!code focus:5]
+    cron({
+      // [!code focus:5]
       time: '0 * * * *',
       stuckTimeout: '45m', // [!code highlight]
     }),
@@ -145,13 +226,33 @@ commander.create('report:hourly', {
 });
 ```
 
-**不設定**時也有自動上限，避免殭屍子程序一直佔槽：
+半永久迴圈裡**每次** `isAlive()` / `isCurrentEpoch()` 都會把卡住倒計時從現在重算（返回值本身不影響續期）。所以只要迴圈還在查存活，就不會被預設 30 分鐘誤殺；停查或死鎖在 `await` 裡不再呼叫時，倒計時才會走到頭：
 
-| 情況 | 行為 |
-| ---- | ---- |
-| 排程間隔 **小於** 30 分鐘 | 從啟動起卡住超過 **30 分鐘** 才終止 |
-| 排程間隔 **≥** 30 分鐘 | 在**下次觸發前 10 秒**退出；搶到執行權時若已經進入這 10 秒，本輪放棄、**不啟**子程序並立刻放槽 |
-| 跑起來後調了 `isAlive()` / `isCurrentEpoch()`（仍未手寫 `stuckTimeout`） | 倒計時從現在起按 **30 分鐘** 重新算 |
+```typescript
+commander.create('queue:drain', {
+  mount: [
+    cron({
+      minute: '*',
+      stuckTimeout: '10m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    while (ctx.cron.isAlive()) {
+      // [!code highlight]
+      // 每次 isAlive 都续期；卡在 drainQueue 内部超过 10m 仍会被杀
+      await drainQueue();
+    }
+  },
+});
+```
+
+**不設定** `stuckTimeout` 時也有自動上限：
+
+| 情況                                                                     | 行為                                                                                           |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 排程間隔 **小於** 30 分鐘                                                | 從啟動起卡住超過 **30 分鐘** 才終止                                                            |
+| 排程間隔 **≥** 30 分鐘                                                   | 在**下次觸發前 10 秒**退出；搶到執行權時若已經進入這 10 秒，本輪放棄、**不啟**子程序並立刻放槽 |
+| 跑起來後調了 `isAlive()` / `isCurrentEpoch()`（仍未手寫 `stuckTimeout`） | 倒計時從現在起按 **30 分鐘** 重新算                                                            |
 
 業務結束後進程若還佔著事件迴圈不退出，排程也會另起一段強制終止（先警告再殺），與卡住超時是兩條線——正常 action 裡把活幹完並讓程序自然退出即可。
 
@@ -168,7 +269,8 @@ import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 crons({
   commanders: './src/commanders',
   port: 9786,
-  store: new Caching( // [!code highlight]
+  store: new Caching(
+    // [!code highlight]
     new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
   ),
 });
@@ -178,10 +280,10 @@ crons({
 多副本仍用預設記憶體 store 時，同一 cron 會在**每個**副本各觸發一次。本地單程序不必上 Redis。
 :::
 
-| 方式 | 什麼時候用 |
-| --- | --- |
-| 程序內 `@aomex/cron` | 與 `options()` 共用、要互斥與管控口 |
-| 系統 crontab 調 `aomex xxx` | 極簡定時、可接受無程序內搶鎖 |
+| 方式                        | 什麼時候用                          |
+| --------------------------- | ----------------------------------- |
+| 程序內 `@aomex/cron`        | 與 `options()` 共用、要互斥與管控口 |
+| 系統 crontab 調 `aomex xxx` | 極簡定時、可接受無程序內搶鎖        |
 
 ## 下一步
 

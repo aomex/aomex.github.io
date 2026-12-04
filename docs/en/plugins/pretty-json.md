@@ -4,15 +4,15 @@ outline: deep
 
 # Pretty JSON
 
-In development, view **indented JSON** in the browser instead of hunting fields in one long line. Off by default in production—otherwise response size grows a lot (especially costly on mobile), and public APIs shouldn’t grow the body via a query flag.
+In development, browsers show **indented JSON** instead of one long line. Off by default in production—body size grows a lot (especially mobile), and public APIs should not enlarge responses via query.
 
 ```bash
 pnpm add @aomex/pretty-json
 ```
 
-## Mount site-wide in development
+## Mount for development
 
-`prettyJson()` rewrites JSON responses to indented text **after** `await next()`; mount it on `WebApp.mount`. Turn it on locally by environment; use `enable: false` in production.
+`prettyJson()` runs **after** `await next()` and reformats JSON responses; add to `WebApp.mount`. Enable locally; production `enable: false`.
 
 ```typescript
 import { prettyJson } from '@aomex/pretty-json';
@@ -21,7 +21,7 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [ // [!code focus:7]
     prettyJson({
@@ -33,11 +33,18 @@ const app = new WebApp({
 });
 ```
 
-Ordinary WebMiddleware; no extra fields on ctx. When Content-Type is still JSON, the body becomes readable text from `JSON.stringify(..., null, spaces)`; object-mode readable streams use streaming stringify. Add `spaces: 4` if the team prefers 4 spaces (default `2`).
+Ordinary WebMiddleware; no extra ctx fields. When Content-Type stays JSON, body becomes `JSON.stringify(..., null, spaces)`; object-mode readable streams use streaming stringify. Default indent is `2` spaces; for 4 spaces:
 
-## Production on demand: only ?pretty
+```typescript
+prettyJson({
+  enable: true,
+  spaces: 4, // [!code highlight]
+});
+```
 
-When site-wide pretty can’t go to production, turn `enable` off and leave only the query switch: visit `/internal/debug/state?pretty` to indent. Don’t rely on this to inflate public routes.
+## Production on demand: `?pretty` only
+
+When full-site pretty is off, disable `enable` and keep the query switch—`/internal/debug/state?pretty` indents only then. Do not rely on this on public routes.
 
 ```typescript
 prettyJson({
@@ -46,15 +53,15 @@ prettyJson({
 });
 ```
 
-| Environment | Recommendation |
+| Environment | Suggestion |
 | --- | --- |
-| Local | `enable: true`, or only `?pretty` |
-| Production | `enable: false`; don’t let public routes grow responses via query |
+| Local | `enable: true`, or query only |
+| Production | `enable: false`; avoid public routes amplifying bodies |
 
-Pretty-printing large lists can make the body several times the compact JSON size and slow Postman too. Stacking with [Compress](/en/plugins/compress) saves a bit, but the root cause is still that pretty lengthened the body.
+Large lists with pretty can be several times compact JSON size; Postman may lag. [Compress](/en/plugins/compress) helps a bit but the root issue is longer body.
 
 ## Next steps
 
-- JSON response shape: [Constrain response](/en/web/response)
+- JSON response shape: [Constrain responses](/en/web/response)
 - Shrink size: [Compress](/en/plugins/compress)
-- Dev docs UI: [Swagger UI](/en/openapi/swagger-ui)
+- Dev doc UI: [Swagger UI](/en/openapi/swagger-ui)

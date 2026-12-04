@@ -107,6 +107,39 @@ clusterListen({
 
 `workers: 'max'` uses `os.availableParallelism()`; you can cap with e.g. `Math.min(4, availableParallelism())`. On `SIGINT` / `SIGTERM`, the primary `disconnect`s workers, waits for exit (then `SIGKILL` on timeout), then `process.exit`.
 
+Workers that exit unexpectedly are re-forked by default (`respawn: true`). For local “crash and stay down” or to cap restarts in production, set the policy in the same config; `onListening` / `onExit` run only on the **primary** for logging:
+
+```typescript
+clusterListen({
+  // [!code focus:14]
+  workers: 4,
+  respawn: true,
+  respawnDelay: 2_000, // ms before fork again; default 1000
+  maxRespawns: 10, // cap unexpected respawns; primary exits 1 if exceeded. Omit for unlimited
+  shutdownTimeout: 10_000, // shutdown wait before force kill; default 5000; should be ≥ WebApp shutdown.timeout
+  onListening: (worker, address) => {
+    logger.info(`worker ${worker.process.pid} listening ${address.port}`);
+  },
+  onExit: (worker, code, signal) => {
+    logger.warn(`worker ${worker.process.pid} exit code=${code} signal=${signal}`);
+  },
+  listen: async () => {
+    const app = new WebApp({
+      logger,
+      language: { mode: 'fixed', language: 'en-US' },
+      proxyIP: { mode: 'detect' },
+      mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
+    });
+    app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
+  },
+});
+```
+
+To disable auto-respawn: `respawn: false`. Intentional shutdown and `disconnect` exits are **not** respawned; only unexpected crashes follow the policy above.
+
 | Option                   | Role                                                                | Default                                            |
 | ------------------------ | ------------------------------------------------------------------- | -------------------------------------------------- |
 | `workers`                | Count, or `'max'`                                                   | (required)                                         |
@@ -118,7 +151,7 @@ clusterListen({
 | `onListening` / `onExit` | Observe worker listen / exit on primary                             | —                                                  |
 
 ::: warning
-Pick one of three: if you already chose `pm2-runtime` or replicas (reverse-proxy multi-instance, systemd multi-unit, Docker / managed / K8s / PaaS), **do not** add `clusterListen`. Intentional shutdown and exits from `disconnect` are not respawned; only unexpected crashes follow the respawn policy above.
+Pick one of three: if you already chose `pm2-runtime` or replicas (reverse-proxy multi-instance, systemd multi-unit, Docker / managed / K8s / PaaS), **do not** add `clusterListen`.
 :::
 
 

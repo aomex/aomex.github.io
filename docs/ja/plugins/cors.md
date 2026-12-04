@@ -4,7 +4,7 @@ outline: deep
 
 # クロスオリジン CORS
 
-ブラウザ上のフロントから API を合法に呼べるようにする。開発では前後端が別ポートでプリフライトが要る。本番では「どの origin を許すか」を締め、Cookie が要るときは credentials も付ける。
+ブラウザ上のフロントから API を合法に叩けるようにする。開発で前後端が別ポートならプリフライトが要る。本番では「許可する origin を絞る」。Cookie が要るときは credentials も合わせる。
 
 ```bash
 pnpm add @aomex/cors
@@ -12,7 +12,7 @@ pnpm add @aomex/cors
 
 ## routers の前に載せる
 
-`cors()` はミドルウェア段階で Access-Control-* 応答ヘッダーを書き、ブラウザがクロスオリジンで応答本体を読めるようにする。必ず `routers` の**前**に置く。サイト全体の応答（4xx/5xx 含む）にヘッダーが付く。後ろだとプリフライトは通っても、業務エラー時にフロントがエラー本体を読めない。
+`cors()` はミドルウェア段階で `Access-Control-*` 応答ヘッダを書き、ブラウザがクロスオリジンでボディを読めるようにする。`routers` の**前**が必須——全応答（4xx/5xx 含む）に付く。後ろだとプリフライトは通っても業務エラー時にボディが読めない。
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -23,7 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -31,22 +32,22 @@ const app = new WebApp({
 ```
 
 ::: warning
-CORS を routers の**後ろ**に置くと、404 や検証 400 にヘッダーが無くなり、ブラウザが「クロスオリジン」と報告して本当の原因を隠す。
+CORS を routers の**後ろ**に載せると、404 や検証 400 にヘッダが無く、ブラウザの「クロスオリジン」が真因を隠す。
 :::
 
-ローカルで前後端が別ポートで、**Cookie を付けない**ときは、無引数の `cors()` がリクエストの Origin を反射するのでだいたい足りる。クロスオリジンで Cookie を付ける（[Session](/ja/plugins/auth-session-strategy)）なら、次節どおり origin を明示する。
+ローカルで前後端が別ポートで** Cookie を使わない**なら、引数なし `cors()` が Origin を反射するので多くは足りる。クロスオリジンで Cookie を載せる（[Session](/ja/plugins/auth-session-strategy)）なら `origin` を明示。次の節。
 
-cors() は通常の WebMiddleware で、ctx に新しいフィールドは載せない。業務 action はいつもどおり書けばよく、クロスオリジンは応答ヘッダーで解く。ブラウザで成功時に Access-Control-Allow-Origin が見える。Cookie 付きなら Access-Control-Allow-Credentials: true も要り、かつ **origin: '\*' は使えない**。
+`cors()` は通常の WebMiddleware を返し、ctx に新フィールドは載せない。action はいつもどおり。クロスオリジンは応答ヘッダで解決。成功時ブラウザで `Access-Control-Allow-Origin` が見える。Cookie ありでは `Access-Control-Allow-Credentials: true` も要り、**`origin: '*'` は不可**。
 
-## Cookie ログイン：origin の明示が必須
+## Cookie ログイン：origin は明示必須
 
-`credentials: true`（または関数が `true` を返す）とき：
+`credentials: true`（または関数が `true` を返す）のとき：
 
-- **必須**で `origin` を明示する（具体ドメイン、ホワイトリスト配列、または具体オリジンを返す関数）
-- 無引数 cors() のデフォルト反射に**頼らない**——漏れると作成時またはリクエスト時にすぐ例外
-- `origin: '*'` は**禁止**（ブラウザもこの組み合わせを認めない）
+- **`origin` を明示**（特定ドメイン、許可リスト配列、または具体 origin を返す関数）
+- 引数なし `cors()` の既定反射に**依存しない**——欠けると作成時やリクエスト時に即 throw
+- **`origin: '*'` は禁止**（ブラウザもこの組み合わせを認めない）
 
-フロントが `Authorization` や `x-csrf-token` も付けるなら `allowHeaders` で通す。フロントのスクリプトに `X-Request-Id` などカスタムヘッダーを読ませるなら `exposeHeaders`。
+フロントが `Authorization` や `x-csrf-token` も送るなら `allowHeaders` で許可。`X-Request-Id` などを JS で読みたいなら `exposeHeaders`。
 
 ```typescript
 cors({
@@ -58,20 +59,17 @@ cors({
 ```
 
 ::: warning
-credentials をオンにしたのに origin を書かない、または `*` にすると、アプリが起動しないかリクエストで例外になる——「任意 Origin の反射 + Cookie」という危険なデフォルトを意図的に止めている。
+credentials を ON にして `origin` を書かない、または `*` にすると、起動しないかリクエストで throw——「任意 Origin を反射 + Cookie」の危険な既定を防ぐため。
 :::
 
-Session ならさらに [CSRF](/ja/plugins/csrf) を載せ、フロントの `fetch` は `credentials: 'include'`。一連の流れは [Session ストラテジー](/ja/plugins/auth-session-strategy)。
+Session では [CSRF](/ja/plugins/csrf) も載せ、フロントの `fetch` は `credentials: 'include'`。一連の流れは [Session 戦略](/ja/plugins/auth-session-strategy)。
 
-## 複数フロントのホワイトリスト
+## 複数フロントの許可リスト
 
-App と管理画面でドメインが分かれるときは、`origin` に配列を渡せる。ヒットしたときだけ書き戻し、未ヒットは CORS を有効にしないのと同じ。
+アプリと管理画面が別ドメインなら、`origin` に配列を渡せる。ヒット時だけ書き戻し、外れれば CORS 無効相当。
 
 ```typescript
-const allowlist = [
-  'https://app.example.com',
-  'https://admin.example.com',
-];
+const allowlist = ['https://app.example.com', 'https://admin.example.com'];
 
 cors({
   origin: allowlist, // [!code highlight]
@@ -80,7 +78,7 @@ cors({
 });
 ```
 
-関数でリクエストごとに具体 origin を返してもよい（ホワイトリスト命中時だけ書き戻し。未ヒットは `undefined` で CORS 無効）：
+関数でリクエストごとに具体 origin を返すことも（許可リストに入ったときだけ書き戻し；`undefined` は CORS 無効）：
 
 ```typescript
 cors({
@@ -95,20 +93,65 @@ cors({
 });
 ```
 
-プリフライトのキャッシュはデフォルト約 1 時間（`maxAge: 3600`）。ローカルでデバッグするときは `-1` にして毎回 OPTIONS を打ち直せる。GET/POST だけ開放するときは `allowMethods` で締める。隔離ページ / 公開ページからイントラ API へ（Chrome PNA）が要るときだけ `secureContext` / `privateNetworkAccess`。
+## プリフライトキャッシュと許可メソッド
 
-| 環境 | 推奨 |
-| --- | --- |
-| ローカル（Cookie なし） | 無引数 `cors()` |
-| ローカル（Session） | `origin: 'http://localhost:5173'` + `credentials: true` |
-| 本番 | ドメイン明示またはホワイトリスト。資格情報オンならデフォルト反射は絶対使わない |
+**`maxAge`** は `Access-Control-Max-Age`：ブラウザがプリフライト結果をキャッシュする秒数。既定 `3600`。ローカルで CORS 設定を変えたのに OPTIONS が古いままなら `-1` でプリフライトキャッシュを切り、毎回 OPTIONS：
 
-Web API だけ直し、ドキュメントサイト / Swagger / 管理画面の origin を忘れると、それらのドメインでプリフライトが落ちる。
+```typescript
+cors({
+  origin: 'http://localhost:5173',
+  credentials: true,
+  maxAge: -1, // [!code highlight]
+});
+```
+
+本番ではプリフライトキャッシュを長くして OPTIONS を減らす：
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  credentials: true,
+  maxAge: 86_400, // [!code highlight]
+});
+```
+
+読み取り + 投稿だけ開くなら **`allowMethods`** で絞る（既定は GET/HEAD/QUERY/PUT/POST/DELETE/PATCH）。配列でもカンマ区切り文字列でも可：
+
+```typescript
+cors({
+  origin: allowlist,
+  credentials: true,
+  allowMethods: ['GET', 'POST', 'OPTIONS'], // [!code highlight]
+  allowHeaders: ['Content-Type', 'x-csrf-token'],
+});
+```
+
+## 分離コンテキストと Private Network Access
+
+SharedArrayBuffer など「クロスオリジン分離」ページが要るとき **`secureContext`**（`Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy` を付与）。パブリックページがユーザーのイントラネット上のデバイス上の API（Chrome Private Network Access）にアクセスするとき **`privateNetworkAccess`**。普通の業務 API では**開かなくてよい**。
+
+```typescript
+cors({
+  // [!code focus:5]
+  origin: 'https://app.example.com',
+  credentials: true,
+  secureContext: true,
+  privateNetworkAccess: true,
+});
+```
+
+| 環境                | 推奨                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| ローカル（Cookie なし） | 引数なし `cors()`                                                                      |
+| ローカル（Session）     | `origin: 'http://localhost:5173'` + `credentials: true`；CORS 調整時は `maxAge: -1` |
+| 本番                | ドメイン明示または許可リスト；資格情報ありでは既定反射を使わない                                           |
+
+Web API だけ直してドキュメントサイト / Swagger / 管理画面の origin を忘れると、そちらでプリフライトが落ちる。
 
 ## 次のステップ
 
-- Cookie ログインの一連：[Session ストラテジー](/ja/plugins/auth-session-strategy)
-- 書き込みの偽造防止：[CSRF](/ja/plugins/csrf)
-- マウント順とオニオンモデル：[ミドルウェア](/ja/core/middleware)
-- セキュリティ応答ヘッダー（CORS と並べることが多い）：[Helmet](/ja/plugins/helmet)
+- Cookie ログインの一連：[Session 戦略](/ja/plugins/auth-session-strategy)
+- 書き込みリクエストの偽造防止：[CSRF](/ja/plugins/csrf)
+- mount 順と玉ねぎモデル：[ミドルウェア](/ja/core/middleware)
+- セキュリティ応答ヘッダ（CORS と並べがち）：[Helmet](/ja/plugins/helmet)
 - サイト全体の観測：[HTTP アクセスログ](/ja/plugins/access-log)

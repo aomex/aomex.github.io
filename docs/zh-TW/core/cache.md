@@ -1,8 +1,8 @@
 # 快取
 
-組合根建一份共享的 **`Caching`**：選 memory / file / Redis 適配器，業務與鑑權 / 濫用 / OAuth 等外掛都傳**同一實例**（配置名常見 `store`）。用登入 **session**（token → 使用者資訊）跑通「簽發、鑑權讀、退出刪」整條鏈。
+組合根建一份共享的 **`Caching`**：選 memory / file / Redis 介面卡，業務與鑑權 / 濫用 / OAuth 等外掛都傳**同一例項**（配置名常見 `store`）。用登入 **session**（token → 使用者資訊）跑通「簽發、鑑權讀、退出刪」整條鏈。
 
-類名保持 `Caching`、不要改成 `Cache`：避免和 TypeScript DOM / Web Cache API 的全域性 `Cache` 撞名。實例變數推薦叫 `cache`。首次讀寫時懶連線，關停時經內部 `registerLifecycle` 斷開。
+類名保持 `Caching`、不要改成 `Cache`：避免和 TypeScript DOM / Web Cache API 的全域性 `Cache` 撞名。例項變數推薦叫 `cache`。首次讀寫時懶連線，關停時經內部 `registerLifecycle` 斷開。
 
 `src/cache.ts` **只匯出** `cache` 與 `remember`；登入會話、業務鍵字首等寫在各自 Service 裡，從這裡 `import { cache }`。
 
@@ -17,7 +17,7 @@ export const remember = createRemember(cache);
 
 `get` / `set` / `delete` / `getAndDelete` / `singleFlight` 等接受 **字串或 `CacheKey`**。`get<T>(key)` 帶上泛型後，返回值型別上是 `T | null`；`set` / `setNX` / `expire` 的過期時間是 **`DurationInput`**：毫秒數或可讀字串（`'7 days'`、`'30m'`、`'1.5 hours'`），見下文。
 
-外掛側直接傳這份實例：
+外掛側直接傳這份例項：
 
 ```typescript
 import { cache } from '@/cache';
@@ -28,7 +28,7 @@ new OAuth2Client({ store: cache, /* … */ });
 ```
 
 ::: tip
-別在各外掛裡各自 `new Caching(adapter)`——應組合根建立一次後共享。多套儲存（本機 memory + 共享 Redis）時再建第二份實例，並各自 `createRemember`。
+別在各外掛裡各自 `new Caching(adapter)`——應組合根建立一次後共享。多套儲存（本機 memory + 共享 Redis）時再建第二份例項，並各自 `createRemember`。
 :::
 
 ## session 讀寫
@@ -82,9 +82,9 @@ if (!session) {
 await services.user.deleteLoginToken(token);
 ```
 
-## 適配器選擇
+## 介面卡選擇
 
-適配器決定資料落在哪：**memory** 零依賴、程序內、重啟清空，適合本機和單測；**Redis** 多實例共享 session、限流計數；需要一點磁碟持久化可看 **file**。業務程式碼通常只改構造時傳入的適配器，讀寫 API 不變。
+介面卡決定資料落在哪：**memory** 零依賴、程序內、重啟清空，適合本機和單測；**Redis** 多例項共享 session、限流計數；需要一點磁碟持久化可看 **file**。業務程式碼通常只改構造時傳入的介面卡，讀寫 API 不變。
 
 本地開發、單測用 `@aomex/cache/memory`，零依賴，重啟丟資料：
 
@@ -95,7 +95,7 @@ import { CacheMemoryAdapter } from '@aomex/cache/memory';
 export const cache = new Caching(new CacheMemoryAdapter());
 ```
 
-生產或多實例共享 session / 限流時換 `@aomex/cache-redis-adapter`（`ioredis` 已隨包裝好）：
+生產或多例項共享 session / 限流時換 `@aomex/cache-redis-adapter`（`ioredis` 已隨包裝好）：
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -106,7 +106,19 @@ export const cache = new Caching(
 );
 ```
 
-單機要一點持久化可選 `@aomex/cache/file`。
+單機要一點持久化可選 `@aomex/cache/file`：構造時指定 SQLite 檔案路徑；`timeout` 是介面卡等待鎖的毫秒數（多程序共檔案時調大）：
+
+```typescript
+import { Caching } from '@aomex/cache';
+import { CacheFileAdapter } from '@aomex/cache/file';
+
+export const cache = new Caching(
+  new CacheFileAdapter({
+    filename: '.cache/app.sqlite',
+    timeout: 30_000,
+  }),
+);
+```
 
 ## 鍵怎麼拼：CacheKey
 
@@ -163,7 +175,7 @@ if (await cache.exists(key)) {
 }
 ```
 
-和 `get` 的差別：`get` 未命中時是 `null`（你還要自己判斷），並把值反序列化一遍；`exists` 只問適配器「這個鍵還在嗎」。適合佔位標記、鎖是否還握著、或先探一下再決定要不要拉大物件。
+和 `get` 的差別：`get` 未命中時是 `null`（你還要自己判斷），並把值反序列化一遍；`exists` 只問介面卡「這個鍵還在嗎」。適合佔位標記、鎖是否還握著、或先探一下再決定要不要拉大物件。
 
 ::: tip
 「先 exists 再 get」兩步之間別人可能刪掉或改掉鍵，別拿它當嚴謹的事務條件。搶鎖、冪等仍用下面的 `setNX`；一次性消費見 `getAndDelete`。
@@ -185,7 +197,7 @@ if (!ticket) {
 // ticket.userId 可用；键已不在缓存里
 ```
 
-和「先 `get` 再 `delete`」的差別：兩步之間別人可以再讀一次同一鍵；`getAndDelete` 在適配器層一次完成。可選第二引數當預設值（未命中時返回它，型別跟 `get` 一樣）。
+和「先 `get` 再 `delete`」的差別：兩步之間別人可以再讀一次同一鍵；`getAndDelete` 在介面卡層一次完成。可選第二引數當預設值（未命中時返回它，型別跟 `get` 一樣）。
 
 ## setNX 與計數
 
@@ -200,7 +212,7 @@ if (!ok) {
 }
 ```
 
-驗證碼錯誤次數：先 `increment`，首次（或尚未設過期）再 `expire` 拉開視窗——與 Redis `INCR` 習慣一致。memory 適配器的自增 / 自減會**保留已有 TTL**，不會因為改數字把過期清掉。
+驗證碼錯誤次數：先 `increment`，首次（或尚未設過期）再 `expire` 拉開視窗——與 Redis `INCR` 習慣一致。memory 介面卡的自增 / 自減會**保留已有 TTL**，不會因為改數字把過期清掉。
 
 ```typescript
 const key = cache.key('otp-fail', phone);
@@ -211,6 +223,13 @@ if (n === 1 || (await cache.ttl(key)) === -1) {
 if (n > 5) {
   ctx.throw(429);
 }
+```
+
+視窗過後需要減計數（例如每日額度慢慢恢復）時，用 `decrement`；語義與 `increment` 對稱，memory 介面卡會保留原有 TTL：
+
+```typescript
+const quotaKey = cache.key('daily-quota', userId);
+await cache.decrement(quotaKey);
 ```
 
 ## singleFlight：併發只跑一次
@@ -228,14 +247,14 @@ async function loadJwks() {
 和 `@remember` 的分工：`remember` = 單飛 + **按 `duration` 寫入長期快取**；`singleFlight` = **只要這次併發共享**，算完就散。持鎖大約 30 秒、執行中會續期；失敗時等待方會收到同一錯誤。執行方崩潰且沒寫出結果時，等待方會重新競爭（有輪次上限）。
 
 ::: tip
-多實例時 key 要落在共享適配器（如 Redis）上，單飛才跨程序生效；本機 memory 只護住當前程序。
+多例項時 key 要落在共享介面卡（如 Redis）上，單飛才跨程序生效；本機 memory 只護住當前程序。
 :::
 
 ## 快取裝飾器
 
 業務方法裡反覆寫「先 get → 沒有再算 → set」很囉嗦，同一 key 併發打進來還會算很多次。`createRemember` 做出一個方法裝飾器 `@remember`：命中直接返回；未命中才跑原方法並寫入；**同一 key 併發時只讓一個執行**，其餘等結果（佔位鎖與 `singleFlight` 同一套約 30 秒續期）。
 
-裝飾器綁在**具體 `Caching` 實例**上——`createRemember(cache)`，不能傳適配器或類建構函式。在 `cache.ts` 裡匯出後，業務 Service 直接 import `remember`：
+裝飾器綁在**具體 `Caching` 例項**上——`createRemember(cache)`，不能傳介面卡或類建構函式。在 `cache.ts` 裡匯出後，業務 Service 直接 import `remember`：
 
 ```typescript
 import { Caching, createRemember } from '@aomex/cache';
@@ -284,15 +303,15 @@ class ReportService extends Service {
 | --- | --- |
 | `@remember('1 minute')` / `@remember(60_000)` | 只定過期時間；key 用預設規則 |
 | `duration` | 必填（物件寫法裡）；快取多久 |
-| `key: '固定串'` | 整方法共用一個鍵（無參、全站單例結果） |
-| `key: (...args) => string` | 按引數拼鍵；`this` 仍是業務實例 |
+| `key: '固定串'` | 整方法共用一個鍵（無參、全站單例結果）；**必須傳普通字串**，不要傳 `CacheKey` 例項 |
+| `key: (...args) => string` | 按引數拼鍵；`this` 仍是業務例項 |
 | `defaultValue` | 原方法返回 `null` 時，對外換成這個值（預設仍是 `null`） |
 
 ### 預設 key 怎麼拼
 
 沒寫 `key` 時，框架用：
 
-`类名或 displayName` + `-` + `方法名` + `-` + `JSON.stringify(参数)`
+`類名或 displayName` + `-` + `方法名` + `-` + `JSON.stringify(引數)`
 
 繼承 `Service` 且類名以 `Service` 結尾時，會用去掉字尾的 `displayName`（`ReportService` → `Report`），避免鍵裡一長串字尾。引數會進 JSON，**別塞不可序列化或會抖的值**（`Date`、迴圈引用、每次不同的物件字面量），否則 key 對不上、等於沒快取。引數多或結構亂時，自己寫 `key` 更穩。
 
@@ -302,9 +321,20 @@ class ReportService extends Service {
 
 原方法返回 `null` 時**不會**把 `null` 寫進快取（避免把「沒有」鎖死太久）；呼叫方看到的是 `defaultValue`。真要快取「明確沒有」這類結果，需要你自己設計鍵或換手寫 `cache.set`。
 
+全站配置、特性開關這類**無參單例**結果，用固定字串鍵最直接：
+
+```typescript
+class ConfigService extends Service {
+  @remember({ key: 'app:public-config', duration: '5 minutes' })
+  async loadPublicConfig() {
+    return fetchPublicConfigFromDb();
+  }
+}
+```
+
 ### 多套快取
 
-本機 memory 一套、共享 Redis 一套時：各 `new Caching(adapter)` 一次，再各調一次 `createRemember`。作用域按**實例**區分，沒有 `fork()`。業務方法上掛哪份 `remember`，就進哪套儲存。
+本機 memory 一套、共享 Redis 一套時：各 `new Caching(adapter)` 一次，再各調一次 `createRemember`。作用域按**例項**區分，沒有 `fork()`。業務方法上掛哪份 `remember`，就進哪套儲存。
 
 ::: warning
 只掛**讀多寫少、可短暫過期**的查詢。寫庫、發簡訊、扣庫存這類有副作用的方法別加——快取裡會是舊結果。資料變了要失效時，自己 `cache.delete` 對應鍵，或換 key 版本（見上文「鍵怎麼拼」）。

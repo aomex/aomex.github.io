@@ -25,24 +25,24 @@ await generateOpenapi({
       title: 'My API',
       version: '1.0.0',
       description: `
-面向內部服務的 HTTP API。
+面向内部服务的 HTTP API。
 
-## 鑑權
+## 鉴权
 
-除標註為公開的介面外，請帶 \`Authorization: Bearer <token>\`。
+除标注为公开的接口外，请带 \`Authorization: Bearer <token>\`。
 
-## 約定
+## 约定
 
-| 項 | 說明 |
+| 项 | 说明 |
 | --- | --- |
-| 分頁 | \`page\` 從 **1** 起 |
-| 時間 | ISO-8601，UTC |
+| 分页 | \`page\` 从 **1** 起 |
+| 时间 | ISO-8601，UTC |
 `, // [!code highlight]
     },
     tags: [
       {
         name: 'User',
-        description: '使用者域。\n\n詳見 [使用者模型](https://wiki.example.com/user)。',
+        description: '用户域。\n\n详见 [用户模型](https://wiki.example.com/user)。',
       },
     ],
   },
@@ -57,7 +57,24 @@ Console 落盤（`openapi()` / `pnpm aomex openapi`）同樣接收 `docs`，欄�
 
 ## 在路由裡寫
 
-單條 operation 的長說明寫在方法級 `docs.description`；`summary` 給列表用的短句。Router 級也可寫 `deprecated` 等，與方法級淺合併。
+單條 operation 的長說明寫在方法級 `docs.description`；`summary` 給列表用的短句。Router 級也可寫 `deprecated` 等，與方法級淺合併。整檔案準備下線時，在 `new Router` 上標一次即可讓該檔案裡所有 operation 在 UI 裡顯示刪除線：
+
+```typescript
+export const router = new Router({
+  prefix: '/legacy',
+  docs: {
+    tags: ['Legacy'],
+    deprecated: true,
+  },
+});
+
+router.get('/ping', {
+  docs: { summary: '旧版心跳（请改用 /v2/ping）' },
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
 
 ```typescript
 import { response, Router } from '@aomex/web';
@@ -70,12 +87,12 @@ export const router = new Router({
 
 router.get('/:id', { // [!code focus:22]
   docs: {
-    summary: '使用者詳情',
+    summary: '用户详情',
     description: `
-按主鍵取使用者。
+按主键取用户。
 
-- 存在 → **200** + 使用者物件
-- 不存在 → **404**（見全域性錯誤格式）
+- 存在 → **200** + 用户对象
+- 不存在 → **404**（见全局错误格式）
 
 \`\`\`
 GET /users/42
@@ -85,10 +102,10 @@ GET /users/42
   mount: [
     response({
       statusCode: 200,
-      description: '找到使用者；body 為資料欄位',
+      description: '找到用户；body 为资料字段',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: '使用者不存在' }),
+    response({ statusCode: 404, description: '用户不存在' }),
   ],
   action: async (ctx) => {
     // …
@@ -101,7 +118,7 @@ GET /users/42
 ```typescript
 query({
   page: rule.int().min(1).default(1).docs({
-    description: '頁碼，從 **1** 起', // [!code highlight]
+    description: '页码，从 **1** 起', // [!code highlight]
   }),
 }),
 ```

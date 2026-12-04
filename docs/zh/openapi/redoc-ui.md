@@ -62,6 +62,36 @@ redocUI({
 });
 ```
 
+生产若不想暴露文档页：`enable` 的类型是**函数**（每次 GET 都会问），返回 `false` 即走业务路由、不渲染 Redoc（不能写成 `enable: false`）：
+
+```typescript
+redocUI({
+  openapi: './openapi.json',
+  uriPrefix: '/redoc-7c3e9a1f02b48d6e',
+  enable: () => {
+    return process.env.NODE_ENV !== 'production';
+  },
+});
+```
+
+站点图标或额外 `<head>` 标签用 `headTags`（与 [Scalar UI](/zh/openapi/scalar-ui) 同结构）：
+
+```typescript
+redocUI({
+  openapi: './openapi.json',
+  headTags: [
+    {
+      tag: 'link',
+      props: {
+        rel: 'shortcut icon',
+        type: 'image/x-icon',
+        href: '/favicon.ico',
+      },
+    },
+  ],
+});
+```
+
 和 Swagger / Scalar 的对照、并存与场景选型见 [怎么选文档 UI](/zh/openapi/choose-ui)。静态 `openapi.yaml` 路径写错或构建未拷贝文件时，线上会 404；契约走落盘时，改路由后记得再跑 [生成OpenAPI](/zh/openapi/)。
 
 ## 相关

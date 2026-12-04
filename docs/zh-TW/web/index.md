@@ -215,7 +215,7 @@ proxyIP: {
 
 數組裡每一項是一箇中間件 token：`middleware.web(...)`、`formatError(...)`、`routers(...)` 等。**順序有意義**——靠前的先進入、後離開；通常把鑑權 / 日誌放在前面，`routers(...)` 放在靠後。
 
-只影響某一組 URL 的邏輯，請放到 [Router](/zh-TW/web/router) 或單條路由的 mount，別全塞進 WebApp。
+隻影響某一組 URL 的邏輯，請放到 [Router](/zh-TW/web/router) 或單條路由的 mount，別全塞進 WebApp。
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -265,8 +265,9 @@ const app = new WebApp({
   },
 });
 
-app.on('exit', (code) => { // [!code highlight]
-  // code：乾淨結束為 0；onShutdown 或服務銷燬失敗為 1
+app.on('exit', (code) => {
+  // [!code highlight]
+  // code：干净结束为 0；onShutdown 或服务销毁失败为 1
   process.exit(code);
 });
 ```
@@ -365,13 +366,13 @@ const app = new WebApp({
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   envelope: {
-    // [!code focus:8]
+    // [!code focus:9]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    // description: '統一業務外殼',
+    description: '统一业务外壳：success 表示成败，statusCode 为应用层状态码，data 为载荷',
   },
   mount: [
     formatError({
@@ -432,13 +433,13 @@ action / 中介軟體裡沒接住的異常，框架會 `emit('error', err, ctx)`
 | 引數  | 含義                                                         |
 | ----- | ------------------------------------------------------------ |
 | `err` | 未接住的 `HttpError`（含 `statusCode`、`expose`、`code` 等） |
-| `ctx` | 當前請求上下文（可取 path、headers 等做旁路上報）  |
+| `ctx` | 當前請求上下文（可取 path、headers 等做旁路上報）            |
 
 預設已按 `expose` 決定要不要打 `logger.error`（`expose: true` 的公開 4xx 不刷髒日誌）；你再監聽這個事件，適合接 Sentry、釘釘等旁路通知。
 
 ```typescript
 app.on('error', (err, ctx) => {
-  // 旁路通知；不要在這裡改響應體
+  // 旁路通知；不要在这里改响应体
   void reportToSentry(err, ctx);
 });
 ```

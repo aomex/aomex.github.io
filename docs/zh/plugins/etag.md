@@ -51,7 +51,14 @@ router.get('/api/config', {
 });
 ```
 
-动态拼 JSON、语义等价即可 304 时，打开弱校验：`etag({ weak: true })`（默认强校验；`ReadStream` 常弱校验）。「用户订单」类高度个性化的列表，不必对全站强上。
+动态拼 JSON、语义等价即可 304 时，打开弱校验（默认强校验；`ReadStream` 常弱校验）。「用户订单」类高度个性化的列表，不必对全站强上。
+
+```typescript
+mount: [
+  etag({ weak: true }), // [!code highlight]
+  routers('./src/routers'),
+],
+```
 
 ## 静态 + 压缩
 

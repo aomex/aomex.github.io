@@ -4,17 +4,17 @@ outline: deep
 
 # Redoc UI
 
-A **long-form readable** API reference for product and partner teams: left nav, folded schemas—calmer than Swagger. Redoc **cannot try requests in the page**—use [Swagger UI](/en/openapi/swagger-ui), [Scalar UI](/en/openapi/scalar-ui), or your own client. Multiple UIs can coexist; keep **URI prefixes distinct**.
+A **long-form friendly** API reference for product and partners: sidebar nav, collapsible schemas—calmer than Swagger. Redoc **cannot try requests in-page**—use [Swagger UI](/en/openapi/swagger-ui), [Scalar UI](/en/openapi/scalar-ui), or your own client. Multiple UIs can share one host; **do not reuse route prefixes**.
 
-Try the [official demo](https://redocly.github.io/redoc/) first. Contract sources: [Generate OpenAPI](/en/openapi/).
+Preview: [official demo](https://redocly.github.io/redoc/). Spec source: [Generate OpenAPI](/en/openapi/).
 
 ```bash
 pnpm add @aomex/redoc-ui
 ```
 
-Mount `redocUI`; the team opens `/redoc` (default) to read the same OpenAPI (JSON or YAML path).
+Mount `redocUI`; team opens `/redoc` (default) to read the same OpenAPI (JSON or YAML path).
 
-## Coexist with Swagger (split prefixes)
+## Distinct prefix alongside Swagger
 
 ```typescript
 import { redocUI } from '@aomex/redoc-ui';
@@ -24,7 +24,7 @@ import { app } from '@/web';
 mount: [ // [!code focus:13]
   redocUI({
     openapi: './openapi.yaml', // [!code highlight]
-    // or a function, same as Swagger:
+    // Or like Swagger, a function:
     // openapi: () => {
     //   return generateOpenapi({
     //     routers: './src/routers',
@@ -48,12 +48,12 @@ mount: [
 ```
 
 ::: warning
-Redoc **cannot exercise APIs in the browser**; do not let QA treat it as a Swagger replacement. When coexisting with other docs UIs, split `uriPrefix` and prefer a **random suffix** (e.g. `/redoc-7c3e9a1f02b48d6e`) so scanners miss the page—see [Swagger UI](/en/openapi/swagger-ui).
+Redoc **cannot try requests in-page**—do not treat it as a Swagger replacement. When coexisting, separate `uriPrefix` values and prefer **random segments** (e.g. `/redoc-7c3e9a1f02b48d6e`) to reduce drive-by discovery—see [Swagger UI](/en/openapi/swagger-ui).
 :::
 
-Like Swagger UI: `redocUI` is Web middleware config—it does not change business-route `ctx` types. `openapi` is a file path or async function returning a `Document`; the function form matches [Generate OpenAPI](/en/openapi/) options.
+Like Swagger: `redocUI` is Web middleware config; it does not change business route ctx types. `openapi` is a path or async Document function; function form uses the same `generateOpenapi` options as [Generate OpenAPI](/en/openapi/).
 
-Access control, `uriPrefix` (including random suffixes), `enable`, and similar options follow the **same ideas as Swagger / Scalar**—exact fields come from the installed package’s type hints.
+Access control, `uriPrefix` (including random segments), `enable`, etc. follow the **same ideas** as Swagger / Scalar—see package types.
 
 ```typescript
 redocUI({
@@ -62,10 +62,40 @@ redocUI({
 });
 ```
 
-How this compares with Swagger / Scalar, coexistence, and scenarios: [Choosing a docs UI](/en/openapi/choose-ui). Wrong static `openapi.yaml` paths or missing build copies → 404 online; after route changes with file contracts, rerun [Generate OpenAPI](/en/openapi/).
+Hide docs in production: `enable` is a **function** (evaluated per GET); `false` falls through to business routes (not `enable: false`):
+
+```typescript
+redocUI({
+  openapi: './openapi.json',
+  uriPrefix: '/redoc-7c3e9a1f02b48d6e',
+  enable: () => {
+    return process.env.NODE_ENV !== 'production';
+  },
+});
+```
+
+Favicon or extra `<head>` via `headTags` (same structure as [Scalar UI](/en/openapi/scalar-ui)):
+
+```typescript
+redocUI({
+  openapi: './openapi.json',
+  headTags: [
+    {
+      tag: 'link',
+      props: {
+        rel: 'shortcut icon',
+        type: 'image/x-icon',
+        href: '/favicon.ico',
+      },
+    },
+  ],
+});
+```
+
+Comparison: [Choose a doc UI](/en/openapi/choose-ui). Wrong static path or missing build artifact → 404; after route changes with on-disk spec, rerun [Generate OpenAPI](/en/openapi/).
 
 ## Related
 
-- [Choosing a docs UI](/en/openapi/choose-ui)
+- [Choose a doc UI](/en/openapi/choose-ui)
 - [Swagger UI](/en/openapi/swagger-ui) · [Scalar UI](/en/openapi/scalar-ui)
 - [Generate OpenAPI](/en/openapi/)

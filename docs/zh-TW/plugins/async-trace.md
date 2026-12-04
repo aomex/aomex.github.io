@@ -71,7 +71,36 @@ class UserService {
 }
 ```
 
-`asyncTrace.run(label, callback)` 在已開啟的樹裡再開子節點。記錄裡一般有 label、duration、parent / children、error 等——排障時盯 duration 和 label 就夠的情況很多。
+`asyncTrace.run(label, callback)` 在已開啟的樹裡再開子節點；沒掛全站 `traceMiddleware`、只在某段邏輯裡剖分時也可以單獨用（回撥會收到子節點 `id`，便於和 `getRecord` 對照）：
+
+```typescript
+import { asyncTrace } from '@aomex/async-trace';
+
+router.get('/report', {
+  action: async (ctx) => {
+    const data = await asyncTrace.run('build-report', async () => {
+      const summary = await loadSummary();
+      const details = await asyncTrace.run('load-details', async () => {
+        return loadDetails();
+      });
+      return { summary, details };
+    });
+    ctx.send(data);
+  },
+});
+```
+
+請求結束或慢路徑回撥裡拿到 `AsyncTraceRecord[]` 後，用 `toStack` 打成縮排文本進日誌（第二引數是子級縮排空格數，預設 `4`）：
+
+```typescript
+traceMiddleware('request', (record) => {
+  if (record.duration > 500) {
+    void logger.warn(asyncTrace.toStack([record]));
+  }
+});
+```
+
+記錄裡一般有 label、duration、parent / children、error 等——排障時盯 duration 和 label 就夠的情況很多。
 
 與 [@aomex/access-log](/zh-TW/plugins/access-log) 互補：訪問日誌記總耗時，鏈路追蹤拆子步驟。本包不替代 OpenTelemetry 等分散式 trace，跨服務還得用標準方案。
 

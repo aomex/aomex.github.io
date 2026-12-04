@@ -4,21 +4,21 @@ outline: deep
 
 # Ограничение запросов
 
-Считает по идентификатору клиента в окне времени; при превышении — **429**. Защита от перебора API и всплесков.
+Счётчик по клиенту в окне времени; сверх лимита — **429** против брутфорса и всплесков.
 
-**Лимит по IP/соединению на весь сайт в проде лучше на Nginx** (`limit_req_zone` / `limit_req`): режет до Node, без Redis на репликах. `@aomex/rate-limit` уместнее для **бизнес-ключей** (пользователь / API Key), точечных роутов вроде SMS входа, или локально без reverse proxy.
+**По IP / соединению в проде лучше Nginx** (`limit_req_zone` / `limit_req`): запрос не доходит до Node, реплики без Redis. `@aomex/rate-limit` — когда нужен **ключ по пользователю / API Key**, жёстче на отдельных маршрутах (SMS, логин) или временно без прокси.
 
-По умолчанию **память процесса** — хватает на одну машину. Несколько реплик и общий счёт в приложении → Redis, иначе суммарный лимит ≈ `limit × число инстансов`.
+По умолчанию **память процесса** — одна машина; несколько реплик с общим лимитом в приложении — Redis, иначе лимит ≈ `limit × число инстансов`.
 
 ```bash
 pnpm add @aomex/rate-limit
-# Несколько инстансов, общий счёт в приложении:
+# Несколько инстансов и общий счётчик в приложении:
 pnpm add @aomex/rate-limit-redis-store
 ```
 
-## На всё приложение
+## На весь сайт
 
-Если на edge уже режут по IP, второй глобальный `rateLimit()` не нужен. Для бизнес-ключей или прямого локального доступа — `rateLimit()` ближе к началу mount: превышение в окне сразу **429**, без подсчёта в каждом action.
+Если edge уже режет по IP, второй глобальный `rateLimit()` не обязателен. Иначе повесьте в начале mount: сверх лимита — **429** без ручного подсчёта в action.
 
 ```typescript
 import { rateLimit } from '@aomex/rate-limit';
@@ -29,7 +29,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     rateLimit({
       limit: 100,
       window: 60_000, // [!code highlight]
@@ -39,19 +40,28 @@ const app = new WebApp({
 });
 ```
 
-`window` — окно (мс или `'1 hour'`, `'30s'` и т.д.; по умолчанию час). `limit` — разрешённых запросов в окне (по умолчанию 2500). Без настроек: «по IP, 2500 в час» — локально можно ослабить, чтобы не залочить себя.
+`window` — окно в мс или `'1 hour'`, `'30s'`; `limit` — разрешённых запросов (по умолчанию 2500 за 1 час). Дефолт — «по IP, 2500/час»; локально ослабьте, чтобы не заблокировать себя.
 
-Обычный WebMiddleware; при превышении HTTP-ошибка **429**. Заголовки `X-RateLimit-*`; `headers: false` отключает.
-
-## По ключу / пользователю, пропуск health
-
-По умолчанию `id` — `ctx.request.ip`. Для API Key или пользователя — свой `id`; `false` — не считать эту запись (health). Внутренняя сеть целиком — `allowList`; жёсткий бан IP — `denyList` (**403**, без счётчика).
+Обычный WebMiddleware; при превышении — HTTP **429**, по умолчанию заголовки `X-RateLimit-*`. Скрыть детали от клиента:
 
 ```typescript
 rateLimit({
+  limit: 100,
+  window: 60_000,
+  headers: false, // [!code highlight]
+});
+```
+
+## Свой id, пропуск health
+
+Дефолтный `id` — `ctx.request.ip`. API Key или пользователь — свой `id`; `false` — не считать (health). Внутренняя сеть — `allowList`; блок списка — **`denyList`** (**403**, без окна).
+
+```typescript
+rateLimit({
+  // [!code focus:18]
   limit: 60,
   window: 60_000,
-  id: (ctx) => { // [!code highlight]
+  id: (ctx) => {
     if (ctx.request.pathname === '/health') {
       return false;
     }
@@ -64,14 +74,17 @@ rateLimit({
   allowList: (ctx) => {
     return ctx.request.ip === '127.0.0.1';
   },
+  denyList: (ctx) => {
+    return ctx.request.ip === '203.0.113.9';
+  },
 });
 ```
 
-Только по IP за NAT — целый офис на одном ключе, ложные срабатывания. Логин/SMS — по пользователю или API Key. Слишком жёсткий глобальный лимит — чаще отдельный mount на горячих роутах.
+Только IP за NAT — одна «бочка» на офис; логин/SMS — по пользователю или ключу. Слишком жёсткий глобальный лимит — отдельный mount на горячих маршрутах.
 
-## Один роут
+## Один маршрут
 
-Логин, капча — глобальный лимит слишком мягкий. `rateLimit()` на mount роута, рядом с `body()`.
+Логин, капча — глобальный лимит часто слабый. `rateLimit()` в mount маршрута рядом с `body()`:
 
 ```typescript
 import { body } from '@aomex/web';
@@ -90,15 +103,16 @@ router.post('/login', {
 
 ## Прод, несколько реплик: Redis
 
-Несколько Pod на memory — каждый считает сам, квота умножается. Общий счёт — `@aomex/rate-limit-redis-store`.
+Память по инстансам — суммарная квота растёт. Общий счётчик — `@aomex/rate-limit-redis-store`.
 
-В конструктор только `RedisOptions` (`host` / `port` и т.д.; типы из пакета), не готовый экземпляр `Redis`. `ioredis` в комплекте. store с `lazyConnect`; `rateLimit()` через [`registerLifecycle`](/ru/core/service#хуки-жизненного-цикла) подключает/отключает.
+В конструктор только `RedisOptions` (`host` / `port`; типы из пакета), не готовый `Redis`. `ioredis` в зависимостях. `lazyConnect`; `rateLimit()` через [`registerLifecycle`](/ru/core/service#хуки-жизненного-цикла) подключает store.
 
 ```typescript
 import { RateLimitRedisStore } from '@aomex/rate-limit-redis-store';
 
 rateLimit({
-  store: new RateLimitRedisStore({ // [!code highlight]
+  store: new RateLimitRedisStore({
+    // [!code highlight]
     host: '127.0.0.1',
     port: 6379,
   }),
@@ -114,16 +128,16 @@ rateLimit({
 });
 ```
 
-Memory store явно — `@aomex/rate-limit/memory`. При остановке счётчики процесса сбрасываются. Свой store — атомарный `getAndSet` у `RateLimitStore`; при необходимости `onInit` / `onDestroy` (`rateLimit()` регистрирует). Сигнатуры — по типам пакета.
+Память явно: `@aomex/rate-limit/memory`; при остановке счётчик обнуляется. Свой store — атомарный `getAndSet` по `RateLimitStore`; при необходимости `onInit` / `onDestroy`. Сигнатуры — в типах.
 
 ::: tip
-С Nginx в проде: **сначала** `limit_req` по IP/соединению; в приложении — логин, SMS, квоты по ключу. Не дублируйте одинаково жёсткий IP-лимит с шлюзом.
+С Nginx: **сначала** `limit_req` по IP; в приложении — логин, SMS, квоты по ключу. Не дублируйте одинаково жёсткий IP-лимит на шлюзе и в Node.
 :::
 
 ## Дальше
 
-- Honey pot / накопление ошибок / бан IP: [abuse](/ru/plugins/abuse)
-- Лимит сообщений WebSocket: [rate-limit WebSocket](/ru/websocket/rate-limit)
-- Реальный IP (ключ): proxyIP в [Web](/ru/web/)
+- Honeypot / бан IP: [Защита от злоупотреблений](/ru/plugins/abuse)
+- WebSocket: [Ограничение (WebSocket)](/ru/websocket/rate-limit)
+- Реальный IP: [Вход Web](/ru/web/) · proxyIP
 - Идентичность: [Auth](/ru/plugins/auth)
-- Форма ошибок: [errors](/ru/web/errors)
+- Ошибки: [Формат ошибок](/ru/web/errors)

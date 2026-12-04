@@ -18,8 +18,8 @@ pnpm add @aomex/mongoose mongoose
 import { rule } from '@aomex/common';
 import { defineMongooseModel } from '@aomex/mongoose';
 
-export const User = defineMongooseModel('users', { // [!code highlight]
-  schemas: {
+export const User = defineMongooseModel('users', {
+  schemas: { // [!code focus:8]
     name: rule.string(),
     email: rule.email(),
     profile: {
@@ -27,9 +27,14 @@ export const User = defineMongooseModel('users', { // [!code highlight]
     },
   },
   timestamps: true,
+  versionKey: false,
   indexes: [{ fields: { email: 1 }, unique: true }],
 });
 ```
+
+不想去掉樂觀鎖欄位、但要改列名時，把 `versionKey` 寫成字串（例如 `'version'`），會對映到 Mongoose 的 `__v` 語義。
+
+關閉 `versionKey` 後文檔裡不再有 `__v`；若保持預設，查詢結果裡仍可能帶著它——對外 JSON 前建議用下面的 `formatMongoResult` 整理。
 
 Mongo 專用規則要先載入包註冊（路徑按你專案入口調整）：
 
@@ -54,7 +59,7 @@ import { userBodySchema } from '@/schemas/user.schema';
 
 router.post('/users', {
   mount: [body(userBodySchema)], // [!code highlight]
-  response: { content: { /* 对外 DTO，别默认泄露仅 DB 字段 */ } },
+  response: { content: {/* 对外 DTO，别默认泄露仅 DB 字段 */} },
   action: async (ctx) => {
     await User.create(ctx.body);
     ctx.send({ ok: true });
@@ -62,7 +67,40 @@ router.post('/users', {
 });
 ```
 
-defineMongooseModel 返回標準 Mongoose Model，並帶上**輸入/輸出**相關推斷——建立、查詢時懸停文件欄位，往往能和 rule 鏈對齊。schemas 裡巢狀裸物件會自動收成物件校驗，寫法與路由 body({ ... }) 同款。rule.mongoObjectId() 等要在 **import '@aomex/mongoose' 之後** 才出現在 rule 上；否則型別和執行時都對不上（忘記 side-effect import 時註冊不到）。另有 formatMongoResult：查詢結果整理成更 JSON 友好的形態（如 _id、Decimal），按包匯出與型別提示使用。
+defineMongooseModel 返回標準 Mongoose Model，並帶上**輸入/輸出**相關推斷——建立、查詢時懸停文件欄位，往往能和 rule 鏈對齊。schemas 裡巢狀裸物件會自動收成物件校驗，寫法與路由 body({ ... }) 同款。rule.mongoObjectId() 等要在 **import '@aomex/mongoose' 之後** 才出現在 rule 上；否則型別和執行時都對不上（忘記 side-effect import 時註冊不到）。
+
+### 用 `formatMongoResult` 出參
+
+`formatMongoResult` 把 `find` / `findOne` 的文件或 lean 物件收成更適合 `ctx.send` 的 JSON：`ObjectId`、`Decimal128` 變成字串，去掉 `__v`；預設把 `_id` 改成 `id`。第二個引數傳 `true` 時，還會去掉 `id` 以及 `createdAt` / `updatedAt`（及下劃線命名）——適合只返回業務欄位的列表介面。
+
+```typescript
+import { Router } from '@aomex/web';
+import { formatMongoResult } from '@aomex/mongoose';
+import { User } from '@/models/user';
+
+export const router = new Router();
+
+router.get('/users/:id', {
+  action: async (ctx) => {
+    const doc = await User.findById(ctx.params.id);
+    if (!doc) {
+      return ctx.throw(404, '用户不存在');
+    }
+    const row = formatMongoResult(doc); // [!code highlight]
+    ctx.send(row);
+  },
+});
+
+router.get('/users', {
+  action: async (ctx) => {
+    const list = await User.find().limit(20).lean();
+    const rows = formatMongoResult(list, true); // [!code highlight]
+    ctx.send({ items: rows });
+  },
+});
+```
+
+返回裡仍有敏感或僅 DB 欄位時，繼續用 `response({ content })` 或顯式 pick，不要指望 `formatMongoResult` 替你裁剪業務 DTO。
 
 ## 模型欄位與對外 DTO
 

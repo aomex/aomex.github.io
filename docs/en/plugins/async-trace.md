@@ -2,9 +2,9 @@
 outline: deep
 ---
 
-# Async Trace
+# Async trace
 
-Access logs only tell you “this request took 800ms”. To find **which awaits ate the time**, collect a tree for this request—useful for slow-endpoint triage and breaking down a chain of IO in a Service. Everyday CRUD doesn’t need this by default; for standard distributed tracing see OpenTelemetry—this package is lighter and aimed at in-app debugging.
+Access logs tell you “this request took 800ms.” To see **which awaits consumed time**, build a tree per request—good for slow endpoints and splitting IO inside Services. Daily CRUD need not depend on it; for standard distributed tracing use OpenTelemetry—this package is lighter and in-app.
 
 ```bash
 pnpm add @aomex/async-trace
@@ -12,7 +12,7 @@ pnpm add @aomex/async-trace
 
 ## Wrap the whole request
 
-Mount `traceMiddleware` on `WebApp.mount` (or a Router group): each request opens a root node; the second argument is a callback after the request ends—good for “only log slow requests” before wiring to your logger.
+Mount `traceMiddleware` on `WebApp.mount` (or a Router group): each request gets a root node; the second argument is a callback after the request ends—handy to log only slow paths.
 
 ```typescript
 import { asyncTrace, traceMiddleware } from '@aomex/async-trace';
@@ -21,7 +21,7 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [ // [!code focus:8]
     traceMiddleware('request', (record) => {
@@ -34,17 +34,17 @@ const app = new WebApp({
 });
 ```
 
-After mounting, the Web context merges **AsyncTraceMiddlewareProps**: you can use `ctx.asyncTrace.record` on the request (follow the type hints for fields). If you expect `ctx.asyncTrace` without mounting, neither types nor runtime will have a root record—either mount the middleware or use local `traceBlock` only.
+After mount, Web context merges **AsyncTraceMiddlewareProps**—use `ctx.asyncTrace.record` per types. Without middleware, `ctx.asyncTrace` exists neither at runtime nor in types; mount middleware or use local `traceBlock` only.
 
-`traceMiddleware` is a **mixin** middleware, not a `middleware.web`-only factory, but you can put it directly in Web mount; Console / command mount works the same. When only one API group is slow and you don’t want site-wide overhead, mount it on that Router’s mount.
+`traceMiddleware` is **mixin**, not `middleware.web`, but fits Web mount; Console command mount works too. For one slow API group, mount on that Router only.
 
 ::: warning
-Logging full stacks with no sampling in production has runtime cost; in the callback, gate by duration or sampling before sending to your log system.
+Production full stacks without thresholds cost CPU; gate by duration or sample in the callback before logging.
 :::
 
-## Break down hotspots in a Service
+## Split hotspots in Services
 
-A whole-request span only shows total duration; to split “which DB call was slow”, wrap an await with `traceBlock` in the Service. Nested blocks print as an indented structure via `toStack`.
+Whole-request timing hides slow DB calls—wrap awaits in `traceBlock`. Nested calls indent in `toStack` output.
 
 ```typescript
 import { traceBlock } from '@aomex/async-trace';
@@ -58,7 +58,7 @@ async loadUser(id: number) {
 }
 ```
 
-For class methods with several awaits, a decorator is cleaner than hand-written `traceBlock`; without a label the default looks like `ClassName.methodName`, which is easy to spot in the stack:
+Multiple awaits in a class method: `@traceMethod` beats manual blocks; default label is like `ClassName.methodName`:
 
 ```typescript
 import { traceMethod } from '@aomex/async-trace';
@@ -71,11 +71,40 @@ class UserService {
 }
 ```
 
-`asyncTrace.run(label, callback)` opens a child node inside an already-started tree. Records usually include label, duration, parent / children, error, and so on—often watching duration and label is enough when debugging.
+`asyncTrace.run(label, callback)` opens a child under an active tree; usable without site-wide `traceMiddleware` for local profiling (callback gets child `id` for `getRecord`):
 
-Complements [@aomex/access-log](/en/plugins/access-log): access logs record total duration; async trace splits sub-steps. This package doesn’t replace OpenTelemetry or other distributed traces—cross-service still needs a standard approach.
+```typescript
+import { asyncTrace } from '@aomex/async-trace';
+
+router.get('/report', {
+  action: async (ctx) => {
+    const data = await asyncTrace.run('build-report', async () => {
+      const summary = await loadSummary();
+      const details = await asyncTrace.run('load-details', async () => {
+        return loadDetails();
+      });
+      return { summary, details };
+    });
+    ctx.send(data);
+  },
+});
+```
+
+After slow-path callback with `AsyncTraceRecord[]`, `toStack` formats indented text for logs (second arg indent spaces, default `4`):
+
+```typescript
+traceMiddleware('request', (record) => {
+  if (record.duration > 500) {
+    void logger.warn(asyncTrace.toStack([record]));
+  }
+});
+```
+
+Records include label, duration, parent / children, error, etc.—often duration + label are enough.
+
+Complements [@aomex/access-log](/en/plugins/access-log): access log totals, trace splits steps. Does not replace OpenTelemetry cross-service; use standard tools for that.
 
 ## Related
 
 - Middleware order: [Web app](/en/web/), [Custom middleware](/en/advanced/middleware)
-- Attach requestId to logs: [Logger · withBindings](/en/core/logger#request-scoped-context-withbindings)
+- requestId on logs: [Logger · withBindings](/en/core/logger#request-level-context-withbindings)

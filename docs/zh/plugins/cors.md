@@ -23,7 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -68,10 +69,7 @@ Session 还要挂 [CSRF](/zh/plugins/csrf)，并让前端 `fetch` 使用 `creden
 App 与管理端分域名时，`origin` 可以直接给数组；命中才回写，未命中等于不启用 CORS。
 
 ```typescript
-const allowlist = [
-  'https://app.example.com',
-  'https://admin.example.com',
-];
+const allowlist = ['https://app.example.com', 'https://admin.example.com'];
 
 cors({
   origin: allowlist, // [!code highlight]
@@ -95,13 +93,58 @@ cors({
 });
 ```
 
-预检缓存默认约一小时（`maxAge: 3600`）；本地调试可设 `-1` 让每次 OPTIONS 都重新打。只开放 GET/POST 时再用 `allowMethods` 收紧。隔离页面 / 公网页访问内网 API（Chrome PNA）才需要 `secureContext` / `privateNetworkAccess`。
+## 预检缓存与允许的方法
 
-| 环境 | 建议 |
-| --- | --- |
-| 本地（不带 Cookie） | 无参 `cors()` |
-| 本地（Session） | `origin: 'http://localhost:5173'` + `credentials: true` |
-| 生产 | 明示域名或白名单；开凭证时绝不用默认反射 |
+**`maxAge`** 对应 `Access-Control-Max-Age`：浏览器可把预检结果缓存多久，单位**秒**，默认 `3600`。本地改 CORS 配置后若 OPTIONS 仍像「旧的」，可设 `-1` 关掉预检缓存，让每次跨域写请求都重新 OPTIONS：
+
+```typescript
+cors({
+  origin: 'http://localhost:5173',
+  credentials: true,
+  maxAge: -1, // [!code highlight]
+});
+```
+
+生产把预检缓存拉长一点，少打 OPTIONS：
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  credentials: true,
+  maxAge: 86_400, // [!code highlight]
+});
+```
+
+只开放读 + 提交时，用 **`allowMethods`** 收紧（默认含 GET/HEAD/QUERY/PUT/POST/DELETE/PATCH）。传数组或逗号串均可：
+
+```typescript
+cors({
+  origin: allowlist,
+  credentials: true,
+  allowMethods: ['GET', 'POST', 'OPTIONS'], // [!code highlight]
+  allowHeaders: ['Content-Type', 'x-csrf-token'],
+});
+```
+
+## 隔离上下文与 Private Network Access
+
+需要 SharedArrayBuffer 一类「跨源隔离」页面时，打开 **`secureContext`**（会加 `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`）。公网页面要访问用户内网设备上的 API（Chrome Private Network Access）时，再开 **`privateNetworkAccess`**。普通业务 API **不必**开这两项。
+
+```typescript
+cors({
+  // [!code focus:5]
+  origin: 'https://app.example.com',
+  credentials: true,
+  secureContext: true,
+  privateNetworkAccess: true,
+});
+```
+
+| 环境                | 建议                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| 本地（不带 Cookie） | 无参 `cors()`                                                                      |
+| 本地（Session）     | `origin: 'http://localhost:5173'` + `credentials: true`；调 CORS 时可 `maxAge: -1` |
+| 生产                | 明示域名或白名单；开凭证时绝不用默认反射                                           |
 
 只改 Web API、忘了文档站 / Swagger / 管理端的 origin 时，预检会在这些域名上失败。
 

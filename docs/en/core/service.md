@@ -1,8 +1,8 @@
 # Service layer
 
-Move "query DB, call third parties, read/write cache" out of route actions into reusable **Service** classes; use **combineServices** to build one typed `services` bag and call the same names from Web, Console, and Cron.
+Move “query DB, call third parties, read/write cache” out of route actions into reusable **Services**; **`combineServices`** builds a typed `services` bag used the same way in Web, Console, and Cron.
 
-Business classes extend `Service` and expose ordinary async methods; wire connections in `onInit`, release in `onDestroy` (keep those `protected`—do not expose them directly).
+Business classes extend `Service`, expose async methods; `onInit` for connect/warmup, `onDestroy` for teardown (keep both `protected`).
 
 ```typescript
 import { Service } from '@aomex/common';
@@ -25,7 +25,7 @@ export default class UserService extends Service {
 }
 ```
 
-Register with a factory + `combineServices`; put **services that must connect at process start** in `eager` (Prisma / external SDKs):
+Factory + `combineServices`; put **must-connect-at-startup** services in `eager` (Prisma, external SDKs):
 
 ```typescript
 // src/services/index.ts
@@ -40,63 +40,63 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **registers for shutdown on create**: on `SIGINT` / `SIGTERM` (and Console `beforeExit`), WebApp / ConsoleApp destroy **already loaded** instances and run `onDestroy`.
+`combineServices` **registers shutdown on creation**: `SIGINT` / `SIGTERM` on WebApp / ConsoleApp (and Console `beforeExit`) destroy **loaded** instances and run `onDestroy`.
 
-The bag is created (including eager) on the first `import { services } from '@/services'` from a route, command, or other module. Day-to-day code just imports it where needed—no side-effect import in the entry file.
+First `import { services } from '@/services'` creates the bag (including eager). Import where needed—no extra side-effect import at entry.
 
-`services` types come from `combineServices` keys and each Service’s **public methods**: `await services.user.findById(1)` gets full arg/return completion; `onInit`, `onDestroy`, and `private` fields **do not** appear on `services.user`. Synchronous Service methods are still typed as **Promise** from the outside—use `await` consistently.
+Types come from keys and each Service’s **public methods**—`await services.user.findById(1)` is fully typed; `onInit`, `onDestroy`, private fields are not on `services.user`. Sync methods still type as **Promise** from outside—use `await`.
 
 ::: tip
-Do not `new UserService()` outside `combineServices`—on shutdown the framework cannot close those connections. Lazy-loading during shutdown throws.
+Do not `new UserService()` in business code outside `combineServices`—shutdown misses it, connections may leak. Lazy load during shutdown throws.
 :::
 
-In routes or middleware:
+Routes or middleware:
 
 ```typescript
 import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const user = await services.user.findById(1);
-logger.info(`User queried ${user?.name ?? ''}`);
+logger.info(`User loaded ${user?.name ?? ''}`);
 ```
 
-Import `{ services } from '@/services'` elsewhere—no extra module augmentation needed.
+`import { services } from '@/services'` elsewhere—no module augmentation required.
 
-## Lazy loading and test injection
+## Lazy load and test doubles
 
-In production use `() => import('@/services/xxx.service')` to defer load and speed cold start:
+Production: `() => import('@/services/xxx.service')` for faster cold start:
 
 ```typescript
 user: () => import('@/services/user.service'),
 ```
 
-In tests, inject fakes with an async factory that returns the class:
+Tests: async factory returning a class:
 
 ```typescript
 user: async () => FakeUserService,
 ```
 
 ::: warning
-Do not write `async () => UserService` in business code. The class is already in memory with the current module, so lazy loading is fake and wastes runtime memory. Production always uses `() => import('@/services/user.service')`; the async-factory form is for tests only.
+Do not `async () => UserService` in production—the class is already in memory, lazy load is pointless. Production: `() => import(...)`; test injection only for the async-return-class pattern.
 :::
 
-`export default class XxxService` per file is simplest—the loader does not guess among multiple exports.
+`export default class XxxService` keeps loaders simple.
 
 ## eager
 
-Services are **lazy** by default: first `await services.xxx` instantiates and runs `onInit`. Names listed in `eager` are built before `combineServices` returns—fit for “must connect when the process starts” (e.g. Prisma).
+Default **lazy**: first `await services.xxx` constructs and runs `onInit`. `eager` names build when `combineServices` returns—connections needed at process start (e.g. Prisma).
 
 ```typescript
 { eager: ['user', 'prisma'] },
 ```
 
-Local smoke tests and tiny CLIs can omit eager. If A’s `onInit` calls `await services.user.xxx` while `user` is not eager, init waits until the first business call—easy to hit ordering bugs at startup.
+Minimal local CLI may omit eager. If service A’s `onInit` needs `await services.user.xxx` and user is not eager, timing surprises at startup.
 
 ## Lifecycle hooks
 
-Some resources stay outside the `services` bag (module-level PrismaClient, plugin Redis stores) but still need connect-on-start / disconnect-on-shutdown. Use `registerLifecycle`: `onInit` runs immediately on register; WebApp / ConsoleApp run `onDestroy` on shutdown.
+Resources outside the `services` bag (module-level PrismaClient, plugin Redis) still need connect on start and disconnect on stop—`registerLifecycle`: `onInit` runs at register; `onDestroy` on WebApp / ConsoleApp shutdown.
 
-Lazy-connect adapters often use a “latch + clear on failure” pattern so the next call can retry—this helper **does not** retry for you:
+Lazy connect pattern (latch + clear on failure—no auto retry):
 
 ```typescript
 import { registerLifecycle } from '@aomex/common';
@@ -118,13 +118,13 @@ function ensureReady() {
 }
 ```
 
-One-shot connect (startup scripts, module top-level) can `await registerLifecycle({ … })` directly. The returned function **cancels registration early** (no-op after shutdown or cancel). Failed `onInit` never joins the destroy queue. Rate-limit and similar plugins use the same hooks internally—business code usually does not re-register them.
+One-shot: `await registerLifecycle({ … })` returns **`onInit` promise**; failure rejects and **skips** `onDestroy` registration. `onDestroy` only on app shutdown—no unregister API; retry failed `onInit` by clearing latch. Plugins like rate-limit use the same hooks.
 
-Classes already in `combineServices` keep using `onInit` / `onDestroy`; do not wrap them again with `registerLifecycle`.
+Classes in `combineServices` use their own `onInit` / `onDestroy`—no extra `registerLifecycle`.
 
 ## Multiple bags
 
-Split large repos by domain with multiple `combineServices` calls—each call registers for shutdown and is destroyed when the signal arrives. Import each bag by domain:
+Large repos: multiple `combineServices` per domain—each registers shutdown. Import per domain:
 
 ```typescript
 // src/services/billing.ts
@@ -138,14 +138,14 @@ export const identity = await combineServices({
 });
 ```
 
-Import every bag the entry needs (so create + eager run). Class names ending in `Service` feed [`createRemember`](/en/core/cache#cache-decorator) key prefixes after stripping the suffix (UserService → User).
+Import all used bags at entry (creation + eager). Classes ending in `Service` get shortened cache key names via [`createRemember`](/en/core/cache#cache-decorator) (`UserService` → `User`).
 
-Cross-service calls: `import { services } from '@/services'` then `await services.other.method()`. Inside a class, `this.foo()` stays normal; only **cross-class** calls use `await services.other.foo()`.
+Cross-service: `import { services }` inside a class, `await services.other.method()`. `this.foo()` for same class.
 
 ## Next steps
 
-- Shared `Caching` / `createRemember`: [Cache](/en/core/cache)
-- Site-wide `Logger`: [Logger](/en/core/logger)
-- Produce and consume topics: [Kafka](/en/core/kafka)
-- Keep routes thin: [HTTP routing](/en/web/router)
-- Shutdown and the `exit` event: [Web app entry · shutdown](/en/web/#shutdown)
+- Shared `Caching`, `createRemember`: [Cache](/en/core/cache)
+- Site `Logger`: [Logger](/en/core/logger)
+- Kafka produce/consume: [Kafka](/en/core/kafka)
+- Thin routes: [Route](/en/web/router)
+- Shutdown and `exit`: [Web entry · shutdown](/en/web/#shutdown)

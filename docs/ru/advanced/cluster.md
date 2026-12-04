@@ -107,6 +107,39 @@ clusterListen({
 
 `workers: 'max'` — `os.availableParallelism()`; можно `Math.min(4, availableParallelism())` для потолка. primary на `SIGINT` / `SIGTERM` делает `disconnect` worker'ам, ждёт выхода (по таймауту `SIGKILL`), затем `process.exit`.
 
+При неожиданном падении worker по умолчанию снова `fork` (`respawn: true`). Для отладки «упал — и стоим» или лимита рестартов в проде задайте политику в той же конфигурации. `onListening` / `onExit` выполняются только на **primary** — удобно для логов:
+
+```typescript
+clusterListen({
+  // [!code focus:14]
+  workers: 4,
+  respawn: true,
+  respawnDelay: 2_000, // мс перед повторным fork; по умолчанию 1000
+  maxRespawns: 10, // лимит неожиданных рестартов; при превышении primary выходит с кодом 1. Без поля — без лимита
+  shutdownTimeout: 10_000, // ожидание shutdown до принудительного kill; по умолчанию 5000; лучше ≥ WebApp shutdown.timeout
+  onListening: (worker, address) => {
+    logger.info(`worker ${worker.process.pid} listening ${address.port}`);
+  },
+  onExit: (worker, code, signal) => {
+    logger.warn(`worker ${worker.process.pid} exit code=${code} signal=${signal}`);
+  },
+  listen: async () => {
+    const app = new WebApp({
+      logger,
+      language: { mode: 'fixed', language: 'ru-RU' },
+      proxyIP: { mode: 'detect' },
+      mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
+    });
+    app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
+  },
+});
+```
+
+Без авто-рестарта: `respawn: false`. Штатное выключение и выход после `disconnect` **не** respawn; только неожиданные падения следуют политике выше.
+
 | Опция                    | Назначение                                                             | По умолчанию                           |
 | ------------------------ | ---------------------------------------------------------------------- | -------------------------------------- |
 | `workers`                | число или `'max'`                                                      | (обязательно)                          |

@@ -50,19 +50,23 @@ pnpm aomex -h
 | `--tz` / `--timezone` | 程序時區 | `--tz=Asia/Shanghai` |
 | `--cluster` | 叢集方案（勿疊用） | `--cluster=none` \| `cluster-listen` \| `pm2` |
 
+CI 或非互動一鍵生成示例（引數傳全則不再提問）：
+
 ```bash
 pnpm create aomex -- \
   --project=HelloAomex \
+  --node=26.13.0 \
   --pm=pnpm \
   --orm=prisma \
   --db=mysql \
   --auth=bearer \
+  --web-plugins=access-log,async-trace \
   --docs=swagger \
+  --logger=console,file \
+  --console-middlewares=openapi \
   --lang=zh-CN \
   --docker=true \
   --tz=Asia/Shanghai \
-  --web-plugins=access-log,async-trace \
-  --logger=console,file \
   --cluster=none
 ```
 

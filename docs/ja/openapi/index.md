@@ -137,6 +137,24 @@ response({
 });
 ```
 
+連携先向けの固定例や、ドキュメント上のレスポンスヘッダーは、同じ `response()` に `example` / `headers`（実行時は影響せず OpenAPI のみ）：
+
+```typescript
+import { rule } from '@aomex/common';
+import { response } from '@aomex/web';
+
+response({
+  statusCode: 200,
+  description: '创建成功，Location 指向详情',
+  content: { id: rule.int(), name: rule.string() },
+  headers: {
+    Location: rule.string(),
+    'X-Request-Id': rule.string(),
+  },
+  example: { id: 42, name: 'Ada' },
+});
+```
+
 バリデータが覆えない少数のレスポンス（バイナリストリームなど）は、当該ルートに `openapi.onMethod` 付きミドルウェアを載せ、生成結果だけ変更する：
 
 ```typescript
@@ -170,7 +188,7 @@ export const openapiBinaryFile = middleware.web({ // [!code focus:18]
 | --- | --- |
 | `routers` | 必須。Web のルート走査と同じ glob |
 | `app` | 本番と同じ `WebApp` インスタンス（mount・envelope を含む） |
-| `docs` | `info.title` / `version` / `description` |
+| `docs` | 必須；`openapi` で版を選び、`info` にタイトル・バージョン・説明など |
 | `fix` | `servers`、連絡先、ベンダー拡張。単一レスポンスはルートの `response()` を優先 |
 
 実行時に動的に仕様を返す（自前の `/openapi.json`）：
@@ -181,9 +199,14 @@ import { app } from '@/web';
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
   action: async (ctx) => {
-    const document = await generateOpenapi({ // [!code highlight]
+    const document = await generateOpenapi({
+      // [!code highlight]
       routers: './src/routers',
       app,
+      docs: {
+        openapi: '3.2.1',
+        info: { title: 'My API', version: '1.0.0' },
+      },
     });
     ctx.send(document);
   },

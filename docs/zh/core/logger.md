@@ -10,12 +10,14 @@ outline: deep
 pnpm add @aomex/logger
 ```
 
+先起一份最小可用的出口（本机控制台 + 文件），后面再按需开清洗堆栈、Sentry、Telegram：
+
 ```typescript
 // src/services/logger.service.ts
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
 
 export const logger = new Logger({
-  // [!code focus:9]
+  // [!code focus:8]
   transports: [
     { transport: new ConsoleTransport(), level: 'debug' },
     {
@@ -67,6 +69,68 @@ logger.error(err, '结账失败');
 logger.fatal(err, '数据库不可用，准备退出');
 ```
 
+某一出口只要 warn～error、不要 fatal 刷屏时，用区间门禁：
+
+```typescript
+{
+  transport: new FileTransport({ file: './logs/app.log' }),
+  level: { min: 'warn', max: 'error' }, // [!code highlight]
+},
+```
+
+临时关掉某条出口（不 `onInit`、不投递、不 `flush`）时设 `disabled: true`：
+
+```typescript
+{
+  transport: new SentryTransport({ dsn: process.env.SENTRY_DSN! }),
+  level: 'error',
+  disabled: process.env.SENTRY_OFF === '1', // [!code highlight]
+},
+```
+
+## 清洗堆栈 cleanStack
+
+`logger.error(err)` / `fatal(err)` 会把异常写进 `exception`（含 `stack` 与 `cause` 链）。原始 stack 常夹着 Node 内核帧、`node_modules` 长路径，控制台和落盘难扫。
+
+打开 **`cleanStack`** 后，**写日志时**清洗这些 `stack`（含 `cause`）：始终去掉 Node 内核帧；默认再去掉路径含 `node_modules` 的帧，并把项目内路径收成相对路径（家目录缩成 `~`）。默认 `false`，保持原始 stack。
+
+生产看业务栈时，最常见是直接 `true`：
+
+```typescript
+export const logger = new Logger({
+  // [!code focus:6]
+  transports: [{ transport: new ConsoleTransport(), level: 'error' }],
+  cleanStack: true, // [!code highlight]
+});
+
+logger.error(err, '结账失败');
+// exception.stack 里通常只剩你仓库内的帧，路径相对项目根
+```
+
+要**保留依赖栈**（排查第三方库）、或再按路径关键词丢掉构建产物帧时，传对象：
+
+```typescript
+export const logger = new Logger({
+  transports: [{ transport: new ConsoleTransport(), level: 'error' }],
+  cleanStack: {
+    // [!code focus:5]
+    nodeModules: false, // 保留 node_modules 帧
+    exclude: ['dist/vendor', '.pnpm'], // 路径含任一关键词则丢帧
+    pretty: true, // 默认 true：file:// → 普通路径，家目录 → ~
+    basePath: process.cwd(), // 默认就是 cwd；false 则保留绝对路径
+  },
+});
+```
+
+| 选项          | 干什么                                     | 默认            |
+| ------------- | ------------------------------------------ | --------------- |
+| `nodeModules` | 是否丢掉路径含 `node_modules` 的帧         | `true`          |
+| `exclude`     | 额外路径关键词，命中则丢帧（与上一行叠加） | `[]`            |
+| `pretty`      | `file://` 转普通路径、家目录缩 `~`         | `true`          |
+| `basePath`    | 从此前缀切成相对路径；`false` 不相对化     | `process.cwd()` |
+
+只开清洗、其余全默认时，`cleanStack: true` 与 `cleanStack: {}` 等价。
+
 ## 先选出口
 
 | 出口                                    | 包                                 | 什么时候用                    |
@@ -87,22 +151,47 @@ logger.fatal(err, '数据库不可用，准备退出');
 
 打到终端。TTY 下 text 默认着色；采集管道要 NDJSON 时改 `format: 'json'`，并关掉着色。
 
+挂到 Logger 时最少这样写：
+
 ```typescript
 { transport: new ConsoleTransport(), level: 'debug' },
 ```
 
+管道采集、不要颜色时：
+
 ```typescript
 new ConsoleTransport({
+  // [!code focus:3]
   format: 'json',
   colorize: false,
 });
 ```
 
-未设 `output` 时，error / fatal 默认进 stderr，其余进 stdout；要全部进同一流时再设 `output`。`colors` 可改等级配色。
+未设 `output` 时，error / fatal 默认进 stderr，其余进 stdout。容器里希望**全部进同一流**（例如只采集 stdout）时，固定 `output`：
+
+```typescript
+new ConsoleTransport({
+  format: 'json',
+  output: process.stdout, // [!code highlight]
+});
+```
+
+只要改某几个等级的颜色时传 `colors`；要把 warn 也打进 stderr 时改 `stderrLevels`：
+
+```typescript
+new ConsoleTransport({
+  colors: { info: 'cyan', warn: 'yellowBright' },
+  stderrLevels: ['warn', 'error', 'fatal'], // [!code highlight]
+});
+```
+
+设了 `output` 后会忽略 `stderrLevels` 分流。
 
 ### FileTransport
 
-追加写本地文件；目录不存在会自动建。固定路径够用就一行；要按日 / 等级分文件，用 `{year}` / `{month}` / `{day}` / `{level}` 占位（也可 `(log) => path`）。
+追加写本地文件；目录不存在会自动建。不传 `file` 时默认是 `./logs/{year}-{month}-{day}/{level}.log`。
+
+固定单文件：
 
 ```typescript
 {
@@ -111,6 +200,8 @@ new ConsoleTransport({
 },
 ```
 
+按日、按等级分文件——用占位符 `{year}` / `{month}` / `{day}` / `{level}`：
+
 ```typescript
 new FileTransport({
   file: './logs/{year}-{month}-{day}/{level}.log', // [!code highlight]
@@ -118,38 +209,85 @@ new FileTransport({
 });
 ```
 
-给 Fluent Bit 等转发时用 `format: 'json'`。要收紧权限再动 `fileMode` / `dirMode`。
-
-### StreamTransport
-
-写任意 Writable（单元测试假流、进程管道）：
+流量很大、想按小时甚至分钟切开时，再加上 `{hour}` / `{minute}` / `{second}`：
 
 ```typescript
-new StreamTransport({
-  stream: process.stdout,
+new FileTransport({
+  file: './logs/{year}-{month}-{day}-{hour}/{level}.log', // [!code highlight]
   format: 'json',
 });
 ```
 
-`stream` 必填；`format` 默认 text。
+路径要按业务动态算时，传函数：
+
+```typescript
+new FileTransport({
+  file: (log) => {
+    return `./logs/${log.level}/${log.timestamp.toISOString().slice(0, 10)}.log`;
+  },
+  format: 'json',
+});
+```
+
+给 Fluent Bit 等转发时用 `format: 'json'`（每行一条 NDJSON）。要收紧权限再设 `fileMode` / `dirMode`（Node `Mode`，如 `0o640`）：
+
+```typescript
+new FileTransport({
+  file: './logs/app.log',
+  format: 'json',
+  fileMode: 0o640, // [!code highlight]
+  dirMode: 0o750,
+});
+```
+
+### StreamTransport
+
+写任意 Writable（单元测试假流、进程管道）。`stream` 必填；`format` 默认 text。
+
+```typescript
+import { PassThrough } from 'node:stream';
+
+const sink = new PassThrough();
+new StreamTransport({
+  stream: sink, // [!code highlight]
+  format: 'json',
+});
+```
 
 ### WebhookTransport
 
-HTTP 推到告警 / 自建收集端点。慢钩子可把 `timeoutMs` 调大（默认约 `30000`）；鉴权走 `headers`。
+HTTP 推到告警 / 自建收集端点。`url` 必填；method 默认 POST；`format` 默认 `json`（`formatLog` 的 JSON 字符串）。
+
+最小用法：
 
 ```typescript
 new WebhookTransport({
   url: process.env.ALERT_WEBHOOK_URL!, // [!code highlight]
-  headers: { Authorization: `Bearer ${process.env.HOOK_TOKEN}` },
-  format: 'json',
 });
 ```
 
-`format` 也可是函数，自己拼 body。method 默认 POST。
+鉴权、调大超时、或按对端协议拼 body：
+
+```typescript
+new WebhookTransport({
+  // [!code focus:10]
+  url: process.env.ALERT_WEBHOOK_URL!,
+  method: 'POST',
+  headers: { Authorization: `Bearer ${process.env.HOOK_TOKEN}` },
+  timeoutMs: 60_000, // 默认 30_000；慢钩子再加大
+  format: (log) => {
+    return JSON.stringify({
+      text: `[${log.level}] ${log.message}`,
+    });
+  },
+});
+```
+
+`format` 也可是 `'text'` / `'json'`。未手写 `Content-Type` 时，这两种会自动补上。
 
 ### CustomTransport
 
-自建消费逻辑；this 上可调 formatLog。
+自建消费逻辑；`this` 上可调 `formatLog` / `dateToString`。
 
 ```typescript
 new CustomTransport({
@@ -160,7 +298,7 @@ new CustomTransport({
 });
 ```
 
-单条失败一般不堵其它出口。需要更细控制时可继承 Transport。
+单条失败一般不堵其它出口。需要更细控制时可继承 `Transport`。
 
 ### SentryTransport
 
@@ -168,24 +306,44 @@ new CustomTransport({
 pnpm add @aomex/logger-sentry-transport
 ```
 
+构造时用 `dsn` 完成 `Sentry.init`。DSN 走环境变量，别写进仓库。level 建议至少 error。
+
 ```typescript
 import { SentryTransport } from '@aomex/logger-sentry-transport';
 
 {
   transport: new SentryTransport({
-    dsn: process.env.SENTRY_DSN!,
+    dsn: process.env.SENTRY_DSN!, // [!code highlight]
   }),
-  level: 'error', // [!code highlight]
+  level: 'error',
 },
 ```
 
-DSN 走环境变量，别写进仓库。level 建议至少 error，别把 info 灌进 Sentry。关停前等上报可用 `flushTimeout`（默认约 `2000`）。
+关停前要等上报刷完时调大 **`flushTimeout`**（毫秒，默认 `2000`）——它作用在 `logger.flush()` / 生命周期销毁时的 `Sentry.flush`：
+
+```typescript
+new SentryTransport({
+  dsn: process.env.SENTRY_DSN!,
+  flushTimeout: 5_000, // [!code highlight]
+});
+```
+
+**`dataCollection`** 控制 SDK 自动采集哪些数据（Cookie、请求体等）。省略或 `false`：文档默认是关掉采集；`true`：跟 `@sentry/node` 默认开放策略；对象：在「全关」底上浅合并打开个别项：
+
+```typescript
+new SentryTransport({
+  dsn: process.env.SENTRY_DSN!,
+  dataCollection: { cookies: true }, // [!code highlight]
+});
+```
 
 ### TelegramTransport
 
 ```bash
 pnpm add @aomex/logger-telegram-transport
 ```
+
+适合「进程要挂了再叫人」；别绑一大堆 warn。`botToken` / `chatId` 必填。
 
 ```typescript
 import { TelegramTransport } from '@aomex/logger-telegram-transport';
@@ -199,11 +357,66 @@ import { TelegramTransport } from '@aomex/logger-telegram-transport';
 },
 ```
 
-适合「进程要挂了再叫人」；别绑一大堆 warn。间隔内同指纹会合并（`dedupe`，约 30s；设 `false` 关闭）。`timeout` 含自动重试，默认约 `120000`。
+请求总超时（含 grammy auto-retry 等待）用 **`timeout`**，默认 `120_000`。正文默认是 `[level] 时间`、message、可选 bindings / exception；要对齐你们的告警模板时传 **`format`**：
+
+```typescript
+new TelegramTransport({
+  botToken: process.env.TG_BOT_TOKEN!,
+  chatId: process.env.TG_CHAT_ID!,
+  timeout: 180_000,
+  format: (log) => {
+    // [!code highlight]
+    return `🚨 ${log.level.toUpperCase()}\n${log.message}`;
+  },
+});
+```
+
+#### 合并刷屏：dedupe
+
+默认**每条立即发送**。同一 fatal 在短时间狂打、把群刷爆时，再开 **`dedupe`**。
+
+最简单：`dedupe: true`——默认窗口 **60 秒**，指纹按 `level` + `message` + `exception`（**不含** bindings）。窗口内相同指纹合成一条：首条仍是完整正文；第 2 条起在下方追加 ISO 时间与 bindings（若有）。
+
+```typescript
+new TelegramTransport({
+  // [!code focus:6]
+  botToken: process.env.TG_BOT_TOKEN!,
+  chatId: process.env.TG_CHAT_ID!,
+  dedupe: true, // 默认 interval 60_000
+});
+```
+
+要改窗口，或把部分 bindings 算进指纹（避免「同一错误、不同 requestId」被拆成无数条，或反过来必须按用户拆开），传对象：
+
+```typescript
+new TelegramTransport({
+  botToken: process.env.TG_BOT_TOKEN!,
+  chatId: process.env.TG_CHAT_ID!,
+  dedupe: {
+    // [!code focus:8]
+    interval: 120_000, // 2 分钟内同指纹合并
+    // 默认指纹不含 bindings；需要时：
+    // bindingKeys: 'all',
+    // bindingKeys: ['service', 'region'],
+    fingerprint: (log) => {
+      // 自定义指纹时优先生效；仍可由 bindingKeys 决定是否拼 bindings
+      return `${log.level}:${log.message}`;
+    },
+  },
+});
+```
+
+| 选项          | 干什么                                           | 默认（`dedupe: true` 时）      |
+| ------------- | ------------------------------------------------ | ------------------------------ |
+| `interval`    | 合并窗口（毫秒）                                 | `60_000`                       |
+| `bindingKeys` | 指纹是否 / 如何纳入 bindings：`'all'` 或键名数组 | 不纳入                         |
+| `fingerprint` | 自定义指纹函数                                   | 按 level + message + exception |
+
+传 `dedupe: false` 或不写该字段，都是立即发送。
 
 ## 多出口组合
 
-把上面拼进同一份 `Logger`，按等级分流：
+把上面拼进同一份 `Logger`，按等级分流；生产常顺手开 `cleanStack`：
 
 ```typescript
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
@@ -211,8 +424,9 @@ import { SentryTransport } from '@aomex/logger-sentry-transport';
 import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
 export const logger = new Logger({
+  // [!code focus:22]
+  cleanStack: true,
   transports: [
-    // [!code highlight]
     { transport: new ConsoleTransport(), level: 'info' },
     {
       transport: new FileTransport({ file: './logs/app.log', format: 'json' }),
@@ -226,6 +440,7 @@ export const logger = new Logger({
       transport: new TelegramTransport({
         botToken: process.env.TG_BOT_TOKEN!,
         chatId: process.env.TG_CHAT_ID!,
+        dedupe: true,
       }),
       level: 'fatal',
     },
@@ -233,7 +448,7 @@ export const logger = new Logger({
 });
 ```
 
-也可以只要文件、交给 Fluent Bit 等转发——应用侧更瘦。某条出口临时关掉时设 `disabled: true`（不 `onInit` / 不投递 / 不 `flush`）。
+也可以只要文件、交给 Fluent Bit 等转发——应用侧更瘦。
 
 ## 请求级上下文：withBindings
 

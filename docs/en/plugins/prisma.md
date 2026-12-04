@@ -30,7 +30,8 @@ generator client {
 
 generator aomex {
   provider = "aomex-prisma"
-  // Scaffold often uses: output = "../src/generated/aomex/prisma"
+  // Generated output; set explicitly if your scaffold path differs—update business imports to match
+  output   = "../src/generated/aomex/prisma"
 }
 
 generator json {
@@ -183,6 +184,30 @@ export const prismaOutput = {
 | `prismaOutput` | `response({ content })`                            |
 | `prismaEnum`   | `rule.enum` aligned with table enums               |
 | `nullToDbNull` | Before writing nullable Json: JS `null` → `DbNull` |
+
+Table enums export in `prismaEnum` after `prisma generate`. Use like hand-written `rule.enum(['a','b'])`—**prefer the generated constant**:
+
+```typescript
+// enum Language { Typescript Javascript … } in schema.prisma
+import { body, Router } from '@aomex/web';
+import { prismaInput, prismaEnum } from '@/generated/aomex/prisma';
+import { rule } from '@aomex/common';
+
+export const router = new Router({ prefix: '/users' });
+
+router.patch('/:id/lang', {
+  mount: [
+    body({
+      lang: rule.enum(prismaEnum.Language),
+    }),
+    // Or whole generated row: body(prismaInput.user.pick('lang')),
+  ],
+  action: async (ctx) => {
+    await updateUserLang(ctx.params.id, ctx.body.lang);
+    ctx.send({ ok: true });
+  },
+});
+```
 
 Prisma schemas used on routes feed into [OpenAPI](/en/openapi/); after table or Json changes: prisma generate → check derivations → [Generate OpenAPI](/en/openapi/). Skipping generate leaves stale types; derivations may miss new fields.
 

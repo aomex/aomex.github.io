@@ -25,7 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     helmet(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -44,7 +45,8 @@ const app = new WebApp({
 
 ```typescript
 helmet({
-  contentSecurityPolicy: { // [!code highlight]
+  contentSecurityPolicy: {
+    // [!code highlight]
     directives: {
       defaultSrc: ["'self'"],
       imgSrc: ["'self'", 'data:', 'https:'],
@@ -65,13 +67,29 @@ const security =
 mount: [security, cors(), routers('./src/routers')];
 ```
 
-| 環境 | 建議 |
-| --- | --- |
-| 生產（有管理端 / H5） | 開啟，CSP 對照前端資源清單 |
-| 生產（僅 JSON、無 HTML） | 可選；閘道器已統一加頭時可省略 |
-| 本地 | 文件站 / Swagger 可 `contentSecurityPolicy: false` |
+| 環境                     | 建議                                               |
+| ------------------------ | -------------------------------------------------- |
+| 生產（有管理端 / H5）    | 開啟，CSP 對照前端資源清單                         |
+| 生產（僅 JSON、無 HTML） | 可選；閘道器已統一加頭時可省略                       |
+| 本地                     | 文件站 / Swagger 可 `contentSecurityPolicy: false` |
 
 CSP 從嚴抄模板卻忘放行 CDN / 指令碼域名時，頁面白屏、控制台一堆 CSP 報錯。生產為省事關 CSP 會放大內聯指令碼面，和上線收緊目標相反。Helmet **不替** [CORS](/zh-TW/plugins/cors)，跨域仍要單獨配。
+
+## 其它常用頭
+
+`helmet()` 的選項與上游 [helmet](https://helmetjs.github.io/) 一致。純 JSON API 不想啟用跨源隔離策略、或要收緊 Referrer 時，可單獨關/改子中介軟體（不必動 CSP）：
+
+```typescript
+helmet({
+  // [!code focus:6]
+  crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: false,
+  referrerPolicy: { policy: 'no-referrer' },
+  xFrameOptions: { action: 'deny' },
+});
+```
+
+每個子項也可傳 `false` 整段關掉。改完後用瀏覽器 Network 面板確認響應頭是否符合預期。
 
 ## 下一步
 

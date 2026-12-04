@@ -106,7 +106,19 @@ export const cache = new Caching(
 );
 ```
 
-単機で軽い永続化は `@aomex/cache/file` も可。
+単機で少し永続化したいときは `@aomex/cache/file`：構築時に SQLite ファイルパスを指定；`timeout` はアダプタがロックを待つミリ秒（複数プロセスで同一ファイル時は大きめに）：
+
+```typescript
+import { Caching } from '@aomex/cache';
+import { CacheFileAdapter } from '@aomex/cache/file';
+
+export const cache = new Caching(
+  new CacheFileAdapter({
+    filename: '.cache/app.sqlite',
+    timeout: 30_000,
+  }),
+);
+```
 
 ## キーの組み立て：CacheKey
 
@@ -213,6 +225,13 @@ if (n > 5) {
 }
 ```
 
+ウィンドウ後にカウントを減らす（例：日次枠の漸進復帰）ときは `decrement`；意味は `increment` と対称で、memory アダプタは元の TTL を保ちます：
+
+```typescript
+const quotaKey = cache.key('daily-quota', userId);
+await cache.decrement(quotaKey);
+```
+
 ## singleFlight：並行は 1 回だけ実行
 
 同一キーで多数が「その場計算」（JWKS 取得、高コスト API 1 回）し、結果を長期キャッシュしたくないとき `singleFlight`：最初だけ `factory`、他は共有結果を待つ；**飛行終了後は長期キャッシュを残さない**、次回は再計算。
@@ -249,7 +268,7 @@ export const remember = createRemember(cache); // [!code highlight]
 
 ### 業務メソッドに載せる
 
-メソッドは **async**（Promise を返す）。时长だけ渡すと「どれだけキャッシュするか」（`DurationInput`）：
+メソッドは **async**（Promise を返す）。期間だけ渡すと「どれだけキャッシュするか」（`DurationInput`）：
 
 ```typescript
 import { Service } from '@aomex/common';
@@ -301,6 +320,17 @@ class ReportService extends Service {
 同一キー並行時、最初が `setNX` でプレースホルダを置き元メソッド実行、プレースホルダ約 30 秒・実行中延長；他はポーリングでプレースホルダ消失を待ちキャッシュ読み（または `defaultValue`）。キャッシュ stampede 防止用であり、分散ロックの業務意味ではない — 汎用ロックにしない。「今回の並行共有・長期キャッシュなし」は上記 `singleFlight`。
 
 元メソッドが `null` のとき **`null` はキャッシュに書かない**（「無い」を長く固定しない）；呼び出し側は `defaultValue`。「明確に無い」結果をキャッシュしたいなら自前キー設計か手動 `cache.set`。
+
+全站設定・機能フラグなど**引数なし単一結果**は、固定文字列キーがいちばん直截です：
+
+```typescript
+class ConfigService extends Service {
+  @remember({ key: 'app:public-config', duration: '5 minutes' })
+  async loadPublicConfig() {
+    return fetchPublicConfigFromDb();
+  }
+}
+```
 
 ### 複数キャッシュ
 

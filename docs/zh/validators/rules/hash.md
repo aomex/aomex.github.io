@@ -20,6 +20,17 @@ export const callbackSchema = schema({
 - 通过后推断为 string。
 - 算法只在工厂选：md5 / sha1 / sha256 / sha512 等；带 0x 或 Base64 通常会失败。
 
-工厂第二个参数选算法，例如 rule.hash('sha256')；未知算法以类型提示与运行时报错为准。
+算法在工厂参数里选：`md5`、`sha1`、`sha256`、`sha512` 等。上传回调、对象存储 etag 常用 **sha256**（64 位十六进制）：
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const objectSchema = schema({
+  etag: rule.hash('sha256').required(),
+});
+// 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' → 通过
+```
+
+未知算法以类型提示与运行时报错为准。
 
 通用链见 [通用链式](../chain)；相近形态见 [string](./string)、[buffer](./buffer)、[file](./file)。

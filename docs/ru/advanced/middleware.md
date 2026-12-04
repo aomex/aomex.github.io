@@ -110,6 +110,51 @@ export const traceId = middleware.web<{
 
 Запустите [генерацию OpenAPI](/ru/openapi/) или откройте Swagger: на operation с этим middleware должен появиться `X-Trace-Id`. Ошибка структуры в хуке редко всплывает на `pnpm start` — сверяйте с результатом генерации.
 
+### onDocument: правка всего документа
+
+Схемы авторизации, глобальный `components` и всё, что общее для **всех** operations, пишите через `onDocument` до обхода маршрутов:
+
+```typescript
+export const bearerOpenapi = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    onDocument(document) {
+      document.components ||= {};
+      document.components.securitySchemes = {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      };
+    },
+  },
+});
+```
+
+### postMethod: после остальных правок operation
+
+`postMethod` на **той же** operation выполняется после других вставок (`response()`, `formatError` и т.д.) — удобно дописать поля без гонки порядка. Пример: единый security на каждую operation (имя схемы как в `securitySchemes`):
+
+```typescript
+export const defaultBearerSecurity = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    postMethod(methodItem) {
+      if (!methodItem.security) {
+        methodItem.security = [{ bearerAuth: [] }];
+      }
+    },
+  },
+});
+```
+
+На глобальном `mount` `postMethod` пройдёт по **всем** найденным operations — если нужна только часть маршрутов, вешайте middleware на их `mount`.
+
 ::: tip
 Если middleware **ничего не делает в рантайме**, а только документ — сначала проверьте, не хватит ли `docs` на маршруте или настроек генератора; пустой слой усложняет чтение `mount`.
 :::

@@ -120,6 +120,45 @@ pnpm aomex asyncapi
 # 或：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
 ```
 
+契约想交给人眼 diff、或仓库里只存 YAML 时，把 `saveToFile` 写成 `.yaml` / `.yml`，生成器会按扩展名落盘格式（与 OpenAPI 落盘相同规则）：
+
+```typescript
+asyncapi({
+  commandName: 'asyncapi',
+  channels: './src/channels',
+  saveToFile: 'asyncapi.yaml',
+  docs: {
+    asyncapi: '3.1.0',
+    info: { title: 'Realtime', version: '1.0.0' },
+  },
+});
+```
+
+多套 Channel 树要各出一份文档时，挂多次 `asyncapi()` 并改 `commandName`（以及不同的 `saveToFile`）：
+
+```typescript
+mount: [
+  asyncapi({
+    commandName: 'asyncapi:public',
+    channels: './src/channels/public',
+    saveToFile: 'asyncapi-public.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Public WS', version: '1.0.0' } },
+  }),
+  asyncapi({
+    commandName: 'asyncapi:admin',
+    channels: './src/channels/admin',
+    saveToFile: 'asyncapi-admin.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Admin WS', version: '1.0.0' } },
+  }),
+  commanders('./src/commanders'),
+],
+```
+
+```bash
+pnpm aomex asyncapi:public
+pnpm aomex asyncapi:admin
+```
+
 跑的时候终端会转几步（找文件 → 解析 → 保存 → 校验）。自己在脚本里调用优先用上面的 `generateAsyncapi`，没有 spinner、更好断言。
 
 ## 下一步

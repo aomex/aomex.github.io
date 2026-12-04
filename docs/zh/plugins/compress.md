@@ -25,7 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     compress(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -44,7 +45,27 @@ compress() 带 CompressProps：ctx.needCompress 可在单条路由上强制开/�
 compress({ threshold: '4kb' }); // [!code highlight]
 ```
 
-只认某一种算法时，把其余设成 `false`（如 `br: false`）。`filter` 按 Content-Type 判断要不要压，可被单路由的 `ctx.needCompress` 覆盖。
+只要 gzip、关掉 Brotli（省 CPU 或边缘已管 br）时，把该算法设成 `false`：
+
+```typescript
+compress({
+  threshold: '4kb',
+  br: false, // [!code highlight]
+  zstd: false,
+});
+```
+
+只压 JSON、放过图片等已编码类型时，用 **`filter`**（入参是 Content-Type 字符串）。单条路由仍可用 `ctx.needCompress` 强制开/关，盖过这里的判断：
+
+```typescript
+compress({
+  threshold: '2kb',
+  filter: (contentType) => {
+    // [!code highlight]
+    return contentType.includes('json') || contentType.startsWith('text/');
+  },
+});
+```
 
 ## SSE 必须关压缩
 
@@ -59,11 +80,11 @@ router.get('/events', {
 });
 ```
 
-| 环境 | 建议 |
-| --- | --- |
-| 本地直连 Node | 可挂 `compress()` 观察体积 |
-| 生产有 Nginx / CDN | **优先边缘压缩**；应用层不要再挂，防双重压缩 |
-| 边缘暂时压不了 | 再考虑应用内 `compress()`，并关掉网关上的同类模块 |
+| 环境               | 建议                                              |
+| ------------------ | ------------------------------------------------- |
+| 本地直连 Node      | 可挂 `compress()` 观察体积                        |
+| 生产有 Nginx / CDN | **优先边缘压缩**；应用层不要再挂，防双重压缩      |
+| 边缘暂时压不了     | 再考虑应用内 `compress()`，并关掉网关上的同类模块 |
 
 ::: tip
 Nginx 常见写法是 `gzip on;`（以及按需的 Brotli 模块）。应用与网关**二选一**即可。

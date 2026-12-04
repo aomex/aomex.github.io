@@ -65,6 +65,19 @@ mount: [ // [!code focus:12]
 
 `/scalar`、`/swagger` 這類預設路徑很容易被掃到。給字首加一段隨機串（如 `/scalar-7c3e9a1f02b48d6e`）只抬高撞庫成本，**不能代替** `enable` / 內網隔離——思路與 [Swagger UI](/zh-TW/openapi/swagger-ui) 相同。
 
+開發環境才開文件時，可以讓 `enable` 直接返回布林值（注意：選項本身仍是函式，不能寫成 `enable: false`）：
+
+```typescript
+scalarUI({
+  openapi: './openapi.json',
+  enable: () => {
+    return process.env.ENABLE_API_DOCS === '1';
+  },
+});
+```
+
+按請求做門檻時：
+
 ```typescript
 scalarUI({
   openapi: './openapi.json',

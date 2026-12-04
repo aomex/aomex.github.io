@@ -4,13 +4,13 @@ outline: deep
 
 # Стратегия Bearer
 
-Самый частый фронтовый приём: `Authorization: Bearer <token>`. Сервер меняет непрозрачный token на объект пользователя; неудача — **401**. Локальная проверка подписи и меньше ходов в БД — см. [стратегию JWT](/ru/plugins/auth-jwt-strategy), но отзыв и смена прав обычно требуют отдельной работы.
+Типичный фронт: `Authorization: Bearer <token>`. Сервер меняет непрозрачный token на объект пользователя; ошибка — **401**. Локальная проверка подписи и меньше обращений к БД — [JWT](/ru/plugins/auth-jwt-strategy); отзыв и смена прав обычно сложнее.
 
-Настройте AuthBearerStrategy: достаньте token из запроса, в `onLoaded` превратите в бизнес-личность; роли сравнивайте в `onAuthorize`; в бизнесе читайте `ctx.auth.bearer.data`, не сырую строку token.
+`AuthBearerStrategy`: извлечь token, в `onLoaded` — идентичность; в `onAuthorize` — роли; в бизнесе `ctx.auth.bearer.data`, не сырой token.
 
 ## Установка
 
-Bearer идёт с основным пакетом `@aomex/auth`, импорт с подпути.
+Bearer в `@aomex/auth`, подпуть импорта:
 
 ```bash
 pnpm add @aomex/auth
@@ -20,7 +20,7 @@ pnpm add @aomex/auth
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 ```
 
-## onLoaded и монтирование на Router
+## onLoaded и mount Router
 
 ```typescript
 import { Auth } from '@aomex/auth';
@@ -62,7 +62,7 @@ router.delete('/posts/:id', {
 });
 ```
 
-На маршруте логина (без authenticate) выдайте token:
+Выдача token на логине (без authenticate):
 
 ```typescript
 router.post('/login', { // [!code focus:13]
@@ -80,17 +80,17 @@ router.post('/login', { // [!code focus:13]
 });
 ```
 
-`signature` даёт **непрозрачную** случайную строку (можно подмешать бизнес-ключ для изоляции доменов), это **не** JWT. На сам маршрут логина authenticate не вешайте.
+`signature` — **непрозрачная** строка (не JWT). На `/login` не вешайте authenticate.
 
-После успешной аутентификации:
+После успеха:
 
 ```typescript
 ctx.auth.bearer // { token: string; data: T }
 ```
 
-`T` — форма объекта, который `onLoaded` вернул при успехе. Тип `n` в `authorize('bearer', n)` следует за вашим `onAuthorize`.
+`T` — успешный возврат `onLoaded`. Тип аргумента `authorize('bearer', n)` — из `onAuthorize`.
 
-`onAuthorize` можно методом экземпляра (`this.getIdentity()`) или каррированием — на выбор, типы пойдут за определением стратегии:
+`onAuthorize` — метод с `this.getIdentity()` или каррирование:
 
 ```typescript
 onAuthorize: (minRole: number) => {
@@ -100,14 +100,14 @@ onAuthorize: (minRole: number) => {
 },
 ```
 
-## Token из нескольких источников
+## Несколько источников token
 
-`onLoaded` обязателен: Redis/DB меняет token на пользователя, `false` → **401**. По умолчанию только `Authorization` Bearer (предпочтительно в проде); если встроенная страница не может слать заголовок — добавьте query / cookie / body; query и body легко попадают в access log и Referer — по возможности избегайте. Если нужна только сессия без ролей, `onAuthorize` можно опустить.
+`onLoaded` обязателен: Redis/DB, `false` → **401**. По умолчанию только `Authorization` Bearer; embed без заголовка — query/cookie/body (query/body — риск логов и Referer). Без ролей `onAuthorize` можно опустить.
 
-Типичные `tokenLoaders`:
+`tokenLoaders`:
 
-- `{ type: 'header', key: 'authorization' }` — только двухчастная форма `Bearer <token>`; голый token сюда не кладите
-- `{ type: 'body' | 'query' | 'cookie', key: 'access_token' }` — компромисс, когда заголовок нельзя
+- `{ type: 'header', key: 'authorization' }` — только `Bearer <token>` в двух частях
+- `{ type: 'body' | 'query' | 'cookie', key: 'access_token' }` — компромисс без заголовка
 
 ```typescript
 new AuthBearerStrategy({
@@ -122,12 +122,36 @@ new AuthBearerStrategy({
 });
 ```
 
-При генерации OpenAPI передайте в `generateOpenapi({ app })` тот же `WebApp` с `auth.authenticate('bearer')` — схема безопасности Bearer появится в доке. Общий вход: [Аутентификация](/ru/plugins/auth).
+Token в cookie (HttpOnly / Secure):
 
-`onLoaded` → `false` значит «не вошли»; не подменяйте бизнес-исключением, если не нужен свой код ошибки. Самодостаточный JWT — через [стратегию JWT](/ru/plugins/auth-jwt-strategy), не проверяйте JWT как непрозрачную Bearer-строку.
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'cookie', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
 
-## Связанное
+Token в JSON body — сначала `body()`, имя поля совпадает:
 
-- [Аутентификация](/ru/plugins/auth)
-- [Стратегия JWT](/ru/plugins/auth-jwt-strategy)
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'body', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+OpenAPI: тот же `WebApp` с `auth.authenticate('bearer')` в `generateOpenapi({ app })`. Обзор: [Auth](/ru/plugins/auth).
+
+`false` из `onLoaded` — неавторизован; JWT как Bearer не проверяйте — [JWT](/ru/plugins/auth-jwt-strategy).
+
+## См. также
+
+- [Auth](/ru/plugins/auth)
+- [JWT](/ru/plugins/auth-jwt-strategy)
 - [Генерация OpenAPI](/ru/openapi/)

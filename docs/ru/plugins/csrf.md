@@ -2,19 +2,19 @@
 outline: deep
 ---
 
-# Защита от CSRF
+# Защита CSRF
 
-Браузер сам подставляет cookie того же сайта. Если страница атакующего заставляет браузер слать POST на ваш API, **HttpOnly cookie входа тоже уедет** — это подделка межсайтового запроса. `@aomex/csrf` использует **double-submit cookie**: сервер выдаёт читаемую cookie `csrfToken`, фронт кладёт то же значение в заголовок запроса; пропускают только совпадающие пары.
+Браузер сам шлёт same-site Cookie. Страница злоумышленника может спровоцировать POST к вашему API — **HttpOnly session Cookie уйдёт тоже**. `@aomex/csrf` использует **double-submit**: сервер ставит читаемый Cookie `csrfToken`, фронт дублирует значение в заголовке; совпадение — разрешение на запись.
 
-Почти всегда в паре с [Session](/ru/plugins/auth-session-strategy). Если вход только по Bearer без cookie — CSRF обычно не нужен.
+Почти всегда вместе с [Session](/ru/plugins/auth-session-strategy); только Bearer без Cookie — CSRF обычно не нужен.
 
 ```bash
 pnpm add @aomex/csrf
 ```
 
-## Перед routers
+## До routers
 
-Достаточно `csrf()` без аргументов: GET/HEAD/OPTIONS/QUERY лишь выдают или продлевают cookie, заголовок не проверяют; для POST и других «пишущих» методов cookie и `x-csrf-token` должны совпасть, иначе **403**.
+Без аргументов `csrf()`: GET/HEAD/OPTIONS/QUERY только выдают/обновляют Cookie, заголовок не проверяют; POST и другие методы записи требуют совпадения Cookie и `x-csrf-token`, иначе **403**.
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -26,7 +26,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:5]
+  mount: [
+    // [!code focus:5]
     cors({ origin: 'https://app.example.com', credentials: true }),
     csrf(), // [!code highlight]
     routers('./src/routers'),
@@ -35,26 +36,24 @@ const app = new WebApp({
 ```
 
 ::: warning
-Ставьте **перед** routers. При провале проверки ошибка идёт через error middleware; если csrf позади, свежий `Set-Cookie` может не дойти до браузера, и фронт так и останется без token.
+Только **до** routers. При ошибке валидации, если csrf позади, `Set-Cookie` может не дойти — у фронта не будет token.
 :::
 
-Middleware вешает на ctx `csrfToken` (текущая строка token). Для cookie **принудительно** `httpOnly: false` (double-submit требует чтения из JS); остальное (`sameSite` / `path` / `maxAge`) настраивается, по умолчанию как у `setCookie` (в т.ч. `SameSite=Strict`).
+На ctx появится `csrfToken`. Cookie **обязательно** `httpOnly: false` (double-submit); `sameSite` / `path` / `maxAge` настраиваются, по умолчанию как у `setCookie` (`SameSite=Strict`).
 
-При кросс-домене с cookie входа нужны CORS `credentials: true`, **явный** `origin` и `allowHeaders` с `x-csrf-token`. См. [CORS](/ru/plugins/cors) и [Session](/ru/plugins/auth-session-strategy).
+Cross-origin с session Cookie: CORS с `credentials: true`, **явный** `origin`, `x-csrf-token` в `allowHeaders`. См. [CORS](/ru/plugins/cors) и [Session](/ru/plugins/auth-session-strategy).
 
-## Как передать с фронта
+## Как отправлять с фронта
 
-1. Сначала любой GET (или открыть страницу) — в ответе будет `Set-Cookie: csrfToken=...`
-2. Прочитать значение через `document.cookie` (или свою утилиту)
-3. В «пишущие» запросы добавить заголовок `x-csrf-token: <то же значение>` и `credentials: 'include'` (если ещё нужна cookie входа)
+1. Любой GET (или загрузка страницы) — в ответе `Set-Cookie: csrfToken=...`
+2. Прочитать через `document.cookie` (или утилиту)
+3. В запросе записи: заголовок `x-csrf-token: <то же значение>` и `credentials: 'include'` при session Cookie
 
 ```typescript
 function readCsrfToken() {
-  const row = document.cookie
-    .split('; ')
-    .find((line) => {
-      return line.startsWith('csrfToken=');
-    });
+  const row = document.cookie.split('; ').find((line) => {
+    return line.startsWith('csrfToken=');
+  });
   return row?.slice('csrfToken='.length);
 }
 
@@ -69,11 +68,11 @@ await fetch('/api/orders', {
 });
 ```
 
-Первый POST без cookie — **403**, но ответ может всё равно принести новый `Set-Cookie`; прочитайте и повторите.
+Первый POST без Cookie: **403**, но в ответе может быть новый `Set-Cookie` — прочитайте и повторите.
 
-## Под договорённости фронта
+## Согласовать с фронтом
 
-Если фронт шлёт `x-xsrf-token` или cookie называется иначе `csrfToken` — задайте в опциях конструктора; `httpOnly` по-прежнему принудительно выключен.
+Другие имена — в опциях; `httpOnly` всё равно принудительно false.
 
 ```typescript
 csrf({
@@ -82,21 +81,40 @@ csrf({
 });
 ```
 
-`sameSite` / `path` / `secure` / `maxAge` — по политике cookie продукта; для кросс-сайтового фронта часто ставят `lax`.
+`sameSite` / `path` / `secure` / `maxAge` как у бизнес-Cookie; для cross-site фронта часто `lax`.
 
-## Пропуск webhook и health
+## Исключения: webhook и health
 
-У колбэков и probe балансировщика нет браузерных cookie, double-submit не нужен. `ignore` по пути; CSRF глобально не выключайте.
+Колбэки и пробы LB без браузерного Cookie — через `ignore` по пути; не отключайте CSRF глобально.
 
 ```typescript
 csrf({
-  ignore: (ctx) => { // [!code focus:3]
+  ignore: (ctx) => {
+    // [!code focus:3]
     return ctx.request.pathname.startsWith('/webhooks/');
   },
 });
 ```
 
-Смотрит только заголовки и cookie, **body не читает** — не мешает `body()`. По умолчанию без проверки: GET / HEAD / OPTIONS / QUERY; менять `ignoreMethods` редко нужно.
+Проверяются только заголовок и Cookie, **не body** — не мешает `body()`.
+
+По умолчанию без проверки CSRF: GET / HEAD / OPTIONS / QUERY. Чтобы PUT был «безопасным» (только Cookie) или наоборот GET требовал заголовок — **`ignoreMethods`** заменяет весь список (не дополняет дефолт):
+
+```typescript
+// PUT без проверки заголовка (Cookie всё равно выдаётся)
+csrf({
+  ignoreMethods: ['GET', 'HEAD', 'OPTIONS', 'QUERY', 'PUT'], // [!code highlight]
+});
+```
+
+```typescript
+// Даже GET требует совпадения; [] = все методы
+csrf({
+  ignoreMethods: [], // [!code highlight]
+});
+```
+
+Для большинства сайтов дефолт; webhook — `ignore`, не массово в `ignoreMethods`.
 
 ## См. также
 

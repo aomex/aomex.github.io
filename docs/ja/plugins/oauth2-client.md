@@ -11,7 +11,7 @@ outline: deep
 ```bash
 pnpm add @aomex/oauth2-client
 # peer：@aomex/web @aomex/cache @aomex/common
-# 有预设时再加，例如：pnpm add @aomex-contrib/oauth2-google
+# プリセット利用時は例：pnpm add @aomex-contrib/oauth2-google
 ```
 
 ## ベンダープリセット（推奨）
@@ -84,7 +84,7 @@ router.get('/google/callback', {
 
 GitHub なども同様：別途 `GithubService` を作り、中で `GitHubOAuth2Client` に換える。`callback` のデフォルトはだいたい `{ base, userinfo }`。`redirectUri` を `(ctx) => …` にするとリクエスト origin からコールバックを組み立てられ、複数ドメインが楽。
 
-`store` は `state`（および PKCE verifier）を一時保管する。型は共有の [`Caching`](/ja/core/cache)。ローカルは memory；本番の複数インスタンスは Redis アダプタに差し替えつつ同じ `Caching` を渡す。さもないとコールバックが別マシンに行き state が見つからない。接続は `Caching` のレイジーロードが担う。state のデフォルト TTL は `'10 minutes'`（`stateTtl`、`DurationInput`）；並行 callback は一方だけ成功し、換票失敗では state を**復元しない**。
+`store` は `state`（および PKCE verifier）を一時保管する。型は共有の [`Caching`](/ja/core/cache)。ローカルは memory；本番の複数インスタンスは Redis アダプタに差し替えつつ同じ `Caching` を渡す。さもないとコールバックが別マシンに行き state が見つからない。接続は `Caching` のレイジーロードが担う。state のデフォルト TTL は `'10 minutes'`（`stateTtl`、`DurationInput`）；並行 callback は一方だけ成功し、換票失敗時は state を**復元しない**。
 
 フロントの GIS / One Tap で `credential` を取る場合は oauth2-google を使わず、下表の `google-identity-login`（同様に一つの Service にまとめてよい）。
 
@@ -105,7 +105,7 @@ GitHub なども同様：別途 `GithubService` を作り、中で `GitHubOAuth2
 | [`oauth2-twitter`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-twitter) | Twitter（X） |
 | [`oauth2-spotify`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-spotify) | Spotify（換票はよく `tokenAuth: 'basic'`） |
 | [`oauth2-wechat`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-wechat) | WeChat オープンプラットフォームのサイト QR ログイン / 公式アカウント Web 認可など |
-| [`oauth2-wecom`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-wecom) | WeCom（企業微信）の自作アプリ Web 認可 |
+| [`oauth2-wecom`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-wecom) | WeCom 独自アプリの Web 認可 |
 
 **フルページ redirect OAuth ではない**ものは、別途 `*-login` パッケージがある。上表の流れに入れない：
 
@@ -188,16 +188,133 @@ onProfile: async ({ token, oidc, ctx }) => {
 
 ## リフレッシュと取り消し
 
-ログイン後、業務側で `refresh_token` を保存する。期限前に Service 内で `this.oauth` に対し `refresh` を呼ぶ。任意で `scope`（縮小のみ。拡大は不可）。ログアウトや失効時は `revoke`（`revocationEndpoint` の設定が要る。OIDC で手書きしていなければ discovery の `revocation_endpoint` を試す。素の OAuth2 ではその URL を手書きすることが多い）。
+ログイン後は業務側で `refresh_token` を保存する。期限前に Service 内で `this.oauth.refresh` を呼ぶ。任意で `scope`（縮小のみ。拡大は不可）。ログアウトや失効時は `revoke`（`revocationEndpoint` の設定が要る。OIDC で手書きしていなければ discovery の `revocation_endpoint` を試す。素の OAuth2 ではその URL を手書きすることが多い）。
 
 ```typescript
-const tokens = await this.oauth.refresh(storedRefreshToken);
+// 刷新时缩小 scope（只能减不能增）
+const tokens = await this.oauth.refresh(storedRefreshToken, {
+  scope: ['profile'],
+});
 await this.oauth.revoke(tokens.access_token, {
   tokenTypeHint: 'access_token',
 });
 ```
 
-構築時によく触る項目：`redirectUri` は固定文字列、または `(ctx) => string` でリクエスト origin から組み立て（複数ドメイン）。`clientSecret` も `() => string | Promise<string>` 可（例：Apple の動的 JWT）。`pkce` デフォルト `true`（S256）。ごく少数の古いエンドポイントだけオフ。換票の資格情報はデフォルト body。Spotify などは `tokenAuth: 'basic'`。`stateTtl` デフォルト `'10 minutes'`。追加の認可 query は `authorizationParams`（必須フィールドは上書きしない）。
+## 構築時によく変えるオプション
+
+次の項目はすべて `new OAuth2Client({ ... })`（またはプリセットのサブクラス）で設定する。`redirectUri` は固定文字列でも `(ctx) => string` でもよい。複数ドメインでは `ctx.request.origin` からコールバックを組み立てるのが楽。
+
+### Spotify 系：Basic 換票と認可 query
+
+Spotify の換票は `Authorization: Basic …` が要るため `tokenAuth` を `'basic'` にする。`pkce` は既定 `true`（S256）。相手が PKCE 非対応のときだけ `pkce: false` を明示。`stateTtl` は `store` 内の state 存続時間。既定 `'10 minutes'`。ログインフローが遅いなら `'15 minutes'` などに延ばす。`authorizationParams` は認可 URL の query にそのまま付く。**`client_id`、`redirect_uri`、`response_type`、`state` など必須項目は上書きできない**。
+
+```typescript
+import { Service } from '@aomex/common';
+import type { WebContext } from '@aomex/web';
+import { OAuth2Client } from '@aomex/oauth2-client';
+import { cache } from '@/cache';
+
+export default class SpotifyService extends Service {
+  protected readonly oauth = new OAuth2Client({ // [!code focus:16]
+    authorizationEndpoint: 'https://accounts.spotify.com/authorize',
+    tokenEndpoint: 'https://accounts.spotify.com/api/token',
+    clientId: process.env.SPOTIFY_CLIENT_ID!,
+    clientSecret: process.env.SPOTIFY_CLIENT_SECRET!,
+    redirectUri: (ctx) => {
+      return `${ctx.request.origin}/oauth/spotify/callback`;
+    },
+    scopes: ['user-read-email', 'user-read-private'],
+    store: cache,
+    tokenAuth: 'basic',
+    stateTtl: '15 minutes',
+    authorizationParams: {
+      show_dialog: 'true',
+    },
+    onProfile: async ({ token }) => {
+      const res = await fetch('https://api.spotify.com/v1/me', {
+        headers: { Authorization: `Bearer ${token.access_token}` },
+      });
+      return res.json();
+    },
+  });
+
+  oauthRedirect(ctx: WebContext) {
+    return this.oauth.redirect(ctx);
+  }
+
+  oauthCallback(ctx: WebContext) {
+    return this.oauth.callback(ctx);
+  }
+}
+```
+
+### 動的 `clientSecret`
+
+`clientSecret` は静的文字列のほか、非同期ファクトリ `() => string | Promise<string>` も可——Sign in with Apple など、時限 JWT を鍵として出すときに使う：
+
+```typescript
+protected readonly oauth = new OAuth2Client({
+  authorizationEndpoint: 'https://appleid.apple.com/auth/authorize',
+  tokenEndpoint: 'https://appleid.apple.com/auth/token',
+  clientId: process.env.APPLE_CLIENT_ID!,
+  clientSecret: async () => {
+    return signAppleClientSecret();
+  },
+  redirectUri: 'https://app.example.com/oauth/apple/callback',
+  scopes: ['name', 'email'],
+  store: cache,
+  onProfile: async ({ token }) => {
+    /* … */
+    return {};
+  },
+});
+```
+
+### 素の OAuth2：取り消しエンドポイントを手書き
+
+OIDC discovery が無いとき、`revoke` は取り消し URL を自動では見つけない。構築引数に `revocationEndpoint`（RFC 7009）を書く：
+
+```typescript
+protected readonly oauth = new OAuth2Client({ // [!code focus:11]
+  authorizationEndpoint: 'https://idp.example.com/oauth/authorize',
+  tokenEndpoint: 'https://idp.example.com/oauth/token',
+  revocationEndpoint: 'https://idp.example.com/oauth/revoke',
+  clientId: process.env.IDP_CLIENT_ID!,
+  clientSecret: process.env.IDP_CLIENT_SECRET!,
+  redirectUri: (ctx) => {
+    return `${ctx.request.origin}/oauth/callback`;
+  },
+  scopes: ['profile'],
+  store: cache,
+  onProfile: async ({ token, ctx }) => {
+    const res = await fetch('https://idp.example.com/userinfo', {
+      headers: { Authorization: `Bearer ${token.access_token}` },
+    });
+    return res.json();
+  },
+});
+```
+
+### OIDC discovery の上書き
+
+既定は `oidc.issuer` だけ書けば `/.well-known/openid-configuration` を取得する。自前 IdP、テスト環境、discovery と実検証が食い違うときは `jwksUri`、`expectedIssuer` で上書き：
+
+```typescript
+protected readonly oauth = new OAuth2Client({ // [!code focus:10]
+  clientId: process.env.OIDC_CLIENT_ID!,
+  clientSecret: process.env.OIDC_CLIENT_SECRET!,
+  redirectUri: (ctx) => {
+    return `${ctx.request.origin}/oauth/callback`;
+  },
+  scopes: ['openid', 'email'],
+  store: cache,
+  oidc: {
+    issuer: 'https://accounts.example.com',
+    jwksUri: 'https://accounts.example.com/.well-known/jwks.json',
+    expectedIssuer: 'https://accounts.example.com/',
+  },
+});
+```
 
 ::: warning
 `callback` は認可コード流だけ受け付ける（`code` + `state`）。コールバックに暗黙 / 混合流の `id_token` や `token` query が付くと、state を消して例外を投げる。ユーザーが認可を取り消すと認可サーバーはよく `error`（例：`access_denied`）を付ける。state を検証・消費したあと例外——ルート側で提示文を決める。Apple などベンダーは **POST form_post** のことがある。対応プリセットの README を正とする。
@@ -212,6 +329,6 @@ await this.oauth.revoke(tokens.access_token, {
 - リポジトリとパッケージ一覧：[aomex-contrib](https://github.com/aomex/aomex-contrib)
 - サービス登録：[サービス層](/ja/core/service)
 - state / シングルフライト / 期間：[キャッシュ](/ja/core/cache)
-- ログイン後の認証：[統一入口 Auth](/ja/plugins/auth)
-- Cookie ログイン状態：[Session ストラテジー](/ja/plugins/auth-session-strategy)
-- JWT 発行：[JWT ストラテジー](/ja/plugins/auth-jwt-strategy)
+- ログイン後の認証：[認証](/ja/plugins/auth)
+- Cookie ログイン状態：[Session 戦略](/ja/plugins/auth-session-strategy)
+- JWT 発行：[JWT 戦略](/ja/plugins/auth-jwt-strategy)

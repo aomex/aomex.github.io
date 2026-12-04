@@ -4,11 +4,11 @@ outline: deep
 
 # AsyncAPI UI
 
-Hang a human-readable page for realtime channels too, built on the official `@asyncapi/react-component`. You need an AsyncAPI document first: CI-written `asyncapi.json`, or generate on each request.
+Serve a human-readable page for realtime channels, built on the official `@asyncapi/react-component`. You need an AsyncAPI document first—either `asyncapi.json` from CI, or generated on each request.
 
-Want a quick look at the UI? [Official demo](https://asyncapi.github.io/asyncapi-react/). Where the contract comes from: [Generate AsyncAPI](/en/asyncapi/).
+Preview the UI: [official demo](https://asyncapi.github.io/asyncapi-react/). How to produce the spec: [Generate AsyncAPI](/en/asyncapi/).
 
-It is ordinary middleware on **WebApp** (not WebsocketApp)—the docs page itself is HTTP.
+It mounts on **WebApp** as ordinary middleware (not on `WebsocketApp`)—the doc page itself is HTTP.
 
 ```bash
 pnpm add @aomex/asyncapi-ui
@@ -16,7 +16,7 @@ pnpm add @aomex/asyncapi-ui
 
 ## Read a file on disk (most common)
 
-After CI has run `pnpm aomex asyncapi`, mount it. Open `/asyncapi` (or `/asyncapi/index.html`) in the browser; under the same prefix you can usually fetch the raw `asyncapi.json` too:
+After CI runs `pnpm aomex asyncapi` and writes a file, mount and open `/asyncapi` (or `/asyncapi/index.html`). Under the same prefix you usually get `asyncapi.json` raw:
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';
@@ -27,11 +27,11 @@ mount: [
 ],
 ```
 
-`asyncapi` can also be a `.yaml` / `.yml` path.
+`asyncapi` may also be a `.yaml` / `.yml` path.
 
 ## Generate on every request
 
-When you do not want the contract file in the repo, pass a function that calls `generateAsyncapi`. Default `uriPrefix` is `/asyncapi`; set it when you need another path:
+When you do not want the spec committed, pass a function that calls `generateAsyncapi`. Default `uriPrefix` is `/asyncapi`; change it when you need another path:
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';
@@ -54,9 +54,9 @@ mount: [ // [!code focus:14]
 ],
 ```
 
-## Do not leave it wide open in production
+## Do not expose production bare
 
-Default `/asyncapi` is easy to guess. Scaffold-style practice: add a random suffix, and on the public internet gate with `enable` (IP / login). The random string is **not** auth—it only raises the cost of being scanned. You can mount it alongside Swagger / Redoc as long as prefixes do not collide. Add `headTags` when you need a favicon in the docs page `<head>`.
+Default `/asyncapi` is easy to guess. Scaffold-style setups add a random segment and gate the public internet with `enable` (IP / login). The random segment is **not** authentication—only raises scanning cost. You can mount alongside Swagger / Redoc if prefixes do not collide. Add `headTags` when you need favicon or extra `<head>` entries.
 
 ```typescript
 asyncapiUI({
@@ -68,8 +68,26 @@ asyncapiUI({
 });
 ```
 
-## Next
+Custom favicon matches OpenAPI doc UIs—use `headTags`:
+
+```typescript
+asyncapiUI({
+  asyncapi: './asyncapi.json',
+  headTags: [
+    {
+      tag: 'link',
+      props: {
+        rel: 'shortcut icon',
+        type: 'image/x-icon',
+        href: '/favicon.ico',
+      },
+    },
+  ],
+});
+```
+
+## Next steps
 
 - [Generate AsyncAPI](/en/asyncapi/)
 - [WebSocket app entry](/en/websocket/)
-- HTTP docs UI comparison: [Choosing a docs UI](/en/openapi/choose-ui)
+- HTTP doc UI comparison: [Choose a doc UI](/en/openapi/choose-ui)

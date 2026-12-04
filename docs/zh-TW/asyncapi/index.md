@@ -31,7 +31,7 @@ channel.on('chat.send', { // [!code focus:18]
     }),
     emit({
       event: 'chat.message',
-      description: '房間內聊天訊息',
+      description: '房间内聊天消息',
       data: {
         from: rule.string(),
         text: rule.string(),
@@ -118,6 +118,45 @@ const app = new ConsoleApp({
 ```bash
 pnpm aomex asyncapi
 # 或：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
+```
+
+契約想交給人眼 diff、或倉庫裡只存 YAML 時，把 `saveToFile` 寫成 `.yaml` / `.yml`，生成器會按副檔名落盤格式（與 OpenAPI 落盤相同規則）：
+
+```typescript
+asyncapi({
+  commandName: 'asyncapi',
+  channels: './src/channels',
+  saveToFile: 'asyncapi.yaml',
+  docs: {
+    asyncapi: '3.1.0',
+    info: { title: 'Realtime', version: '1.0.0' },
+  },
+});
+```
+
+多套 Channel 樹要各出一份文件時，掛多次 `asyncapi()` 並改 `commandName`（以及不同的 `saveToFile`）：
+
+```typescript
+mount: [
+  asyncapi({
+    commandName: 'asyncapi:public',
+    channels: './src/channels/public',
+    saveToFile: 'asyncapi-public.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Public WS', version: '1.0.0' } },
+  }),
+  asyncapi({
+    commandName: 'asyncapi:admin',
+    channels: './src/channels/admin',
+    saveToFile: 'asyncapi-admin.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Admin WS', version: '1.0.0' } },
+  }),
+  commanders('./src/commanders'),
+],
+```
+
+```bash
+pnpm aomex asyncapi:public
+pnpm aomex asyncapi:admin
 ```
 
 跑的時候終端會轉幾步（找檔案 → 解析 → 儲存 → 校驗）。自己在腳本里呼叫優先用上面的 `generateAsyncapi`，沒有 spinner、更好斷言。

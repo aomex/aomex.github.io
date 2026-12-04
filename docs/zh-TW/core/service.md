@@ -10,8 +10,9 @@ import { Service } from '@aomex/common';
 export default class UserService extends Service {
   private cache = new Map<number, { name: string }>();
 
-  protected override async onInit(): Promise<void> { // [!code highlight]
-    // 預熱連線、讀配置…
+  protected override async onInit(): Promise<void> {
+    // [!code highlight]
+    // 预热连接、读配置…
   }
 
   protected override async onDestroy(): Promise<void> {
@@ -30,7 +31,8 @@ export default class UserService extends Service {
 // src/services/index.ts
 import { combineServices } from '@aomex/common';
 
-export const services = await combineServices( // [!code highlight]
+export const services = await combineServices(
+  // [!code highlight]
   {
     user: () => import('@/services/user.service'),
   },
@@ -104,7 +106,8 @@ const prisma = new PrismaClient();
 let ready: Promise<void> | undefined;
 
 function ensureReady() {
-  ready ??= registerLifecycle({ // [!code focus:7]
+  ready ??= registerLifecycle({
+    // [!code focus:7]
     onInit: () => prisma.$connect(),
     onDestroy: () => prisma.$disconnect(),
   }).catch((err) => {
@@ -115,7 +118,7 @@ function ensureReady() {
 }
 ```
 
-一次性連上（啟動指令碼、模組頂層）也可以直接 `await registerLifecycle({ … })`。返回的函式用來**提前取消登記**（已關停或已取消後再調無效果）。`onInit` 失敗則不會進入銷燬佇列。限流等外掛內部也會用同一套鉤子，業務側一般不用再為它們登記一遍。
+一次性連上（啟動指令碼、模組頂層）也可以直接 `await registerLifecycle({ … })`。它返回的是 **`onInit` 完成的 Promise**；`onInit` 失敗則拒絕且**不會**登記 `onDestroy`。`onDestroy` 只在 `WebApp` / `ConsoleApp` 關停時由框架統一觸發，沒有單獨的「取消登記」 API——若 `onInit` 失敗需要重試，用 `ready ??= registerLifecycle(…).catch(…)` 清空門閂後再連。限流等外掛內部也會用同一套鉤子，業務側一般不用再為它們登記一遍。
 
 已經放進 `combineServices` 的類繼續用 `onInit` / `onDestroy` 即可，不必再套一層 `registerLifecycle`。
 

@@ -32,7 +32,7 @@ export const listQuery = schema({
 import { rule } from '@aomex/common';
 
 rule.int().min(1).default(1);
-rule.int().min(0, false); // 必须 > 0
+rule.int().min(0, false); // 必须 > 0，0 本身不通过
 ```
 
 ### max(n, inclusive?: boolean)
@@ -54,7 +54,8 @@ rule.int().min(1).max(100).default(20);
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.int().strict();'18' → 失败；18 → 通过；18.5 → 失败
+rule.int().strict();
+// '18' → 失败；18 → 通过；18.5 → 失败
 ```
 
 ::: warning

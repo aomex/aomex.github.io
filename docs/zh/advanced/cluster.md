@@ -107,18 +107,53 @@ clusterListen({
 
 `workers: 'max'` 用 `os.availableParallelism()`；也可以写成 `Math.min(4, availableParallelism())` 先封顶。primary 收到 `SIGINT` / `SIGTERM` 时会 `disconnect` 各 worker，等它们退出（超时 `SIGKILL`），再 `process.exit`。
 
-| 选项                     | 干什么                                       | 默认                                            |
-| ------------------------ | -------------------------------------------- | ----------------------------------------------- |
-| `workers`                | 数量，或 `'max'`                             | （必填）                                        |
-| `listen`                 | **仅 worker** 里调用：建 App 并 `listen`     | （必填）                                        |
-| `respawn`                | worker 意外退出后是否再 `fork`               | `true`                                          |
-| `respawnDelay`           | 再 fork 前等多少毫秒                         | `1000`                                          |
-| `maxRespawns`            | 意外拉起次数上限；超限 primary 以码 `1` 关机 | 不限制                                          |
-| `shutdownTimeout`        | 关机等多久，超时强杀                         | `5000`（与 WebApp `shutdown.timeout` 默认一致） |
-| `onListening` / `onExit` | primary 上观察 worker 监听 / 退出            | —                                               |
+默认 worker **意外退出会再 fork**（`respawn: true`）。本地调试「挂一个就停」或生产要限制拉起次数时，把策略写进同一份配置；`onListening` / `onExit` 只在 **primary** 上跑，方便打日志：
+
+```typescript
+clusterListen({
+  // [!code focus:14]
+  workers: 4,
+  respawn: true,
+  respawnDelay: 2_000, // 再 fork 前等多少毫秒；默认 1000
+  maxRespawns: 10, // 意外拉起次数上限；超限 primary 以码 1 退出。不设则不限制
+  shutdownTimeout: 10_000, // 关机等多久再强杀；默认 5000，宜 ≥ WebApp shutdown.timeout
+  onListening: (worker, address) => {
+    logger.info(`worker ${worker.process.pid} listening ${address.port}`);
+  },
+  onExit: (worker, code, signal) => {
+    logger.warn(
+      `worker ${worker.process.pid} exit code=${code} signal=${signal}`,
+    );
+  },
+  listen: async () => {
+    const app = new WebApp({
+      logger,
+      language: { mode: 'fixed', language: 'zh-CN' },
+      proxyIP: { mode: 'detect' },
+      mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
+    });
+    app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
+  },
+});
+```
+
+完全不要自动拉起时：`respawn: false`。主动关机、`disconnect` 导致的退出**不会** respawn；只有意外挂掉才按上面的策略拉起。
+
+| 选项                     | 干什么                                       | 默认     |
+| ------------------------ | -------------------------------------------- | -------- |
+| `workers`                | 数量，或 `'max'`                             | （必填） |
+| `listen`                 | **仅 worker** 里调用：建 App 并 `listen`     | （必填） |
+| `respawn`                | worker 意外退出后是否再 `fork`               | `true`   |
+| `respawnDelay`           | 再 fork 前等多少毫秒                         | `1000`   |
+| `maxRespawns`            | 意外拉起次数上限；超限 primary 以码 `1` 关机 | 不限制   |
+| `shutdownTimeout`        | 关机等多久，超时强杀                         | `5000`   |
+| `onListening` / `onExit` | primary 上观察 worker 监听 / 退出            | —        |
 
 ::: warning
-三选一：已经选了 `pm2-runtime` 或 replicas（反代多实例、systemd 多 unit、Docker / 云托管 / K8s / PaaS）时，**不要再**套 `clusterListen`。主动关机、`disconnect` 导致的退出不会 respawn；只有意外挂掉才会按上面的策略拉起。
+三选一：已经选了 `pm2-runtime` 或 replicas（反代多实例、systemd 多 unit、Docker / 云托管 / K8s / PaaS）时，**不要再**套 `clusterListen`。
 :::
 
 ## Nginx 放哪、怎么连（replicas）

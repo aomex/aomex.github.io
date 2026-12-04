@@ -2,24 +2,24 @@
 outline: deep
 ---
 
-# Transport
+# Transport layer
 
-Transport answers one question only: **which protocol clients use to connect, and what frames look like**. Rooms and cross-machine broadcast are [Hub](/en/websocket/hub)’s job. Once Channels are written, switching transport is usually changing the `new WebsocketApp({ transport })` line.
+The transport answers one question only: **which protocol clients use and what frames look like**. Rooms and cross-machine broadcast are [Hub](/en/websocket/hub)—not transport. After Channels are written, switching transport is usually one line: `new WebsocketApp({ transport })`.
 
-Two ready implementations exist; start with standard WebSocket.
+Two built-in implementations; start with standard WebSocket.
 
-| You care more about… | Pick |
+| If you care about… | Choose |
 | --- | --- |
-| Native browser `WebSocket`, gateway only forwards upgrade, simplest protocol | `@aomex/websocket-ws-transport` |
-| Frontend already on Socket.IO, or you need its auto-reconnect / long-polling fallback | `@aomex/websocket-socket-io-transport` |
+| Native browser `WebSocket`, simple gateway upgrade, minimal protocol | `@aomex/websocket-ws-transport` |
+| Existing Socket.IO client, auto-reconnect / long-polling fallback | `@aomex/websocket-socket-io-transport` |
 
-## Standard WebSocket (get this running first)
+## Standard WebSocket (recommended first)
 
 ```bash
 pnpm add @aomex/websocket-ws-transport
 ```
 
-`path`, frame size, and `verify` live on `WebsocketApp`—**do not** repeat them on `WsTransport`. Constructor args mostly forward to the underlying `ws` library; set `heartbeatInterval` when you need heartbeats (default 30s; `0` disables them—common in unit tests):
+Configure `path`, max frame size, and `verify` on **`WebsocketApp`**—**not** again on `WsTransport`. Constructor options mostly pass through to `ws`; tune heartbeat with `heartbeatInterval` (default 30s; `0` disables—common in tests):
 
 ```typescript
 import { WebsocketApp, channels } from '@aomex/websocket';
@@ -30,15 +30,16 @@ const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   path: '/ws',
-  transport: new WsTransport({ // [!code focus:4]
+  transport: new WsTransport({ // [!code focus:5]
     perMessageDeflate: false,
+    clientTracking: true,
     heartbeatInterval: 30_000,
   }),
   mount: [channels('./src/channels')],
 });
 ```
 
-On the browser use native `WebSocket`; frames are JSON:
+Browser side uses native `WebSocket` with JSON frames:
 
 ```typescript
 const socket = new WebSocket('ws://localhost:3000/ws');
@@ -52,26 +53,27 @@ socket.onmessage = (ev) => {
 socket.send(JSON.stringify({ event: 'ping', data: {} }));
 ```
 
-## Switch to Socket.IO
+## Socket.IO
 
-Switch when the frontend already depends on `socket.io-client`, or you need its degradation on bad networks. **Rooms still go through aomex’s Hub**—do not also mount `@socket.io/redis-adapter`, or you get two broadcast systems and painful debugging.
+Switch when the frontend already uses `socket.io-client`, or you need downgrade on bad networks. **Rooms still use aomex Hub**—do not add `@socket.io/redis-adapter` or you get two broadcast systems.
 
 ```bash
 pnpm add @aomex/websocket-socket-io-transport
 ```
 
-Same rule: `path` and max buffer come from the app. The framework deliberately does not expose namespace, ack, or `volatile`—outbound stays on Channel / `ws.room` `send` so you keep one mental model. For CORS or ping interval, pass constructor options:
+Again: `path` and max buffer come from the app. The framework intentionally does not expose namespace, ack, or `volatile`—outbound is unified via Channel / `ws.room().send`. For CORS or ping tuning:
 
 ```typescript
 import { SocketIoTransport } from '@aomex/websocket-socket-io-transport';
 
-transport: new SocketIoTransport({ // [!code focus:3]
+transport: new SocketIoTransport({ // [!code focus:4]
   cors: { origin: '*' },
   pingInterval: 25_000,
+  pingTimeout: 20_000,
 }),
 ```
 
-Browsers must use the Socket.IO client (native `WebSocket` will not connect):
+Browser must use the Socket.IO client (native `WebSocket` will not connect):
 
 ```typescript
 import { io } from 'socket.io-client';
@@ -85,10 +87,10 @@ socket.on('echo', (data) => {
 
 ## What happens on shutdown
 
-`ws.attach(app, server)` already registers shutdown hooks with WebApp: on signal it kicks connections and finishes the transport, but it does **not** close the `http.Server` you passed (WebApp closes that). You usually do not write another `process.on('SIGTERM')` for the transport.
+`ws.attach(app, server)` registers shutdown hooks on WebApp: on signal, connections are closed and transport winds down—it does **not** close your `http.Server` (WebApp owns that). You usually do not need another `process.on('SIGTERM')` for transport alone.
 
-## Next
+## Next steps
 
-- [Multi-node Hub](/en/websocket/hub) — multi-replica or Console must push too
+- [Multi-instance Hub](/en/websocket/hub) — multiple replicas or Console push
 - [App entry](/en/websocket/)
-- [Event channels](/en/websocket/channel)
+- [Event routing](/en/websocket/channel)

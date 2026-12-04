@@ -4,19 +4,19 @@ outline: deep
 
 # Scalar UI
 
-Страница документации на базе [Scalar](https://github.com/scalar/scalar): современное чтение и проба в браузере. Контракт — с диска (openapi.json / yaml) или через `generateOpenapi` в рантайме. Можно вместе с [Swagger UI](/ru/openapi/swagger-ui) / [Redoc UI](/ru/openapi/redoc-ui) — **uriPrefix не должны пересекаться** (по умолчанию `/scalar`).
+Страница документации на [Scalar](https://github.com/scalar/scalar): современная вёрстка и try-out в браузере. Контракт — из `openapi.json` / yaml на диске или `generateOpenapi` в рантайме. Рядом с [Swagger UI](/ru/openapi/swagger-ui) / [Redoc UI](/ru/openapi/redoc-ui) — **разные `uriPrefix`** (по умолчанию `/scalar`).
 
-Сначала [официальное демо](https://galaxy.scalar.com/). Откуда контракт: [Генерация OpenAPI](/ru/openapi/).
+Демо: [galaxy.scalar.com](https://galaxy.scalar.com/). Источник контракта: [генерация OpenAPI](/ru/openapi/).
 
 ```bash
 pnpm add @aomex/scalar-ui
 ```
 
-В `WebApp.mount` повесь `scalarUI` — открываешь `/scalar` (или свой prefix) и листаешь спецификацию.
+В `WebApp.mount` — `scalarUI`, открываете `/scalar` (или свой prefix).
 
-## Файл на диске или динамический generateOpenapi
+## Файл или динамический `generateOpenapi`
 
-**CI уже выгрузил** (частый случай):
+**CI уже пишет файл** (часто):
 
 ```typescript
 import { scalarUI } from '@aomex/scalar-ui';
@@ -27,9 +27,9 @@ mount: [
 ],
 ```
 
-Поддерживаются пути yaml / yml. В браузере: `/scalar`; по тому же префиксу обычно лежит openapi.json для загрузки страницей.
+Поддерживаются yaml / yml. В браузере: `/scalar`; на том же префиксе обычно лежит `openapi.json` для загрузки.
 
-**В ногу с боевыми роутами**:
+**Синхронно с прод-маршрутами**:
 
 ```typescript
 import { scalarUI } from '@aomex/scalar-ui';
@@ -43,6 +43,7 @@ mount: [ // [!code focus:12]
       return generateOpenapi({
         routers: './src/routers',
         app,
+        docs: { openapi: '3.2.1' },
       });
     },
   }),
@@ -50,19 +51,32 @@ mount: [ // [!code focus:12]
 ],
 ```
 
-`scalarUI` — обычное Web-middleware. `openapi` — путь-строка или функция с `Document` (можно async); в функции передайте **тот же** `WebApp` (`app`) в `generateOpenapi`, иначе security / envelope разойдутся с продом. При site-wide [envelope](/ru/web/envelope) страницы документации автоматически `skipEnvelope`.
+`scalarUI` — обычный Web-middleware. `openapi` — путь или функция (sync/async) с Document; в функции передавайте **тот же** `app`, иначе security / envelope разъедутся. При глобальном [envelope](/ru/web/envelope) страница документации получает `skipEnvelope` и не оборачивается.
 
-## uriPrefix, enable и headTags
+## `uriPrefix`, `enable`, `headTags`
 
-| Опция / запись | Когда использовать |
+| Опция / запись | Когда |
 | --- | --- |
-| `openapi: './openapi.json'` / `.yaml` | После CI `pnpm aomex openapi` |
-| `openapi: () => generateOpenapi(...)` | Не коммитить контракт; тот же `app` |
-| `uriPrefix` | По умолчанию `/scalar`; лучше путь со **случайной строкой**, чтобы снизить риск сканирования |
-| `enable` | Выкл. доку в публичном интернете или token / whitelist IP |
-| `headTags` | Вставить в `<head>` страницы favicon, доп. meta / link |
+| `openapi: './openapi.json'` / `.yaml` | После `pnpm aomex openapi` |
+| `openapi: () => generateOpenapi(...)` | Без файла в git; тот же `app` |
+| `uriPrefix` | По умолчанию `/scalar`; лучше **со случайной строкой** |
+| `enable` | Закрыть в публичной сети, token / IP |
+| `headTags` | Favicon, meta / link в `<head>` |
 
-`/scalar`, `/swagger` и похожие пути легко находят сканеры. Случайная строка в префиксе (например `/scalar-7c3e9a1f02b48d6e`) лишь усложняет обнаружение, **не заменяет** `enable` / внутреннюю сеть — как в [Swagger UI](/ru/openapi/swagger-ui).
+`/scalar`, `/swagger` легко сканируют. Суффикс вроде `/scalar-7c3e9a1f02b48d6e` лишь усложняет перебор — **не заменяет** `enable` / внутреннюю сеть; та же логика, что в [Swagger UI](/ru/openapi/swagger-ui).
+
+Только в dev:
+
+```typescript
+scalarUI({
+  openapi: './openapi.json',
+  enable: () => {
+    return process.env.ENABLE_API_DOCS === '1';
+  },
+});
+```
+
+Порог на запрос:
 
 ```typescript
 scalarUI({
@@ -95,18 +109,18 @@ scalarUI({
 });
 ```
 
-Не пересекайте префикс с API; вместе со `swaggerUI` / `redocUI` у всех трёх разные `uriPrefix` (желательно со случайной строкой).
+Не пересекайте prefix с API; при трёх UI разведите все `uriPrefix` (желательно со случайными строками).
 
 ::: warning
-Публичный docs UI без защиты — карта API (и проба, если она есть) для всех; случайный префикс + `enable` / изоляция сети вместе.
+Публичный docs UI = карта API и try-out; случайный prefix + `enable` / изоляция.
 :::
 
-Если в динамическом `openapi` забыли продовый `app`, auth и обёртка на странице не совпадут с интеграцией. В режиме файла после смены роутов снова выгрузи через [Генерация OpenAPI](/ru/openapi/).
+Без верного `app` в динамическом `openapi` auth и envelope на странице не совпадут с интеграцией. В статическом режиме после правок маршрутов снова [генерируйте OpenAPI](/ru/openapi/).
 
-Сравнение с Swagger / Redoc, совместная работа и сценарии — [Какой docs UI выбрать](/ru/openapi/choose-ui).
+Сравнение и выбор: [как выбрать UI документации](/ru/openapi/choose-ui).
 
-## Связанное
+## См. также
 
-- [Какой docs UI выбрать](/ru/openapi/choose-ui)
+- [Как выбрать UI документации](/ru/openapi/choose-ui)
 - [Swagger UI](/ru/openapi/swagger-ui) · [Redoc UI](/ru/openapi/redoc-ui)
 - [Генерация OpenAPI](/ru/openapi/)

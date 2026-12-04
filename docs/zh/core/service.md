@@ -118,7 +118,7 @@ function ensureReady() {
 }
 ```
 
-一次性连上（启动脚本、模块顶层）也可以直接 `await registerLifecycle({ … })`。返回的函数用来**提前取消登记**（已关停或已取消后再调无效果）。`onInit` 失败则不会进入销毁队列。限流等插件内部也会用同一套钩子，业务侧一般不用再为它们登记一遍。
+一次性连上（启动脚本、模块顶层）也可以直接 `await registerLifecycle({ … })`。它返回的是 **`onInit` 完成的 Promise**；`onInit` 失败则拒绝且**不会**登记 `onDestroy`。`onDestroy` 只在 `WebApp` / `ConsoleApp` 关停时由框架统一触发，没有单独的「取消登记」 API——若 `onInit` 失败需要重试，用 `ready ??= registerLifecycle(…).catch(…)` 清空门闩后再连。限流等插件内部也会用同一套钩子，业务侧一般不用再为它们登记一遍。
 
 已经放进 `combineServices` 的类继续用 `onInit` / `onDestroy` 即可，不必再套一层 `registerLifecycle`。
 

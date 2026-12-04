@@ -4,23 +4,23 @@ outline: deep
 
 # Custom middleware
 
-On [Middleware](/en/core/middleware), `middleware.mixin`, `.skip()` (function or `boolean`), and `dependsOn` (type-only upstream borrow) cover everyday composition. You are usually here because **runtime behavior and OpenAPI / CLI help must stay in sync**—one middleware, one place to change both.
+[Middleware](/en/core/middleware) `middleware.mixin`, `.skip()` (function or `boolean`), and `dependsOn` cover daily composition. This page is for **runtime behavior plus OpenAPI / CLI help hooks** in one middleware—change once, both update.
 
-The steps below follow **Web doc hooks → Console help → cross-stage reuse**. Work through them and you will have a trace middleware that shows up in Swagger once mounted.
+Order: Web doc hooks → Console help → shared logic across stages. You will finish with a trace middleware that affects Swagger.
 
-## Choose mixin vs web / console first
+## mixin vs web / console
 
-| What you need | Use |
+| Goal | Use |
 | --- | --- |
-| Only change runtime `ctx`; docs can ignore it | `middleware.mixin` (see [Middleware](/en/core/middleware)) |
-| Web: runtime + patch OpenAPI operation | `middleware.web({ fn, openapi })` |
-| Console: runtime + contribute to `--help` tree | `middleware.console({ fn, help })` |
+| Runtime `ctx` only, docs unchanged | `middleware.mixin` ([Middleware](/en/core/middleware)) |
+| Web runtime + OpenAPI operation | `middleware.web({ fn, openapi })` |
+| Console runtime + `--help` tree | `middleware.console({ fn, help })` |
 
-A `middleware.web` instance **cannot** mount on Console as-is; the reverse is also true. When you need both, extract shared logic into a plain function and wrap each side.
+`middleware.web` instances **cannot** mount on Console; reverse also false. Both needed—extract shared function, wrap twice.
 
-## Step 1: Get runtime working first
+## Step 1: working runtime
 
-Goal: every request carries a `traceId` that downstream actions can read.
+Goal: every request gets `traceId` readable in actions.
 
 ```typescript
 // src/middleware/trace-id.ts
@@ -36,9 +36,9 @@ export const traceId = middleware.web<{ // [!code highlight]
 });
 ```
 
-After you put the generic `{ readonly traceId: string }` on `middleware.web`, **later middleware and actions on the same route** get `ctx.traceId` in the type checker. Assign without the generic and the field exists at runtime but TypeScript still treats it as missing.
+Generic on `middleware.web` merges into **later middleware and same-route actions** for `ctx.traceId`. Runtime without generic—TypeScript still ignores the field.
 
-Mount on the app or a route and try it:
+Mount and try:
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
@@ -47,7 +47,7 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
     traceId, // [!code highlight]
@@ -57,27 +57,29 @@ const app = new WebApp({
 ```
 
 ```typescript
+import { logger } from '@/services/logger.service';
+
 action: async (ctx) => {
   logger.info(`ok ${ctx.traceId}`);
   ctx.send({ ok: true });
 };
 ```
 
-Swagger still will not mention trace at this point—runtime and docs are injected separately.
+Swagger still lacks trace until you add `openapi`.
 
-## Step 2: Add the OpenAPI hook
+## Step 2: OpenAPI hook
 
-In the same `middleware.web` options object, add `openapi`. When routes are scanned for doc generation, the framework calls these hooks so you can patch the current operation (or the whole document).
+Same `middleware.web` object—add `openapi`. Generator scans routes and invokes hooks to mutate operation or document.
 
-Common entry points (pick from the type hints; you do not need all of them):
+Common hooks (pick per types):
 
-| Hook | When to use it |
+| Hook | When |
 | --- | --- |
-| `onMethod` | Add parameters, responses, or security on **this** operation |
-| `postMethod` | Finalize after others (e.g. unified envelope) |
-| `onDocument` | Register global blocks such as `components.securitySchemes` |
+| `onMethod` | Params, responses, security on **this** operation |
+| `postMethod` | After others—unify envelope, etc. |
+| `onDocument` | Global `components.securitySchemes`, etc. |
 
-Document a response header on every route that mounts `traceId`:
+Document response header on routes using `traceId`:
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -98,7 +100,7 @@ export const traceId = middleware.web<{
         ok.headers ||= {};
         ok.headers['X-Trace-Id'] = {
           schema: { type: 'string', format: 'uuid' },
-          description: '请求追踪 ID',
+          description: 'Request trace ID',
         };
       }
     },
@@ -106,15 +108,60 @@ export const traceId = middleware.web<{
 });
 ```
 
-Re-run [Generate OpenAPI](/en/openapi/) or open Swagger: operations with this middleware should show `X-Trace-Id`. Bad structure in hooks will not fail `pnpm start`; verify in the generated output.
+Rerun [Generate OpenAPI](/en/openapi/) or open Swagger—operations with this middleware should show `X-Trace-Id`. Hook shape errors may not fail `pnpm start`; verify generated JSON.
+
+### onDocument: whole spec
+
+Shared auth components—`onDocument` before route scan:
+
+```typescript
+export const bearerOpenapi = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    onDocument(document) {
+      document.components ||= {};
+      document.components.securitySchemes = {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      };
+    },
+  },
+});
+```
+
+### postMethod: after other injectors
+
+Runs after route `response()`, `formatError`, etc.—default security on every operation:
+
+```typescript
+export const defaultBearerSecurity = middleware.web({
+  fn: async (_ctx, next) => {
+    return next();
+  },
+  openapi: {
+    postMethod(methodItem) {
+      if (!methodItem.security) {
+        methodItem.security = [{ bearerAuth: [] }];
+      }
+    },
+  },
+});
+```
+
+Global `mount` runs `postMethod` on all scanned operations—mount on specific routers to limit scope.
 
 ::: tip
-If the middleware **does nothing at runtime** and only exists for docs, ask whether route `docs` or generator config is enough—an empty layer makes `mount` harder to read.
+Middleware with **no runtime work** only for docs—prefer route `docs` or generator config; empty layers clutter `mount`.
 :::
 
-## Step 3: Same pattern on Console
+## Step 3: Console same pattern
 
-When a command needs extra text in `--help`, use `middleware.console` + `help`:
+CLI help contributions: `middleware.console` + `help`:
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -125,17 +172,17 @@ export const withDryRunFlag = middleware.console({ // [!code highlight]
   },
   help: {
     onDocument(doc) {
-      // Contribute to the help tree per type hints; exact fields follow editor completion
+      // Contribute to help tree per type hints
     },
   },
 });
 ```
 
-Mount on `commander.create`’s `mount`, symmetric to Web `openapi`: HTTP contract on one side, CLI help on the other.
+Mount on `commander.create` `mount`—symmetric to Web `openapi`.
 
-## Step 4: Share logic across both sides
+## Step 4: shared logic
 
-Do not duplicate UUID logic. Extract a function, then wrap:
+Do not duplicate UUID logic:
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -150,7 +197,7 @@ export const webTraceId = middleware.web<{ readonly traceId: string }>({
     await next();
   },
   openapi: {
-    /* same as above */
+    /* as above */
   },
 });
 
@@ -162,17 +209,17 @@ export const consoleTraceId = middleware.console<{ readonly traceId: string }>({
 });
 ```
 
-## What you usually see when something is wrong
+## When misconfigured
 
 | Symptom | Likely cause |
 | --- | --- |
-| No `ctx.traceId` completion in action | Missing Props generic on `middleware.web` / `mixin` |
-| Header at runtime, nothing in Swagger | `fn` without `openapi`, or generation did not scan routes that mount this middleware |
-| Type error mounting `middleware.web` on Console | Wrong stage; use `middleware.console` |
-| Health checks still blocked by auth | Use `.skip()`; see [Middleware · skip](/en/core/middleware#skip-certain-requests) |
+| No `ctx.traceId` in actions | Missing Props generic on `middleware.web` / `mixin` |
+| Header at runtime, not in Swagger | `fn` without `openapi`, or routes not scanned |
+| Console mount of `middleware.web` type error | Wrong stage—use `middleware.console` |
+| Health still blocked by auth | `.skip()`—[Middleware · skip](/en/core/middleware#using-skip-to-bypass-requests) |
 
 ## Related
 
-- Order, `.skip()`, `dependsOn`, ctx merging: [Middleware](/en/core/middleware)
-- Ready-made plugins: [HTTP access log](/en/plugins/access-log), [Auth entry](/en/plugins/auth)
-- Doc generation: [Generate OpenAPI](/en/openapi/)
+- Order, `.skip()`, `dependsOn`, ctx merge: [Middleware](/en/core/middleware)
+- Plugins: [Access log](/en/plugins/access-log), [Auth](/en/plugins/auth)
+- Generate docs: [Generate OpenAPI](/en/openapi/)

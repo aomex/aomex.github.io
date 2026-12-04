@@ -2,17 +2,17 @@
 outline: deep
 ---
 
-# JSON の整形表示
+# JSON の整形
 
-開発時にブラウザで**インデント付き JSON**を見る。一行の長い文字列でフィールドを探さなくて済む。本番はデフォルトオフ——応答サイズが目に見えて増える（モバイル特に）。公開 API で query に頼って body を膨らませるべきではない。
+開発時にブラウザで**インデント付き JSON**を見られるようにし、1 行の長い文字列からフィールドを探す手間を減らす。本番は既定でオフ——そうしないと応答サイズが明らかに増える（モバイルほど損）。公開 API で query に頼って body を膨らませるべきでもない。
 
 ```bash
 pnpm add @aomex/pretty-json
 ```
 
-## 開発環境で全サイト
+## 開発環境でサイト全体に載せる
 
-`prettyJson()` は `await next()` **の後**で JSON 応答をインデントテキストに変える。`WebApp.mount` に載せる。ローカルは環境でオン、本番は `enable: false`。
+`prettyJson()` は `await next()` の**後**で JSON 応答をインデント付きテキストにする。`WebApp.mount` に入れる。ローカルは環境で ON；本番は `enable: false`。
 
 ```typescript
 import { prettyJson } from '@aomex/pretty-json';
@@ -33,11 +33,18 @@ const app = new WebApp({
 });
 ```
 
-通常の WebMiddleware。ctx に追加フィールドなし。Content-Type が JSON のまま body が `JSON.stringify(..., null, spaces)` の読みやすいテキストになる。オブジェクトモードの読み取りストリームはストリーミング stringify。4 スペースが好みなら `spaces: 4`（デフォルト `2`）。
+通常の WebMiddleware。ctx に追加フィールドは無い。Content-Type が JSON のとき body は `JSON.stringify(..., null, spaces)` の読みやすいテキストになる。オブジェクトモードの Readable ストリームはストリーミング stringify を通る。既定のインデントはレベルあたり `2` スペース。チームが 4 スペースなら明示する：
 
-## 本番は必要時だけ：`?pretty`
+```typescript
+prettyJson({
+  enable: true,
+  spaces: 4, // [!code highlight]
+});
+```
 
-本番に全サイト整形は入れない。`enable` を切り、`query` だけ：`/internal/debug/state?pretty` のときだけインデント。公開ルートで query による肥大化に頼らない。
+## 本番は必要時だけ：`?pretty` のみ
+
+サイト全体の整形を本番に入れられないときは `enable` を切り、query スイッチだけ残す。`/internal/debug/state?pretty` のときだけインデント。公開ルートで応答を膨らませる用途には使わない。
 
 ```typescript
 prettyJson({
@@ -46,15 +53,15 @@ prettyJson({
 });
 ```
 
-| 環境 | 目安 |
+| 環境 | 推奨 |
 | --- | --- |
 | ローカル | `enable: true`、または `?pretty` のみ |
-| 本番 | `enable: false`；公開ルートで query による肥大化を避ける |
+| 本番 | `enable: false`；公開ルートで query に頼らない |
 
-大きな一覧を全部 pretty するとコンパクト JSON の数倍になり、Postman も重くなる。[Compress](/ja/plugins/compress) と重ねても少し圧せるが、根本は pretty で body が長くなっていること。
+大きな一覧を丸ごと pretty にすると、コンパクト JSON の数倍のサイズになり Postman も重くなりがち。[Compress](/ja/plugins/compress) と重ねても多少は圧せるが、根本原因は pretty で body が長くなること。
 
-## 次に
+## 次のステップ
 
-- JSON の業務形：[レスポンス制約](/ja/web/response)
-- サイズ圧縮：[Compress](/ja/plugins/compress)
+- JSON の業務形：[制約付き応答](/ja/web/response)
+- サイズ削減：[Compress](/ja/plugins/compress)
 - 開発時のドキュメント UI：[Swagger UI](/ja/openapi/swagger-ui)

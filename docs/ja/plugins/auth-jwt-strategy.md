@@ -2,11 +2,11 @@
 outline: deep
 ---
 
-# JWT ストラテジー
+# JWT 戦略
 
-「自己完結」トークンを使うとき：ゲートウェイやサービスがローカルで署名検証し、Redis 照会を減らす。失効はだいたい短い TTL、リフレッシュトークン、またはブラックリスト。payload にパスワードを入れない。サーバー側で任意の session をすぐ無効にしたいなら、[Bearer + セッション保存](/ja/plugins/auth-bearer-strategy) の方が扱いやすいことが多い。
+「自己完結」トークンを使うとき：ゲートウェイやサービスがローカルで署名検証し、Redis 参照を減らす。失効は短い TTL、リフレッシュ、ブラックリストが典型。payload にパスワードを入れない。サーバーが任意 session をいつでも無効化したいなら [Bearer + セッション保存](/ja/plugins/auth-bearer-strategy) の方が扱いやすいことが多い。
 
-`@aomex/auth-jwt-strategy` を入れ、秘密鍵と onVerified を設定する。Router に authenticate('jwt') を載せ、業務では ctx.auth.jwt を読む（onVerified の戻り値そのもの。`{ token, data }` ではない）。
+`@aomex/auth-jwt-strategy` を入れ、秘密鍵と `onVerified` を設定。Router に `authenticate('jwt')`、業務では `ctx.auth.jwt`（`onVerified` の戻り値そのもの。`{ token, data }` 形式ではない）。
 
 ## インストール
 
@@ -26,7 +26,8 @@ const auth = new Auth({
   strategies: {
     jwt: new AuthJwtStrategy({
       secret: process.env.JWT_SECRET!,
-      onVerified: (payload) => { // [!code highlight]
+      onVerified: (payload) => {
+        // [!code highlight]
         return {
           userId: String(payload.sub),
           roles: (payload.roles as string[]) ?? [],
@@ -52,33 +53,32 @@ router.get('/me', {
 });
 ```
 
-ログインや更新時は action で発行する：
+ログインやリフレッシュ時に action で発行：
 
 ```typescript
-const token = auth.strategy('jwt').signature(
-  { sub: user.id, roles: user.roles },
-  { expiresIn: '7d' },
-);
+const token = auth
+  .strategy('jwt')
+  .signature({ sub: user.id, roles: user.roles }, { expiresIn: '7d' });
 ```
 
-## ctx.auth の形と Bearer の違い
+## ctx.auth の形と Bearer との違い
 
-| ストラテジー | `ctx.auth[name]` のおおよそ形 |
-| --- | --- |
-| Bearer | `{ token, data }` |
-| JWT | `onVerified` が返すオブジェクトそのもの |
+| 戦略   | `ctx.auth[name]` のおおよその形   |
+| ------ | --------------------------- |
+| Bearer | `{ token, data }`           |
+| JWT    | `onVerified` が返すオブジェクトそのもの |
 
-そのため JWT ルートではよく ctx.auth.jwt.userId と書き、ctx.auth.jwt.data.userId ではない。Bearer の ctx.auth 形と混ぜない——ストラテジー移行時は業務の取り出しパスを直す。
+JWT ルートでは `ctx.auth.jwt.userId` が一般的で、`ctx.auth.jwt.data.userId` ではない。Bearer の `ctx.auth` 形と混ぜない——戦略移行時は取值パスを変える。
 
-authorize('jwt', level) の引数型は onAuthorize の定義に従う。
+`authorize('jwt', level)` の引数型は `onAuthorize` 定義に従う。
 
 ::: warning
-パスワードなど機密フィールドを JWT payload に書かない。ペイロードはデコードして読める。識別子とロールだけでよい。
+パスワードなど機微フィールドを JWT payload に書かない。ペイロードはデコードで読める。識別子とロールだけに留める。
 :::
 
-## 署名検証の締めと失効
+## 検証の厳格化と失効
 
-本番ではアルゴリズムと audience を固定し、想定外のアルゴリズムを受け付けないことが多い。`onVerified` でブラックリストを見る：ヒットしたら `false` → **401**。token はデフォルトで `Authorization` Bearer から取る。Bearer と同様に cookie/query も使うなら `tokenLoaders` を追加する。
+本番ではアルゴリズムと audience を固定し、想定外のアルゴリズムを受けない。`onVerified` でブラックリストを照会。ヒットなら `false` → **401**。
 
 ```typescript
 new AuthJwtStrategy({
@@ -96,12 +96,29 @@ new AuthJwtStrategy({
 });
 ```
 
-管理 API をロールで塞ぐのも引き続き `onAuthorize`。インスタンスメソッドでは `this.getIdentity()`。非対称鍵や旧鍵ローテーションなど上級の設定は [上級：カスタム認証ストラテジー](/ja/advanced/auth-strategy)。
+token の既定取得は `Authorization` Bearer。SPA が JWT を Cookie に載せる、デバッグで query に載せるときは **`tokenLoaders`**（配列順に試し、ヒットで確定）：
 
-署名検証が失敗するときは、まずサーバー時計が同期しているかを疑う。失効に銀の弾丸はない：短い expiresIn + 更新 API がよくある組み合わせ。ブラックリストは自分で維持する。
+```typescript
+new AuthJwtStrategy({
+  secret: process.env.JWT_SECRET!,
+  verifyOptions: { algorithms: ['HS256'], audience: 'api' },
+  tokenLoaders: [
+    // [!code focus:3]
+    { type: 'cookie', key: 'access_token' },
+    { type: 'query', key: 'access_token' },
+  ],
+  onVerified: (payload) => {
+    return { userId: String(payload.sub) };
+  },
+});
+```
+
+管理 API のロール遮断は引き続き `onAuthorize`。インスタンスメソッドで `this.getIdentity()`。非対称鍵・旧鍵ローテーションなどは [上級：カスタム認証戦略](/ja/advanced/auth-strategy)。
+
+検証失敗時はサーバー時刻の同期を疑う。失効に銀の弾は無い。短い `expiresIn` + リフレッシュ API がよくある組み合わせ。ブラックリストは自前で維持。
 
 ## 関連
 
 - [認証](/ja/plugins/auth)
-- [Bearer ストラテジー](/ja/plugins/auth-bearer-strategy)
-- [OpenAPI 生成](/ja/openapi/)
+- [Bearer 戦略](/ja/plugins/auth-bearer-strategy)
+- [OpenAPI の生成](/ja/openapi/)

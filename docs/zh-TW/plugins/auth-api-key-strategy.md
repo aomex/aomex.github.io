@@ -82,7 +82,39 @@ new AuthApiKeyStrategy({
 ```
 
 
-signature() 可用來生成隨機 Key 串（簽發新客戶端時），用法與 Bearer 策略類似。
+簽發新開放平臺客戶端時，用策略例項上的 `signature()` 生成不透明 Key（可傳摘要演算法與業務 id 做域隔離），再落庫雜湊：
+
+```typescript
+router.post('/open/clients', {
+  action: async (ctx) => {
+    const app = await createAppRecord(ctx.body);
+    const rawKey = auth.strategy('apiKey').signature('sha256', app.id);
+    await storeApiKeyHash(app.id, rawKey);
+    ctx.send({ appId: app.id, apiKey: rawKey });
+  },
+});
+```
+
+按 scope 再卡一層時補 `onAuthorize`，與 Bearer 一樣支援例項方法或柯里化：
+
+```typescript
+new AuthApiKeyStrategy({
+  onLoaded: async (key) => {
+    return lookup(key);
+  },
+  onAuthorize(requiredScope: string) {
+    const identity = this.getIdentity();
+    return identity.scopes.includes(requiredScope);
+  },
+});
+
+openApi.delete('/resources/:id', {
+  mount: [auth.authenticate('apiKey').authorize('write')],
+  action: async (ctx) => {
+    ctx.send(204, null);
+  },
+});
+```
 
 和 [@aomex/rate-limit](/zh-TW/plugins/rate-limit) 搭配時，可按 key 做配額維度——通常要保證限流前已經完成認證，或你自己從 header 讀 key：
 

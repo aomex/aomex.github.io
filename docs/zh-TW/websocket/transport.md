@@ -30,8 +30,9 @@ const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   path: '/ws',
-  transport: new WsTransport({ // [!code focus:4]
+  transport: new WsTransport({ // [!code focus:5]
     perMessageDeflate: false,
+    clientTracking: true,
     heartbeatInterval: 30_000,
   }),
   mount: [channels('./src/channels')],
@@ -65,9 +66,10 @@ pnpm add @aomex/websocket-socket-io-transport
 ```typescript
 import { SocketIoTransport } from '@aomex/websocket-socket-io-transport';
 
-transport: new SocketIoTransport({ // [!code focus:3]
+transport: new SocketIoTransport({ // [!code focus:4]
   cors: { origin: '*' },
   pingInterval: 25_000,
+  pingTimeout: 20_000,
 }),
 ```
 

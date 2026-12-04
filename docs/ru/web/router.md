@@ -4,7 +4,7 @@ outline: deep
 
 # HTTP-маршруты
 
-Дели `src/routers` по доменам: каждый файл экспортирует `Router`, регистрируй action через `get` / `post`; в `mount` `WebApp` — `routers('./src/routers')` одним вызовом.
+В `src/routers` делите по доменам: в каждом файле экспортируйте `Router`, регистрируйте action через `get` / `post`; в `mount` `WebApp` — `routers('./src/routers')` одним вызовом.
 
 ```typescript
 // src/routers/user.ts
@@ -17,7 +17,8 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
-router.get('/users', { // [!code focus:5]
+router.get('/users', {
+  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -50,12 +51,14 @@ import { postRouter } from '@/routers/post';
 mount: [routers([userRouter, postRouter])],
 ```
 
-`query()` / `body()` / `params()` / `response()` в `mount` одного маршрута сужают `ctx` в action. **Mount уровня метода** — только этот endpoint; **уровня Router** — `Router({ mount: [...] })` на все методы файла.
+Если в `mount` одного маршрута есть `query()` / `body()` / `params()` / `response()`, типы в `ctx` в action сужаются. **Mount уровня метода** — только этот endpoint; **уровня Router** — `Router({ mount: [...] })` на все методы файла.
 
 ```typescript
-router.get('/users', { // [!code focus:11]
+router.get('/users', {
+  // [!code focus:11]
   mount: [
-    middleware.web<{ tenant: string }>(async (ctx, next) => { // [!code highlight]
+    middleware.web<{ tenant: string }>(async (ctx, next) => {
+      // [!code highlight]
       ctx.tenant = ctx.request.headers['x-tenant'] as string;
       await next();
     }),
@@ -74,7 +77,7 @@ router.get('/users/:id', {
 
 ## prefix
 
-`Router({ prefix })` добавляет префикс **ко всем** путям файла — не пиши `/users` в каждом `router.get`. Смена `/v1` → `/v2` или разбиение URL — один параметр конструктора.
+`Router({ prefix })` добавляет префикс **ко всем** путям файла — не пишите `/users` в каждом `router.get`. Смена `/v1` → `/v2` или разбиение URL — один параметр конструктора.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -82,7 +85,8 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
-router.get('/', { // [!code focus:5]
+router.get('/', {
+  // [!code focus:5]
   action: async (ctx) => {
     ctx.send([]);
   },
@@ -96,38 +100,70 @@ router.get('/:id', {
 });
 ```
 
-Итоговый путь = prefix + uri при регистрации (лишние слэши нормализуются). При 404 смотри полный путь с prefix, не только `router.get('/:id')`.
+Итоговый путь = prefix + uri при регистрации (лишние слэши нормализуются). При 404 смотрите полный путь с prefix, не только `router.get('/:id')`.
 
-Группировка OpenAPI: `Router({ docs: { tags: ['User'] } })`; `docs.summary` на маршруте переопределяет.
-
-## mount уровня Router
-
-`Router({ mount: [...] })` — middleware на весь файл: логин для группы, аудит, общие default в query. Удобнее, чем повтор в каждом `router.get`.
-
-Логин и аудит на весь файл:
+Для группировки OpenAPI по домену и пометки устаревших endpoint пишите `docs` на **конструкторе Router** и на **отдельном маршруте** (tags / deprecated уровня Router сливаются в каждую operation):
 
 ```typescript
-new Router({
-  prefix: '/admin',
-  mount: [auth.authenticate('bearer')],
+export const router = new Router({
+  prefix: '/users',
+  docs: { tags: ['User'] }, // [!code highlight]
+});
+
+router.get('/legacy-list', {
+  docs: { deprecated: true, summary: 'Используйте /users' }, // [!code highlight]
+  action: async (ctx) => {
+    ctx.send([]);
+  },
 });
 ```
 
-Mount уровня Router действует на **все** методы файла. Не смешивай публичные и защищённые в одном Router — вынеси публичное или используй mount/skip у метода.
+`docs.summary` на одном маршруте перекрывает заголовок группы; подробнее — [теги](/ru/openapi/tags).
+
+## mount уровня Router
+
+`Router({ mount: [...] })` вешает middleware на **все** методы файла: логин для группы, аудит, общие значения по умолчанию в query — удобнее, чем повтор в каждом `router.get`.
+
+Когда всему файлу нужны login, аудит или единая пагинация по умолчанию — один раз в `Router({ mount })`:
+
+```typescript
+import { rule } from '@aomex/common';
+import { query, Router } from '@aomex/web';
+
+export const router = new Router({
+  prefix: '/admin',
+  mount: [ // [!code focus:4]
+    auth.authenticate('bearer'),
+    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+  ],
+});
+
+router.get('/users', {
+  action: async (ctx) => {
+    const { page, pageSize } = ctx.query;
+    ctx.send(await listUsers(page, pageSize));
+  },
+});
+```
+
+У каждого маршрута в этом файле в action будут `ctx.query.page` / `ctx.query.pageSize` (уже `number`); для другой пагинации на одном маршруте — mount уровня метода поверх или вместо.
+
+Mount уровня Router действует на **все** методы файла. Публичные и защищённые endpoint не смешивайте в одном Router — вынесите публичное в другой файл или меняйте mount / skip на уровне метода.
 
 ## mount метода, docs, disabled
 
 **Mount метода** — только этот маршрут: валидация (query / body / params / response), auth одного API. С mount Router — сначала Router, потом метод.
 
-**disabled** — маршрут **не регистрируется** в runtime (нет match, нет action). Выключи черновой API флагом или env, безопаснее, чем 501 в проде.
+**disabled** — маршрут **не регистрируется** в runtime (нет match, нет action). Удобно выключить черновой API через env или флаг — безопаснее, чем отдавать 501 в проде.
 
-**docs** — текст в OpenAPI (`summary` и т.д.). `Router({ docs: { tags } })` — группа; docs маршрута переопределяет заголовок и описание; в контракт уходит вместе с [response()](/ru/web/response).
+**docs** — текст в OpenAPI (например `summary`). `Router({ docs: { tags } })` задаёт группу; docs маршрута перекрывает заголовок и описание; в контракт уходит вместе с [response()](/ru/web/response).
 
 ```typescript
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
-router.get('/users', { // [!code focus:11]
+router.get('/users', {
+  // [!code focus:11]
   disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
   mount: [
     query({ page: rule.int().min(1).default(1) }),
@@ -140,7 +176,7 @@ router.get('/users', { // [!code focus:11]
 });
 ```
 
-Метаданные OpenAPI — [генерация OpenAPI](/ru/openapi/) · [Tags](/ru/openapi/tags).
+Метаданные OpenAPI — [генерация OpenAPI](/ru/openapi/) · [теги](/ru/openapi/tags).
 
 Один path-параметр:
 
@@ -157,17 +193,17 @@ router.get('/users/:id', {
 
 ## HTTP-методы
 
-Каждый `router.<method>(uri, { ... })` привязывает глагол HTTP. Порядок регистрации не влияет на match; статические сегменты и литералы важнее `:param`.
+Каждый `router.<method>(uri, { ... })` привязывает глагол HTTP; порядок регистрации на match не влияет, статические сегменты и литералы важнее `:param`.
 
 | Метод | Смысл |
 | --- | --- |
 | `get` | `GET`; **HEAD** делит match с одноимённым `GET` |
 | `query` | HTTP **QUERY** ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): безопасный идемпотентный запрос с телом; обычное чтение оставляйте на `get` |
 | `post` / `put` / `patch` / `delete` | Соответствующие глаголы |
-| `all` | Все перечисленные |
+| `all` | Все перечисленные выше |
 | `customize` | Свой массив глаголов |
 
-Сложные фильтры в теле, но вызов должен оставаться «только чтение, можно повторить» — берите `router.query`, не пихайте в querystring GET и не маскируйте запрос под POST:
+Сложные фильтры в теле, но вызов должен оставаться «только чтение, можно повторить» — берите `router.query`, не пихайте всё в querystring GET и не маскируйте запрос под POST:
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -175,7 +211,8 @@ import { body, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.query('/search', { // [!code focus:14]
+router.query('/search', {
+  // [!code focus:14]
   mount: [
     body({
       keyword: rule.string(),
@@ -194,7 +231,18 @@ router.query('/search', { // [!code focus:14]
 `customize` — несколько глаголов на один путь (GET проверка, POST callback). Отдельные `get` / `post` — два маршрута и лишняя поддержка. Webhook, health с probe:
 
 ```typescript
-router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
+router.customize(['GET', 'POST'], '/webhook', {
+  // [!code highlight]
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
+
+`all` принимает **все** поддерживаемые глаголы (`GET` / `HEAD` / `QUERY` / `POST` / `PUT` / `PATCH` / `DELETE`) — один mount / action на путь без регистрации по одному:
+
+```typescript
+router.all('/health', {
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
@@ -206,22 +254,23 @@ router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
 При регистрации **литеральные** сегменты важнее `:param` — `/users/count` не съедается `/:id`. Имена в `:param` совпадают с полями `params()`. `uri` может быть **массивом строк**: один mount / action на несколько путей (алиасы, старый + новый URL).
 
 ```typescript
-router.get(['/users', '/user'], { // [!code highlight]
+router.get(['/users', '/user'], {
+  // [!code highlight]
   action: async (ctx) => {
     ctx.send(users);
   },
 });
 ```
 
-Пустой массив `[]` ничего не регистрирует; `disabled: true` снимает всю группу.
+Пустой массив `[]` ничего не регистрирует; при `disabled: true` вся группа не вешается.
 
 | Запись | Смысл |
 | --- | --- |
 | `/users/:id` | Именованный параметр `id` |
 | `['/users', '/user']` | Несколько путей — один action |
-| `/users/count` рядом с `/users/:id` | Литерал в приоритете; `:id` не возьмёт `count`; не надейся на порядок регистрации — пиши статику явно |
+| `/users/count` рядом с `/users/:id` | Литерал в приоритете; `:id` не возьмёт `count`; не надейтесь на порядок регистрации — пишите статику явно |
 
-При glob-скане в каталоге только экспорты Router — проще искать «почему не зарегистрировалось».
+При glob-скане в каталоге держите только экспорты Router — проще искать «почему не зарегистрировалось».
 
 ## Дальше
 

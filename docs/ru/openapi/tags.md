@@ -2,13 +2,13 @@
 outline: deep
 ---
 
-# Теги
+# Группировка Tags
 
-В OpenAPI **tag** группирует операции в боковой панели (левый столбец Swagger / Redoc). При сканировании маршрутов aomex вешает tags на каждую operation; если вы их не задали, по умолчанию используется **имя файла маршрута** (без расширения).
+В OpenAPI **tag** — группа в боковой колонке (Swagger / Redoc). aomex при обходе маршрутов вешает tags на каждую operation; если не указали — по умолчанию **имя файла маршрута** (без расширения).
 
-## Единый tag на Router
+## Общие tags на Router
 
-Для интерфейсов в одном файле и одной предметной области достаточно указать один раз в `new Router` — значение **поверхностно смержится** в `docs` каждого маршрута в этом файле:
+Один раз на `new Router` для всего файла одной доменной зоны — **мелко сливается** в `docs` каждого маршрута:
 
 ```typescript
 import { Router } from '@aomex/web';
@@ -33,11 +33,11 @@ router.get('/:id', {
 });
 ```
 
-Обе операции в документации окажутся в группе **User**. Если файл называется `user.router.ts` и tags не заданы, tag по умолчанию — `user.router` (плохо читается); для файлов по доменам лучше задать tags явно.
+Обе operation попадут в группу **User**. Для `user.router.ts` без явных tags дефолт — `user.router`; для читаемости лучше задать домен явно.
 
-## Переопределение или дополнительный домен на одном маршруте
+## Переопределение или несколько доменов на маршруте
 
-`docs` на уровне метода и на уровне Router **сливаются поверхностно** (позднее перекрывает раннее). Если меняете только `summary`, `tags` с Router сохранятся; если на методе тоже указать `tags`, они **полностью заменят** tags Router — массивы автоматически не объединяются.
+`docs` на методе и на Router **сливаются мелко** (позднее перекрывает раннее). Меняете только `summary` — `tags` с Router остаются; если на методе указали `tags`, они **полностью заменяют** Router, массивы не склеиваются.
 
 ```typescript
 export const router = new Router({
@@ -56,11 +56,11 @@ router.get('/export', {
 });
 ```
 
-Для операций на стыке доменов (и заказ, и экспорт) перечислите несколько имён в одном массиве `tags`.
+Интерфейс в нескольких доменах — несколько имён в одном массиве `tags`.
 
 ## Описание самого tag
 
-`tags: ['User']` на маршруте задаёт только **имя**. Чтобы в шапке документации добавить к группе вводный текст (поддерживается Markdown), объявите элемент с тем же именем в `docs.tags` у `generateOpenapi`:
+`tags: ['User']` на маршруте даёт только **имя**. Вступление к группе (Markdown) — в `docs.tags` у `generateOpenapi` с тем же `name`:
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
@@ -70,6 +70,7 @@ await generateOpenapi({
   routers: './src/routers',
   app,
   docs: { // [!code focus:12]
+    openapi: '3.2.1',
     info: { title: 'My API', version: '1.0.0' },
     tags: [
       {
@@ -82,16 +83,45 @@ await generateOpenapi({
 });
 ```
 
-После генерации фреймворк **допишет** в `document.tags` имена из маршрутов, которых ещё нет в `docs.tags` (только `name`, без description). Чтобы управлять текстом групп и их порядком, заранее перечислите в `docs.tags` все часто используемые группы.
+После генерации фреймворк **добавит** в `document.tags` имена с маршрутов, которых не было в `docs.tags` (только `name`, без description). Чтобы контролировать текст и порядок — заранее опишите частые группы в `docs.tags`.
 
-Более длинный Markdown (заголовки, списки, ссылки) — см. [Markdown-тексты](/ru/openapi/markdown).
+Длинный Markdown (заголовки, списки, ссылки) — [тексты на Markdown](/ru/openapi/markdown).
 
-## И showInOpenapi
+## И `showInOpenapi`
 
-Чтобы маршрут не попал в контракт, задайте `docs: { showInOpenapi: false }` (например, для своего `/openapi.json`). Его tags не попадут в список использованных и не создадут пустую группу.
+`docs: { showInOpenapi: false }` — маршрут не попадает в контракт (например свой `/openapi.json`). Его tags не войдут в used-список и пустую группу не создадут.
 
-## Связанное
+```typescript
+import { generateOpenapi } from '@aomex/openapi-generator';
+import { Router } from '@aomex/web';
+import { app } from '@/web';
 
-- [Markdown-тексты](/ru/openapi/markdown): длинные тексты в `info` и в `description` маршрутов
+export const router = new Router();
+
+router.get('/openapi.json', {
+  docs: {
+    showInOpenapi: false,
+    summary: 'OpenAPI 规范（仅供内部）',
+    tags: ['Meta'],
+  },
+  action: async (ctx) => {
+    const document = await generateOpenapi({
+      routers: './src/routers',
+      app,
+      docs: {
+        openapi: '3.2.1',
+        info: { title: 'My API', version: '1.0.0' },
+      },
+    });
+    ctx.send(document);
+  },
+});
+```
+
+Даже с `tags: ['Meta']` на Router эта operation не появится в контракте и отдельной группы **Meta** не будет.
+
+## Дальше
+
+- [Тексты на Markdown](/ru/openapi/markdown): длинные `info` / `description`
 - [Генерация OpenAPI](/ru/openapi/): `generateOpenapi` и `app`
-- [Swagger UI](/ru/openapi/swagger-ui) · [Redoc UI](/ru/openapi/redoc-ui): как выглядят группы в браузере
+- [Swagger UI](/ru/openapi/swagger-ui) · [Redoc UI](/ru/openapi/redoc-ui): как выглядят группы

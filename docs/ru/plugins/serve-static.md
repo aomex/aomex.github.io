@@ -2,17 +2,17 @@
 outline: deep
 ---
 
-# Статические файлы
+# Статические ресурсы
 
-Каталог на диске (dist фронта, public, пакеты для скачивания) отдаётся как HTTP-файлы; при промахе — next() к API. Только указанный `root`, не корень репозитория и не node_modules.
+Каталог на диске (dist, public, архивы) отдаётся по HTTP; при промахе — `next()` к API. Только указанный `root`, не корень проекта и не `node_modules`.
 
 ```bash
 pnpm add @aomex/serve-static
 ```
 
-## Перед роутами
+## Перед маршрутами
 
-Статику обычно **перед** business routes: сначала файл, потом API. `root` обязателен — артефакты фронта или каталог загрузок.
+Статика **до** бизнес-роутов: сначала файл, потом API. `root` обязателен.
 
 ```typescript
 import { serveStatic } from '@aomex/serve-static';
@@ -23,43 +23,80 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     serveStatic({ root: './public' }), // [!code highlight]
     routers('./src/routers'),
   ],
 });
 ```
 
-Обычный WebMiddleware. Попадание — сразу отдаёт содержимое; промах — пропуск дальше. Path traversal, `..`, NUL, dot-files отклоняются (проверки в пакете). Каталог по умолчанию падает на `index.html` (`indexFile` меняет). При `.br` / `.gz` рядом с артефактом `useCompressedFile` по умолчанию предпочитает их (можно выключить).
+Обычный WebMiddleware: файл найден — отдача; иначе дальше. Traversal, `..`, NUL, dotfiles — отказ (внутри пакета).
 
 ::: warning
-`root: '.'` или каталог с node_modules — риск утечки путей; на проде так ошибались.
+`root: '.'` или каталог с `node_modules` — риск утечки путей.
 :::
 
-## Chunk с hash: долгий кэш
+Для каталога по умолчанию **`index.html`**; другое имя — **`indexFile`**; без индекса — `false`:
 
-JS/CSS с content hash — длинный `cacheControl`; для `index.html` и входов тот же `immutable` плох — пользователи застрянут на старой оболочке.
+```typescript
+serveStatic({
+  root: './public',
+  indexFile: 'app.html', // [!code highlight]
+});
+```
+
+```typescript
+serveStatic({
+  root: './downloads',
+  indexFile: false, // [!code highlight]
+});
+```
+
+Если в сборке есть `file.js.br` / `file.js.gz`, **`useCompressedFile`** по умолчанию `true` — при совпадении `Accept-Encoding` отдаётся предсжатый файл. Edge уже сжимает или файлов нет — выключите:
 
 ```typescript
 serveStatic({
   root: './dist',
-  cacheControl: { // [!code highlight]
+  useCompressedFile: false, // [!code highlight]
+});
+```
+
+## Долгий кэш для chunk с hash
+
+JS/CSS с content hash — длинный `cacheControl`; `index.html` не ставьте `immutable` — пользователи застрянут на старой оболочке.
+
+```typescript
+serveStatic({
+  root: './dist',
+  cacheControl: {
+    // [!code highlight]
     maxAge: 86_400_000,
     immutable: true,
   },
 });
 ```
 
-По умолчанию `maxAge: 0`. HTML — короткий кэш или `noCache`.
-
-## Префикс URL ≠ путь на диске
-
-CDN/шлюз ведёт `/assets/...` в `./dist` — `formatPath` снимает префикс перед поиском файла:
+По умолчанию `maxAge: 0`. HTML — каждый раз revalidate через **`noCache`**:
 
 ```typescript
 serveStatic({
   root: './dist',
-  formatPath: (pathname) => { // [!code highlight]
+  cacheControl: {
+    noCache: true, // [!code highlight]
+  },
+});
+```
+
+## Префикс URL ≠ путь на диске
+
+CDN отдаёт `/assets/...` из `./dist` — `formatPath` срежет префикс:
+
+```typescript
+serveStatic({
+  root: './dist',
+  formatPath: (pathname) => {
+    // [!code highlight]
     const trimmed = pathname.replace(/^\/assets/, '');
     return trimmed || '/';
   },
@@ -68,7 +105,7 @@ serveStatic({
 
 ## API + SPA fallback
 
-Глубокие ссылки не только статикой: после routers на неизвестный путь — `index.html`. `send` и `serveStatic` из одного пакета.
+Deep link в SPA: после routers отдать `index.html`. `send` из того же пакета.
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -80,7 +117,8 @@ mount: [
   middleware.web(async (ctx) => {
     const ok = await send(ctx, {
       root: './dist',
-      formatPath: () => { // [!code highlight]
+      formatPath: () => {
+        // [!code highlight]
         return '/index.html';
       },
     });
@@ -91,13 +129,13 @@ mount: [
 ];
 ```
 
-| Среда | Рекомендация |
-| --- | --- |
-| Прод | Большой трафик — CDN/Nginx; Node для fallback или интранета |
-| Локально | `serveStatic` на артефакты Vite |
+| Среда | Рекомендация                                                  |
+| ---- | ------------------------------------------------------------- |
+| Прод | Большой трафик — CDN/Nginx; Node — запасной или внутренняя сеть |
+| Локально | `serveStatic` на артефакт Vite                        |
 
 ## Дальше
 
 - Условный кэш: [ETag](/ru/plugins/etag)
 - Сжатие: [Compress](/ru/plugins/compress)
-- Сборка Web: [web](/ru/web/)
+- Сборка WebApp: [Точка входа](/ru/web/)

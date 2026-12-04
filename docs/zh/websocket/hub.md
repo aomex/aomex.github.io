@@ -41,9 +41,11 @@ export const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   transport: new WsTransport(),
-  hub: new RedisHub({ // [!code focus:5]
+  hub: new RedisHub({ // [!code focus:8]
     host: '127.0.0.1',
     port: 6379,
+    password: process.env.REDIS_PASSWORD,
+    db: 2,
     channel: 'aomex:websocket:hub',
     fanoutBatchSize: 512,
   }),

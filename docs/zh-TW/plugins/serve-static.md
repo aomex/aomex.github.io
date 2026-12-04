@@ -23,18 +23,44 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     serveStatic({ root: './public' }), // [!code highlight]
     routers('./src/routers'),
   ],
 });
 ```
 
-普通 WebMiddleware。命中檔案時直接送出內容；不命中則放行。路徑穿越、..、NUL、點檔案等會直接拒絕（安全校驗在包內）。訪問目錄時預設回落 `index.html`（可用 `indexFile` 改）。構建已產出旁路 `.br` / `.gz` 時，`useCompressedFile` 預設會優先用（可關）。
+普通 WebMiddleware。命中檔案時直接送出內容；不命中則放行。路徑穿越、`..`、NUL、點檔案等會直接拒絕（安全校驗在包內）。
 
 ::: warning
 root: '.' 或指到含 node_modules 的目錄有路徑洩露風險，線上見過誤配。
 :::
+
+訪問目錄時預設回落 **`index.html`**。入口檔名不同時改 **`indexFile`**；不要目錄索引時設 `false`：
+
+```typescript
+serveStatic({
+  root: './public',
+  indexFile: 'app.html', // [!code highlight]
+});
+```
+
+```typescript
+serveStatic({
+  root: './downloads',
+  indexFile: false, // [!code highlight]
+});
+```
+
+構建流水線若已產出旁路 `file.js.br` / `file.js.gz`，**`useCompressedFile`** 預設 `true`：客戶端 `Accept-Encoding` 匹配時優先送預壓檔案。邊緣已負責壓縮、或目錄裡沒有這些旁路檔案時關掉，避免多餘探測：
+
+```typescript
+serveStatic({
+  root: './dist',
+  useCompressedFile: false, // [!code highlight]
+});
+```
 
 ## 帶 hash 的 chunk：長快取
 
@@ -43,14 +69,24 @@ root: '.' 或指到含 node_modules 的目錄有路徑洩露風險，線上見�
 ```typescript
 serveStatic({
   root: './dist',
-  cacheControl: { // [!code highlight]
+  cacheControl: {
+    // [!code highlight]
     maxAge: 86_400_000,
     immutable: true,
   },
 });
 ```
 
-預設 `maxAge: 0`。HTML 宜短快取或 `noCache`。
+預設 `maxAge: 0`。HTML 入口要每次向源站再驗證時開 **`noCache`**：
+
+```typescript
+serveStatic({
+  root: './dist',
+  cacheControl: {
+    noCache: true, // [!code highlight]
+  },
+});
+```
 
 ## URL 字首與磁碟不一致
 
@@ -59,7 +95,8 @@ CDN / 閘道器把 `/assets/...` 指到 `./dist` 時，用 `formatPath` 去掉�
 ```typescript
 serveStatic({
   root: './dist',
-  formatPath: (pathname) => { // [!code highlight]
+  formatPath: (pathname) => {
+    // [!code highlight]
     const trimmed = pathname.replace(/^\/assets/, '');
     return trimmed || '/';
   },
@@ -80,7 +117,8 @@ mount: [
   middleware.web(async (ctx) => {
     const ok = await send(ctx, {
       root: './dist',
-      formatPath: () => { // [!code highlight]
+      formatPath: () => {
+        // [!code highlight]
         return '/index.html';
       },
     });
@@ -91,10 +129,10 @@ mount: [
 ];
 ```
 
-| 環境 | 建議 |
-| --- | --- |
+| 環境 | 建議                                                  |
+| ---- | ----------------------------------------------------- |
 | 生產 | 大流量常把靜態交給 CDN/Nginx；Node 仍適合做兜底或內網 |
-| 本地 | 直接 `serveStatic` 指向 Vite 構建產物即可 |
+| 本地 | 直接 `serveStatic` 指向 Vite 構建產物即可             |
 
 ## 下一步
 

@@ -26,7 +26,8 @@ const auth = new Auth({
   strategies: {
     jwt: new AuthJwtStrategy({
       secret: process.env.JWT_SECRET!,
-      onVerified: (payload) => { // [!code highlight]
+      onVerified: (payload) => {
+        // [!code highlight]
         return {
           userId: String(payload.sub),
           roles: (payload.roles as string[]) ?? [],
@@ -55,18 +56,17 @@ router.get('/me', {
 登录或刷新时在 action 里签发：
 
 ```typescript
-const token = auth.strategy('jwt').signature(
-  { sub: user.id, roles: user.roles },
-  { expiresIn: '7d' },
-);
+const token = auth
+  .strategy('jwt')
+  .signature({ sub: user.id, roles: user.roles }, { expiresIn: '7d' });
 ```
 
 ## ctx.auth 形状与 Bearer 的区别
 
-| 策略 | `ctx.auth[name]` 大致形状 |
-| --- | --- |
-| Bearer | `{ token, data }` |
-| JWT | `onVerified` 返回的对象本身 |
+| 策略   | `ctx.auth[name]` 大致形状   |
+| ------ | --------------------------- |
+| Bearer | `{ token, data }`           |
+| JWT    | `onVerified` 返回的对象本身 |
 
 因此 JWT 路由里常见写法是 ctx.auth.jwt.userId，而不是 ctx.auth.jwt.data.userId。和 Bearer 的 ctx.auth 形状别混用——迁策略时要改业务取值路径。
 
@@ -78,7 +78,7 @@ authorize('jwt', level) 的参数类型跟着 onAuthorize 定义走。
 
 ## 收紧验签与吊销
 
-生产常把算法和 audience 写死，避免接受意外算法。`onVerified` 里查黑名单：命中返回 `false` → **401**。token 默认从 `Authorization` Bearer 取；要像 Bearer 一样加 cookie/query 时再配 `tokenLoaders`。
+生产常把算法和 audience 写死，避免接受意外算法。`onVerified` 里查黑名单：命中返回 `false` → **401**。
 
 ```typescript
 new AuthJwtStrategy({
@@ -92,6 +92,23 @@ new AuthJwtStrategy({
       userId: String(payload.sub),
       roles: (payload.roles as string[]) ?? [],
     };
+  },
+});
+```
+
+token 默认从 `Authorization` Bearer 取。SPA 把 JWT 放 Cookie、或调试时放 query 时，加 **`tokenLoaders`**（按数组顺序尝试，命中即用）：
+
+```typescript
+new AuthJwtStrategy({
+  secret: process.env.JWT_SECRET!,
+  verifyOptions: { algorithms: ['HS256'], audience: 'api' },
+  tokenLoaders: [
+    // [!code focus:3]
+    { type: 'cookie', key: 'access_token' },
+    { type: 'query', key: 'access_token' },
+  ],
+  onVerified: (payload) => {
+    return { userId: String(payload.sub) };
   },
 });
 ```

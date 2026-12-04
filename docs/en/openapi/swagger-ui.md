@@ -4,19 +4,19 @@ outline: deep
 
 # Swagger UI
 
-Host **click-to-try** API docs on localhost or an internal network. You need an OpenAPI Document (exported `openapi.json` or runtime `generateOpenapi`). For long-form reading see [Redoc UI](/en/openapi/redoc-ui); for a modern try-out UI see [Scalar UI](/en/openapi/scalar-ui). Multiple UIs can coexist—**keep prefixes distinct**.
+Serve **try-it-out** API docs on localhost or intranet. You need an OpenAPI Document (on-disk `openapi.json` or runtime `generateOpenapi`). Long-form reading: [Redoc UI](/en/openapi/redoc-ui); modern try-it-out: [Scalar UI](/en/openapi/scalar-ui). Multiple UIs can coexist—**use distinct prefixes**.
 
-Try the [official demo](https://petstore.swagger.io/) first. Contract sources: [Generate OpenAPI](/en/openapi/).
+Preview: [official demo](https://petstore.swagger.io/). Spec source: [Generate OpenAPI](/en/openapi/).
 
 ```bash
 pnpm add @aomex/swagger-ui
 ```
 
-Mount `swaggerUI` on `WebApp.mount`; teammates open `/swagger` (or your prefix) to browse and Try it out.
+Mount `swaggerUI` on `WebApp.mount`; developers open `/swagger` (or your prefix) to browse and Try it out.
 
-## Exported file or dynamic generateOpenapi
+## On-disk file or dynamic generateOpenapi
 
-**CI already exported** (common):
+**CI wrote the file** (common):
 
 ```typescript
 import { swaggerUI } from '@aomex/swagger-ui';
@@ -27,7 +27,7 @@ mount: [
 ],
 ```
 
-Browser: `/swagger` (or `/swagger/index.html`); the spec JSON is usually `openapi.json` under the same prefix.
+Browser: `/swagger` (or `/swagger/index.html`); spec JSON is usually `openapi.json` under the same prefix.
 
 **Stay in sync with live routes** (no static file):
 
@@ -51,20 +51,20 @@ mount: [ // [!code focus:12]
 ],
 ```
 
-`swaggerUI` is ordinary Web middleware in `mount`—it does not change how the compiler infers business routes. `openapi` may be a **path string** or a **function returning `Promise<Document>`**; when using a function, pass the **same** `WebApp` (`app`) into `generateOpenapi`, or security / envelope in the docs will diverge from production.
+`swaggerUI` is a normal Web middleware in `mount`—it does not change route typing. `openapi` may be a **path string** or a function returning `Promise<Document>`; with a function pass the **same** `WebApp` (`app`) or security / envelope drift from production.
 
-If `enable` is a function, it receives request context for an internal gate—a boolean return is type-checked.
+When `enable` is a function, you get request context for gating—boolean return types are checked.
 
 ## uriPrefix and production enable
 
-| Option / pattern | When to use |
+| Option / pattern | When |
 | --- | --- |
-| `openapi: './openapi.json'` | After CI `pnpm aomex openapi` export |
-| `openapi: () => generateOpenapi(...)` | Skip committing the contract file; pass the same `app` |
-| `uriPrefix` | Override default `/swagger`; prefer a **random suffix** so scanners miss the docs |
-| `enable` | Turn docs off on the public internet, or gate with token / IP allowlist |
+| `openapi: './openapi.json'` | After CI `pnpm aomex openapi` |
+| `openapi: () => generateOpenapi(...)` | Skip committing spec; pass same `app` |
+| `uriPrefix` | Override default `/swagger`; add a **random segment** to raise scanning cost |
+| `enable` | Turn off on public internet or require token / IP allowlist |
 
-Defaults like `/swagger`, `/redoc`, `/scalar` are easy to guess. Scaffolding uses prefixes such as `/swagger-7c3e9a1f02b48d6e`—security through obscurity only raises the bar; still pair with `enable` or network isolation.
+Defaults `/swagger`, `/redoc`, `/scalar` are easy to guess. Scaffolds often use `/swagger-7c3e9a1f02b48d6e`—scanning common paths misses the page. Random prefix is **not auth**; pair with `enable`, private network, or gateway.
 
 ```typescript
 swaggerUI({
@@ -73,7 +73,18 @@ swaggerUI({
 });
 ```
 
-Gate production access:
+Disable Swagger site-wide (`enable` must be a function, not `enable: false`):
+
+```typescript
+swaggerUI({
+  openapi: './openapi.json',
+  enable: () => {
+    return false;
+  },
+});
+```
+
+Production gate:
 
 ```typescript
 swaggerUI({
@@ -88,18 +99,18 @@ swaggerUI({
 });
 ```
 
-Mount before or after `routers` usually works—**do not clash with business API prefixes**. With `redocUI` / `scalarUI`, keep each `uriPrefix` distinct (random suffixes recommended for all).
+Mount order is flexible, but **avoid conflicting API prefixes**; with `redocUI` / `scalarUI` give each its own `uriPrefix` (random segments recommended).
 
 ::: warning
-Public Swagger exposes your API map plus Try it out—combine a random prefix with `enable` / network isolation.
+Public Swagger exposes your API map and Try it out—use random prefix + `enable` / network isolation together.
 :::
 
-Dynamic `openapi: () => generateOpenapi(...)` without the live `app` shows “no auth” and a missing envelope while calls return 401. In static mode, code changes without refreshing the file leave a stale UI.
+Dynamic `openapi` without the same `app` as production shows “no auth” and missing envelope shapes while real calls return 401. Static mode: code-only changes without updating the file leave stale UI.
 
-How this compares with Redoc / Scalar, coexistence, and scenarios: [Choosing a docs UI](/en/openapi/choose-ui).
+Comparison and coexistence: [Choose a doc UI](/en/openapi/choose-ui).
 
 ## Related
 
-- [Choosing a docs UI](/en/openapi/choose-ui)
+- [Choose a doc UI](/en/openapi/choose-ui)
 - [Scalar UI](/en/openapi/scalar-ui) · [Redoc UI](/en/openapi/redoc-ui)
 - [Generate OpenAPI](/en/openapi/)

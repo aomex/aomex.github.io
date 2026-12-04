@@ -107,6 +107,41 @@ clusterListen({
 
 `workers: 'max'` は `os.availableParallelism()` を使用。`Math.min(4, availableParallelism())` で上限をかけることもできます。primary が `SIGINT` / `SIGTERM` を受けると各 worker を `disconnect` し、終了を待ってから（タイムアウトで `SIGKILL`）`process.exit` します。
 
+既定では worker が**予期せず落ちると再 fork** します（`respawn: true`）。ローカルで「1 個落ちたら止めたい」、本番で再起動回数を制限したいときは同じ設定に書き込みます。`onListening` / `onExit` は **primary** だけで動き、ログに向きます：
+
+```typescript
+clusterListen({
+  // [!code focus:14]
+  workers: 4,
+  respawn: true,
+  respawnDelay: 2_000, // 再 fork 前の待ち（ミリ秒）；既定 1000
+  maxRespawns: 10, // 予期しない再起動の上限；超過で primary はコード 1 終了。未設定なら無制限
+  shutdownTimeout: 10_000, // シャットダウン待ち、超過で強制終了；既定 5000、WebApp shutdown.timeout 以上推奨
+  onListening: (worker, address) => {
+    logger.info(`worker ${worker.process.pid} listening ${address.port}`);
+  },
+  onExit: (worker, code, signal) => {
+    logger.warn(
+      `worker ${worker.process.pid} exit code=${code} signal=${signal}`,
+    );
+  },
+  listen: async () => {
+    const app = new WebApp({
+      logger,
+      language: { mode: 'fixed', language: 'zh-CN' },
+      proxyIP: { mode: 'detect' },
+      mount: [routers('./src/routers')],
+    });
+    app.on('exit', (code) => {
+      process.exit(code);
+    });
+    app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
+  },
+});
+```
+
+自動再起動を完全に止める：`respawn: false`。意図的シャットダウンや `disconnect` による終了は** respawn されません**；予期しないクラッシュだけが上記ポリシーで再起動されます。
+
 | オプション               | 役割                                                       | デフォルト                                     |
 | ------------------------ | ---------------------------------------------------------- | ---------------------------------------------- |
 | `workers`                | 数、または `'max'`                                         | （必須）                                       |

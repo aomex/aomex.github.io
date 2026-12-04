@@ -33,7 +33,14 @@ const app = new WebApp({
 });
 ```
 
-普通 WebMiddleware；ctx 無額外欄位。效果是 Content-Type 仍為 JSON 時 body 變成 `JSON.stringify(..., null, spaces)` 的可讀文本；物件模式可讀流會走流式 stringify。團隊習慣 4 空格時加 `spaces: 4`（預設 `2`）。
+普通 WebMiddleware；ctx 無額外欄位。效果是 Content-Type 仍為 JSON 時 body 變成 `JSON.stringify(..., null, spaces)` 的可讀文本；物件模式可讀流會走流式 stringify。預設每級縮排 `2` 個空格；團隊習慣 4 空格時可以顯式寫上：
+
+```typescript
+prettyJson({
+  enable: true,
+  spaces: 4, // [!code highlight]
+});
+```
 
 ## 生產按需：只認 ?pretty
 

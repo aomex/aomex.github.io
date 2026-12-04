@@ -4,19 +4,19 @@ outline: deep
 
 # AsyncAPI UI
 
-И для realtime-канала повесьте страницу документации «для человека» на официальном `@asyncapi/react-component`. Нужен готовый AsyncAPI: файл с диска из CI (`asyncapi.json`) или генерация на лету.
+Страница «по-человечески» для realtime-каналов на `@asyncapi/react-component`. Нужен AsyncAPI: файл из CI (`asyncapi.json`) или генерация на лету.
 
-Сначала посмотреть UI: [официальное демо](https://asyncapi.github.io/asyncapi-react/). Откуда берётся контракт: [генерация AsyncAPI](/ru/asyncapi/).
+Демо: [официальный react-component](https://asyncapi.github.io/asyncapi-react/). Как получить контракт: [генерация AsyncAPI](/ru/asyncapi/).
 
-Это обычный middleware на **WebApp** (не на WebsocketApp) — сама страница документации идёт по HTTP.
+Это обычный middleware на **WebApp** (не на WebsocketApp) — сама документация идёт по HTTP.
 
 ```bash
 pnpm add @aomex/asyncapi-ui
 ```
 
-## Читать файл с диска (самый частый вариант)
+## Читать файл с диска (чаще всего)
 
-Когда CI уже сделал `pnpm aomex asyncapi` и записал файл — просто повесьте. В браузере откройте `/asyncapi` (или `/asyncapi/index.html`); под тем же префиксом обычно доступен и сырой `asyncapi.json`:
+После `pnpm aomex asyncapi` в CI достаточно повесить middleware. В браузере `/asyncapi` (или `/asyncapi/index.html`); на том же префиксе обычно доступен исходный `asyncapi.json`:
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';
@@ -27,11 +27,11 @@ mount: [
 ],
 ```
 
-`asyncapi` может быть путём `.yaml` / `.yml`.
+`asyncapi` может быть и `.yaml` / `.yml`.
 
-## Генерировать на каждый запрос
+## Генерация на каждый запрос
 
-Если контракт не хотите коммитить в репозиторий — передайте функцию с `generateAsyncapi`. `uriPrefix` по умолчанию `/asyncapi`; путь меняйте, когда нужно:
+Если не хотите коммитить контракт — передайте функцию с `generateAsyncapi`. `uriPrefix` по умолчанию `/asyncapi`, меняйте при необходимости:
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';
@@ -54,9 +54,9 @@ mount: [ // [!code focus:14]
 ],
 ```
 
-## В проде не оставляйте «голым»
+## Не открывайте в проде без защиты
 
-Путь по умолчанию `/asyncapi` слишком угадываемый. Как в scaffold: добавьте случайный сегмент и на публичной сети ограничьте доступ через `enable` (IP / логин). Случайная строка — **не** аутентификация, только повышает стоимость сканирования. Можно вешать рядом со Swagger / Redoc, лишь бы префиксы не пересекались. Favicon в `<head>` страницы — через `headTags`.
+Путь `/asyncapi` легко угадать. В шаблоне — случайный суффикс и `enable` по IP / логину в публичной сети. Случайная строка **не auth**, только усложняет сканирование. Swagger / Redoc можно рядом, префиксы не должны совпадать. Favicon — через `headTags`.
 
 ```typescript
 asyncapiUI({
@@ -68,8 +68,26 @@ asyncapiUI({
 });
 ```
 
+Свой favicon и прочие теги в `<head>` — как у OpenAPI UI:
+
+```typescript
+asyncapiUI({
+  asyncapi: './asyncapi.json',
+  headTags: [
+    {
+      tag: 'link',
+      props: {
+        rel: 'shortcut icon',
+        type: 'image/x-icon',
+        href: '/favicon.ico',
+      },
+    },
+  ],
+});
+```
+
 ## Дальше
 
 - [Генерация AsyncAPI](/ru/asyncapi/)
-- [Точка входа WebSocket](/ru/websocket/)
-- Сравнение HTTP UI: [как выбрать UI документации](/ru/openapi/choose-ui)
+- [Вход WebSocket-приложения](/ru/websocket/)
+- HTTP-документация: [как выбрать UI](/ru/openapi/choose-ui)

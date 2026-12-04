@@ -23,7 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     etag(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -50,7 +51,14 @@ router.get('/api/config', {
 });
 ```
 
-動態拼 JSON、語義等價即可 304 時，開啟弱校驗：`etag({ weak: true })`（預設強校驗；`ReadStream` 常弱校驗）。「使用者訂單」類高度個性化的列表，不必對全站強上。
+動態拼 JSON、語義等價即可 304 時，開啟弱校驗（預設強校驗；`ReadStream` 常弱校驗）。「使用者訂單」類高度個性化的列表，不必對全站強上。
+
+```typescript
+mount: [
+  etag({ weak: true }), // [!code highlight]
+  routers('./src/routers'),
+],
+```
 
 ## 靜態 + 壓縮
 
@@ -74,10 +82,10 @@ mount: [
 ],
 ```
 
-| 環境 | 建議 |
-| --- | --- |
+| 環境 | 建議                                              |
+| ---- | ------------------------------------------------- |
 | 生產 | 靜態、半靜態介面建議開；個性化 API 可不對全站強上 |
-| 本地 | 除錯被 304 蓋住時先不掛或硬重新整理 |
+| 本地 | 除錯被 304 蓋住時先不掛或硬重新整理                   |
 
 大流量也可把快取交給 CDN；應用內 ETag 適合你還想自己控 304 語義時。每條響應都個性化還全站強開 ETag，算摘要白耗 CPU。
 

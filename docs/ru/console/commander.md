@@ -4,7 +4,7 @@ outline: deep
 
 # Маршрутизация команд
 
-В Console задаёте команды в виде «глагольных фраз» (например `cache:warm`), а не method + path как в HTTP. Несколько команд могут делить один Commander и prefix; зеркально Router + `routers()` в Web.
+В Console задаёте команды в виде «глагольных фраз» (например `cache:warm`), а не `method` + `path` как в HTTP. Несколько команд могут делить один `Commander` и prefix; структура симметрична Router + `routers()` в Web.
 
 ```typescript
 import { logger } from '@/services/logger.service';
@@ -17,7 +17,7 @@ export const commander = new Commander({
 });
 
 commander.create('warm', {
-  docs: { summary: '预热缓存' },
+  docs: { summary: 'Прогрев кэша' },
   mount: [
     options({
       key: rule.string().optional(),
@@ -44,7 +44,7 @@ aomex cache:warm --key users
 aomex cache:clear
 ```
 
-С `options({ ... })` форма `ctx.options` совпадает с таблицей полей (те же rule, что query/body в Web). Возврат action в `create` влияет на семантику кода выхода процесса; асинхронные ошибки всплывают в код неуспеха по правилам фреймворка.
+С `options({ ... })` форма `ctx.options` совпадает с таблицей полей (те же `rule`, что `query` / `body` в Web). Возврат `action` в `create` влияет на семантику кода выхода процесса; асинхронные ошибки всплывают в код неуспеха по правилам фреймворка.
 
 Суть сигнатуры `create`:
 
@@ -57,13 +57,13 @@ commander.create(commandName | string[], {
 });
 ```
 
-Имя команды склеивается с `prefix` конструктора. При `disabled: true` регистрации нет — удобно рубить фичу по окружению.
+Имя команды склеивается с `prefix` конструктора. При `disabled: true` регистрации нет — удобно отключить фичу по окружению и откатить.
 
 ## prefix
 
 `prefix` — префикс имени команды. После `new Commander({ prefix: 'cache:' })` вызов `create('warm')` снаружи — `aomex cache:warm`. Разбивка по доменам (`cache:`, `user:`) снижает коллизии между файлами и группирует команды в `--help`.
 
-Если ничего не совпало, приложение обычно завершается с **ненулевым кодом** и печатает help — в CI проверяйте код выхода, а не только stdout. Без `commanders(...)` в `ConsoleApp.mount` команды из файлов в CLI не появятся.
+Если ни одна команда не совпала, приложение обычно завершается с **ненулевым кодом** и печатает help — в CI проверяйте код выхода, а не только stdout. Без `commanders(...)` в `ConsoleApp.mount` команды из файлов в CLI не появятся.
 
 ## Регистрация commanders
 
@@ -77,7 +77,23 @@ commander.create(commandName | string[], {
 
 ## docs и disabled
 
-`docs` попадают в краткое `--help`; дополняют `docs` у options. Два имени скрипта — массив commandName (flush / clear).
+`docs.summary` попадает в заголовок списка `--help`; длинное описание — в `docs.description` (можно с переносами строк), дополняет описания полей на [options](/ru/console/options). Два имени одной команды — массив в первом аргументе `create` (`flush` / `clear`).
+
+```typescript
+commander.create('report:monthly', {
+  docs: {
+    summary: 'Сформировать отчёт за прошлый месяц',
+    description: `
+Загружает сводку за прошлый месяц из хранилища и пишет в exports/.
+
+Без options обрабатываются все арендаторы; с --tenant — только один.
+`,
+  },
+  action: async (ctx) => {
+    await buildMonthlyReport();
+  },
+});
+```
 
 Флаг фичи:
 

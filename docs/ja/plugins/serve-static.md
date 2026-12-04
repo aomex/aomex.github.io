@@ -4,7 +4,7 @@ outline: deep
 
 # 静的リソース
 
-ディスク上のディレクトリ（フロント dist、public、配布パッケージ）を HTTP ファイル応答にマップする。ミス時は next() で後続 API へ。指定した root だけを配信し、プロジェクトルートや node_modules を指さない。
+ディスク上のディレクトリ（フロント dist、public、ダウンロード）を HTTP ファイル応答にマップ。未ヒット時は `next()` で後続 API へ。指定した `root` だけを配信し、プロジェクトルートや node_modules を指さない。
 
 ```bash
 pnpm add @aomex/serve-static
@@ -12,7 +12,7 @@ pnpm add @aomex/serve-static
 
 ## ルートの前に置く
 
-静的ミドルウェアは通常、業務ルート**の前**（先にファイル試行、次に API）。`root` は必須。フロント成果物やダウンロード用ディレクトリを指す。
+静的ミドルウェアは業務ルートの**前**が一般的（先にファイル、次に API）。`root` は必須。フロント成果物やダウンロード先を指す。
 
 ```typescript
 import { serveStatic } from '@aomex/serve-static';
@@ -23,43 +23,80 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     serveStatic({ root: './public' }), // [!code highlight]
     routers('./src/routers'),
   ],
 });
 ```
 
-通常の WebMiddleware。ヒット時は内容を直接返す。ミス時は通過。パストラバーサル、`..`、NUL、ドットファイルは拒否（パッケージ内で検証）。ディレクトリアクセスはデフォルトで `index.html` にフォールバック（`indexFile` で変更可）。ビルド成果物に `.br` / `.gz` があるとき `useCompressedFile` がデフォルトで優先（オフ可）。
+通常の WebMiddleware。ファイルヒット時は内容を返す。未ヒットは通過。パストラバーサル、`..`、NUL、ドットファイルなどは拒否（パッケージ内で検証）。
 
 ::: warning
-`root: '.'` や node_modules を含むディレクトリはパス漏えいリスク。本番で誤設定の例あり。
+`root: '.'` や node_modules を含むディレクトリはパス漏洩リスク。本番での誤設定例がある。
 :::
 
-## content hash 付き chunk：長キャッシュ
+ディレクトリアクセス時は既定で **`index.html`** にフォールバック。入口ファイル名が違うとき **`indexFile`** を変更。ディレクトリ一覧が要らないとき `false`：
 
-content hash 付き JS/CSS chunk は長い `cacheControl` 可。`index.html` などエントリに同じ `immutable` は不向き。リリース後もユーザーが古いシェルを握り続ける。
+```typescript
+serveStatic({
+  root: './public',
+  indexFile: 'app.html', // [!code highlight]
+});
+```
+
+```typescript
+serveStatic({
+  root: './downloads',
+  indexFile: false, // [!code highlight]
+});
+```
+
+ビルドが横に `file.js.br` / `file.js.gz` を出力しているなら **`useCompressedFile`** 既定 `true`：クライアントの `Accept-Encoding` が一致すると事前圧縮を優先。エッジが圧縮担当、またはディレクトリに横ファイルが無いときは OFF で無駄な探索を避ける：
 
 ```typescript
 serveStatic({
   root: './dist',
-  cacheControl: { // [!code highlight]
+  useCompressedFile: false, // [!code highlight]
+});
+```
+
+## content hash 付き chunk：長期キャッシュ
+
+content hash 付き JS/CSS chunk は長い `cacheControl` が向く。`index.html` など入口を同じ `immutable` にしない。配信後も古いシェルが残る。
+
+```typescript
+serveStatic({
+  root: './dist',
+  cacheControl: {
+    // [!code highlight]
     maxAge: 86_400_000,
     immutable: true,
   },
 });
 ```
 
-デフォルト `maxAge: 0`。HTML は短キャッシュまたは `noCache`。
-
-## URL プレフィックスとディスクが不一致
-
-CDN / ゲートウェイが `/assets/...` を `./dist` に向けるとき、`formatPath` でプレフィックスを削ってからファイル検索：
+既定 `maxAge: 0`。HTML 入口を毎回オリジンに再検証させる **`noCache`**：
 
 ```typescript
 serveStatic({
   root: './dist',
-  formatPath: (pathname) => { // [!code highlight]
+  cacheControl: {
+    noCache: true, // [!code highlight]
+  },
+});
+```
+
+## URL プレフィックスとディスクが一致しない
+
+CDN / ゲートウェイが `/assets/...` を `./dist` に向けるとき、`formatPath` でプレフィックスを除いてからファイル検索：
+
+```typescript
+serveStatic({
+  root: './dist',
+  formatPath: (pathname) => {
+    // [!code highlight]
     const trimmed = pathname.replace(/^\/assets/, '');
     return trimmed || '/';
   },
@@ -68,7 +105,7 @@ serveStatic({
 
 ## API + SPA フォールバック
 
-深いリンクのリフレッシュは静的だけでは足りない。ミスパスは routers の後で `index.html` にフォールバック。`send` と `serveStatic` は同パッケージから export。
+深いリンクのリフレッシュは静的ミドルウェアだけでは足りない。未ヒットパスは routers の後で `index.html` にフォールバック。`send` は `serveStatic` と同パッケージから export。
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -80,7 +117,8 @@ mount: [
   middleware.web(async (ctx) => {
     const ok = await send(ctx, {
       root: './dist',
-      formatPath: () => { // [!code highlight]
+      formatPath: () => {
+        // [!code highlight]
         return '/index.html';
       },
     });
@@ -91,12 +129,12 @@ mount: [
 ];
 ```
 
-| 環境 | 目安 |
-| --- | --- |
-| 本番 | 大流量は静的を CDN/Nginx へ。Node はフォールバックや内網向き |
-| ローカル | `serveStatic` を Vite ビルド成果物に向けるだけ |
+| 環境 | 推奨                                                  |
+| ---- | ----------------------------------------------------- |
+| 本番 | 大流量は CDN/Nginx に静的を任せることも多い。Node はフォールバックやイントラネット向け |
+| ローカル | `serveStatic` を Vite ビルド成果物に直接向ける             |
 
-## 次に
+## 次のステップ
 
 - 条件付きキャッシュ：[ETag](/ja/plugins/etag)
 - 転送圧縮：[Compress](/ja/plugins/compress)

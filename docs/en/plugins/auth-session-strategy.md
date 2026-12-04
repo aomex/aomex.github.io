@@ -4,18 +4,18 @@ outline: deep
 
 # Session strategy
 
-Browser login state lives in an **HttpOnly Cookie**: the Cookie only holds an opaque `sessionId`; user data sits in an `@aomex/cache` adapter (memory / Redis). Cross-origin SPAs also need both [CORS](/en/plugins/cors) (with cookies) and [CSRF](/en/plugins/csrf) (to stop cross-site writes)—miss either piece and the session either never arrives or can be abused by third-party sites.
+Browser login state in **HttpOnly Cookie**: cookie holds opaque `sessionId`; user payload lives in shared [`Caching`](/en/core/cache) (memory / Redis). Cross-origin SPAs also need [CORS](/en/plugins/cors) with credentials and [CSRF](/en/plugins/csrf)—missing either breaks login or enables cross-site writes.
 
-Fits “same-site or trusted frontend + server can kill the session anytime”; pure mobile / machine clients more often use [Bearer](/en/plugins/auth-bearer-strategy) or [JWT](/en/plugins/auth-jwt-strategy).
+Good for same-site or trusted frontends with server-side revocation; mobile / machine clients often use [Bearer](/en/plugins/auth-bearer-strategy) or [JWT](/en/plugins/auth-jwt-strategy).
 
 ## Install
 
-Session strategy ships with the `@aomex/auth` main package; storing sessions also needs `@aomex/cache` (and a Redis adapter in production). For cross-origin Cookie scenarios, add CORS / CSRF as well.
+Session from `@aomex/auth`; storage needs `@aomex/cache` (Redis adapter for production). CORS / CSRF for cross-origin cookies.
 
 ```bash
 pnpm add @aomex/auth @aomex/cache
-# Cross-origin Cookie: pnpm add @aomex/cors @aomex/csrf
-# Shared sessions across instances: pnpm add @aomex/cache-redis-adapter
+# Cross-origin: pnpm add @aomex/cors @aomex/csrf
+# Shared sessions: pnpm add @aomex/cache-redis-adapter
 ```
 
 ```typescript
@@ -24,13 +24,13 @@ import { AuthSessionStrategy } from '@aomex/auth/session';
 
 ## Mount CORS and CSRF first
 
-A cross-origin frontend that sends cookies requires:
+Cross-origin cookies require:
 
-1. The request uses `credentials: 'include'` (or XHR `withCredentials`)
-2. The response has `Access-Control-Allow-Credentials: true`, and `Access-Control-Allow-Origin` is a **concrete origin** (not `*`)
-3. Writes carry a CSRF header—otherwise someone else’s page can “borrow” your Cookie to POST
+1. `credentials: 'include'` on requests
+2. `Access-Control-Allow-Credentials: true` and concrete `Access-Control-Allow-Origin` (not `*`)
+3. CSRF header on writes
 
-With `credentials: true` you **must set `origin` explicitly**—you cannot rely on parameterless `cors()` reflecting the request; startup throws otherwise. CSRF uses a double-submit Cookie: the readable `csrfToken` Cookie must match the `x-csrf-token` request header.
+`credentials: true` **requires explicit `origin`**—parameterless `cors()` throws. CSRF double-submit: `csrfToken` cookie + `x-csrf-token` header.
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -42,7 +42,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:8]
+  mount: [
+    // [!code focus:8]
     cors({
       origin: 'https://app.example.com',
       credentials: true,
@@ -55,12 +56,12 @@ const app = new WebApp({
 ```
 
 ::: tip
-When debugging on split local ports, set `origin` to `http://localhost:5173` (or your frontend URL)—not `*`. Same-site deploys (same origin for frontend and API) can omit `cors()`, but CSRF is still recommended.
+Local split ports: `origin: 'http://localhost:5173'`, not `*`. Same origin may omit `cors()`; CSRF still recommended.
 :::
 
-Mount order: cors → csrf → routers. Both must sit **before** routers so error responses still carry CORS / a freshly issued CSRF Cookie.
+Order: cors → csrf → routers—both **before** routers so errors carry CORS / fresh CSRF cookie.
 
-A typical frontend write looks like:
+Frontend writes:
 
 ```typescript
 const csrfToken = document.cookie
@@ -79,11 +80,11 @@ await fetch('https://api.example.com/api/posts', {
 });
 ```
 
-Safe methods such as GET skip CSRF by default; the first visit issues a `csrfToken` Cookie (`HttpOnly=false`, readable by JS). Details: [CSRF](/en/plugins/csrf).
+Safe methods skip CSRF check by default; first visit issues `csrfToken` (`HttpOnly=false`). Details: [CSRF](/en/plugins/csrf).
 
-## store, cookie, and onLoaded
+## store, cookie, onLoaded
 
-`cookie.maxAge` (seconds) is required and also acts as the cache TTL. `onLoaded` turns the Stored value from cache into a business identity; return `false` if the user has logged out → **401**.
+`cookie.maxAge` (seconds) required—also cache TTL. `onLoaded` maps Stored to identity; `false` → **401**.
 
 ```typescript
 import { Auth } from '@aomex/auth';
@@ -101,7 +102,7 @@ const auth = new Auth({
       store: cache, // [!code highlight]
       cookie: {
         maxAge: 7 * 24 * 3600,
-        // Cross-site frontend in production often: sameSite: 'none', secure: true
+        // Cross-site SPA prod: sameSite: 'none', secure: true
       },
       onLoaded: async (data: { userId: number }) => {
         const user = await findActiveUser(data.userId);
@@ -115,20 +116,57 @@ const auth = new Auth({
 });
 ```
 
-In production or multi-instance setups, switch to Redis or another external adapter—see [Cache](/en/core/cache). Default Cookie name is `sessionId`; `setCookie` defaults to `httpOnly: true`, `sameSite: Strict` (cross-site frontends need `'none'` plus `secure`). Align `cookie.name` / `path` / `domain` with the frontend origin.
+Production / multi-instance: same `Caching` with Redis—[Cache](/en/core/cache).
 
-To avoid kicking active users offline, turn on `sliding`: each successful auth renews TTL + Cookie. Customize the cache key prefix with `generateCacheKey` (default `auth:session:${sessionId}`). Write `onAuthorize` when you need `authorize(role)`.
+Default cookie name **`sessionId`**; `setCookie` defaults `httpOnly: true`, `sameSite: 'strict'`. Cross-site SPA: `'none'` + `secure`, align `name` / `path` / `domain`:
+
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: {
+    // [!code focus:7]
+    maxAge: 7 * 24 * 3600,
+    name: 'sid',
+    path: '/',
+    domain: '.example.com',
+    sameSite: 'none',
+    secure: true,
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
+
+**`sliding`**: renew TTL and cookie on each auth. **`generateCacheKey`**: prefix when sharing Redis (default `auth:session:${sessionId}`):
+
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: { maxAge: 7 * 24 * 3600 },
+  sliding: true, // [!code highlight]
+  generateCacheKey: (sessionId) => {
+    return `shop:session:${sessionId}`;
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
 
 ## Login, auth, logout
 
-Do **not** mount `authenticate` on the login route. Use `strategy.login(ctx, stored)` to write the cache and set the Cookie (issues a new `sessionId`; if the request already had an old Cookie, the old session is deleted after a successful write). Private routes mount `authenticate('session')` and read `ctx.auth.session`.
+Login routes **without** `authenticate`. `strategy.login(ctx, stored)` writes cache and cookie (new `sessionId`; removes old session if cookie present). Private routes `authenticate('session')`, read `ctx.auth.session`.
 
 ```typescript
 const session = auth.strategy('session');
 
 export const publicRouter = new Router({ prefix: '/api' });
 
-publicRouter.post('/login', { // [!code focus:12]
+publicRouter.post('/login', {
+  // [!code focus:12]
   mount: [body({ email: rule.email(), password: rule.string() })],
   action: async (ctx) => {
     const user = await verifyPassword(ctx.body);
@@ -160,33 +198,31 @@ privateRouter.get('/me', {
 });
 ```
 
-After successful auth:
-
 ```typescript
-ctx.auth.session // { sessionId: string; data: Loaded }
+ctx.auth.session; // { sessionId: string; data: Loaded }
 ```
 
-`data` is the return value of `onLoaded`. `logout` deletes the cache and clears the Cookie; `touch` only renews without changing stored content. After privilege elevation or sensitive actions, call `regenerateSessionId(ctx)` to rotate the id (optionally with new Stored data).
+`logout` clears cache and cookie; `touch` renews only. `regenerateSessionId(ctx)` after privilege changes (optional new Stored).
 
 ::: warning
-Across origins the frontend must use `credentials: 'include'`, or the browser will not send the `sessionId` Cookie—it looks like “login succeeded then instant 401”.
+Cross-origin frontends must use `credentials: 'include'` or `sessionId` never sends—login OK then immediate 401.
 :::
 
-## Choosing vs Bearer / JWT
+## Session vs Bearer / JWT
 
 | | Session | Bearer / JWT |
-| --- | --- | --- |
-| Where credentials live | HttpOnly Cookie | Header / local storage |
-| Cross-origin | Needs CORS credentials + often CSRF | Usually just `Authorization` |
-| Revocation | Delete the cache | Bearer: delete session; JWT: short TTL / blacklist |
-| Typical clients | Browser SPA / admin | Apps, open platforms, service-to-service |
+| ---------- | ------------------------------- | ------------------------------------ |
+| Credential | HttpOnly Cookie | Header / local storage |
+| Cross-origin | CORS credentials + often CSRF | Usually `Authorization` only |
+| Revoke | Delete cache | Bearer delete session; JWT TTL / denylist |
+| Clients | Browser SPA / admin | Apps, open API, service-to-service |
 
-Prefer Session for same-site admin UIs; prefer Bearer or JWT for open APIs. Overview: [Authentication](/en/plugins/auth).
+Same-site admin: Session; open API: Bearer or JWT. Entry: [Auth](/en/plugins/auth).
 
 ## Related
 
 - [CORS](/en/plugins/cors)
 - [CSRF](/en/plugins/csrf)
-- [Authentication](/en/plugins/auth)
+- [Auth](/en/plugins/auth)
 - [Cache](/en/core/cache)
 - [Bearer strategy](/en/plugins/auth-bearer-strategy)

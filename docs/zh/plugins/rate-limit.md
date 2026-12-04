@@ -29,7 +29,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:7]
+  mount: [
+    // [!code focus:7]
     rateLimit({
       limit: 100,
       window: 60_000, // [!code highlight]
@@ -41,17 +42,26 @@ const app = new WebApp({
 
 `window` 是计数窗口（毫秒数或 `'1 hour'`、`'30s'` 这类可读时长，默认 1 小时）；`limit` 是窗口内允许次数（默认 2500）。不配时就是「按 IP、一小时 2500 次」——本地直连可以松一点，避免排障时把自己锁死。
 
-普通 WebMiddleware；超限抛 HTTP 错误，状态 **429**。响应里会带 `X-RateLimit-*` 头；传 `headers: false` 可关掉。
-
-## 按 Key / 用户计，放过健康检查
-
-默认 `id` 用 `ctx.request.ip`。想按 API Key 或登录用户分桶，自己写 `id`；返回 `false` 表示本条不计数（健康检查常用）。内网要整段跳过，用 `allowList`；要直接挡掉某些 IP，用 `denyList`（命中抛 **403**，不走计数）。
+普通 WebMiddleware；超限抛 HTTP 错误，状态 **429**。响应里默认带 `X-RateLimit-*` 头。不想把限额细节暴露给客户端时关掉：
 
 ```typescript
 rateLimit({
+  limit: 100,
+  window: 60_000,
+  headers: false, // [!code highlight]
+});
+```
+
+## 按 Key / 用户计，放过健康检查
+
+默认 `id` 用 `ctx.request.ip`。想按 API Key 或登录用户分桶，自己写 `id`；返回 `false` 表示本条不计数（健康检查常用）。内网要整段跳过，用 `allowList`；要直接挡掉某些 IP / 探针，用 **`denyList`**（命中抛 **403**，不走计数窗口）。
+
+```typescript
+rateLimit({
+  // [!code focus:18]
   limit: 60,
   window: 60_000,
-  id: (ctx) => { // [!code highlight]
+  id: (ctx) => {
     if (ctx.request.pathname === '/health') {
       return false;
     }
@@ -63,6 +73,9 @@ rateLimit({
   },
   allowList: (ctx) => {
     return ctx.request.ip === '127.0.0.1';
+  },
+  denyList: (ctx) => {
+    return ctx.request.ip === '203.0.113.9';
   },
 });
 ```
@@ -98,7 +111,8 @@ router.post('/login', {
 import { RateLimitRedisStore } from '@aomex/rate-limit-redis-store';
 
 rateLimit({
-  store: new RateLimitRedisStore({ // [!code highlight]
+  store: new RateLimitRedisStore({
+    // [!code highlight]
     host: '127.0.0.1',
     port: 6379,
   }),

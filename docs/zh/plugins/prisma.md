@@ -30,7 +30,8 @@ generator client {
 
 generator aomex {
   provider = "aomex-prisma"
-  // 脚手架常见：output = "../src/generated/aomex/prisma"
+  // 生成物目录；与脚手架不一致时显式指定，业务侧 import 路径跟着改
+  output   = "../src/generated/aomex/prisma"
 }
 
 generator json {
@@ -181,8 +182,32 @@ export const prismaOutput = {
 | -------------- | ---------------------------------------------------- |
 | `prismaInput`  | `body()`、部分 `pick` / `partial`                    |
 | `prismaOutput` | `response({ content })`                              |
-| `prismaEnum`   | 和表枚举对齐的 `rule.enum`                           |
+| `prismaEnum`   | 和表枚举对齐的 `rule.enum`（见下）                 |
 | `nullToDbNull` | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull` |
+
+表里有 Prisma `enum` 时，`prisma generate` 会在 `prismaEnum` 里导出同名常量数组。路由上与手写 `rule.enum(['a','b'])` 一样用——**优先引用生成物**，别抄一份字面量：
+
+```typescript
+// schema.prisma 中有 enum Language { Typescript Javascript … }
+import { body, Router } from '@aomex/web';
+import { prismaInput, prismaEnum } from '@/generated/aomex/prisma';
+import { rule } from '@aomex/common';
+
+export const router = new Router({ prefix: '/users' });
+
+router.patch('/:id/lang', {
+  mount: [
+    body({
+      lang: rule.enum(prismaEnum.Language),
+    }),
+    // 或整行用生成列：body(prismaInput.user.pick('lang')),
+  ],
+  action: async (ctx) => {
+    await updateUserLang(ctx.params.id, ctx.body.lang);
+    ctx.send({ ok: true });
+  },
+});
+```
 
 路由引用的 prisma schema 会进 [OpenAPI](/zh/openapi/)；改表或 Json 后：prisma generate → 检查派生 → [生成OpenAPI](/zh/openapi/)。改表忘了 generate 时，类型仍是旧的，派生项可能对不上新字段。
 

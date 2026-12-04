@@ -2,20 +2,20 @@
 outline: deep
 ---
 
-# Cron Jobs
+# Cron scheduled tasks
 
-Run existing commands on a schedule inside a Console process: typing `aomex report:daily` by hand and a timed trigger share the **same** action and options(). `crons()` starts the scheduler and control port; `cron()` on a command’s mount declares the schedule. Multiple replicas need a shared store, or jobs will fire more than once.
+Run existing commands on a schedule in the Console process: manual `aomex report:daily` and cron triggers use the **same** action and `options()`. `crons()` starts the scheduler and control HTTP port; `cron()` on a command’s mount declares the schedule. Multiple replicas need a shared store or jobs fire repeatedly.
 
 ```bash
 pnpm add @aomex/cron
 ```
 
-## Mount crons() on ConsoleApp
+## Mount `crons()` on ConsoleApp
 
-`crons()` starts a scheduler in the Console process: it scans the `commanders` directory for commands with `cron()`, and at the scheduled time runs the action via the same path as the CLI. It also exposes a local HTTP control port (`port` is required). **Mount on Console only**—not on WebApp.
+`crons()` starts the scheduler in the Console process: it scans commands under `commanders` that have `cron()`, and at schedule time runs the action through the same path as the CLI. It also exposes a local HTTP control port (`port` is required). **Console only**—do not mount on WebApp.
 
 ::: warning
-Mounting on `WebApp.mount` mixes HTTP and scheduled-job entry points; keep them separate.
+Mounting on `WebApp.mount` mixes HTTP and scheduled entrypoints—keep them separate.
 :::
 
 ```typescript
@@ -37,9 +37,9 @@ const app = new ConsoleApp({
 });
 ```
 
-`commanders` must be the **same directory** as `commanders()` below so the scheduler can find `cron()`. `port` is for local status checks and stopping jobs (valid range 1–65535).
+`commanders` must be the **same directory** as `commanders()` below so the scheduler can find `cron()`. `port` is for local status and stop (valid range 1–65535).
 
-Child tasks **inherit** the scheduler’s `process.execArgv` as-is (`--config-file`, `--env-file`, `--import`, …). The framework no longer auto-adds flags based on whether `node.config.json` exists in cwd. Put the Node flags you need on the Cron process start command / scripts so children get them too.
+Child tasks **inherit** the scheduler process’s `process.execArgv` as-is (`--config-file`, `--env-file`, `--import`, etc.); the framework no longer auto-adds flags based on `node.config.json` in cwd. Pass the Node flags you need when starting the Cron process in scripts / launch commands so children get them too.
 
 Declare the schedule on the command (same file as [command routing](/en/console/commander) is fine):
 
@@ -58,23 +58,66 @@ commander.create('report:daily', {
 });
 ```
 
-A string is equivalent to `{ time: '...' }` (five fields starting at minute, or six including seconds). You can also compose fields: `minute` / `hour` / `dayOfMonth`, and so on.
+String form equals `{ time: '...' }` (five fields from minute, or six with seconds). Use field objects when you do not want to memorize full expressions (omitted fields default to `*` / second field defaults to `0`):
 
-Run it: keep the process as a long-running service; you can also run the same command by hand with the aomex CLI for debugging. `crons()` also registers control subcommands (such as `cron:stats`, `cron:stop`, etc.—see `--help` in the package).
+```typescript
+commander.create('heartbeat', {
+  mount: [
+    cron({
+      // [!code focus:4]
+      minute: '*/15',
+      hour: '9-17',
+      dayOfWeek: '1-5', // Mon–Fri, every 15 minutes during work hours
+    }),
+  ],
+  action: async () => {
+    await ping();
+  },
+});
+```
 
-## Use ctx.cron in long jobs
+When the same schedule may **overlap runs** (for example throughput-style exports), raise `concurrent` or set `'infinity'`:
 
-Scheduled actions and hand-run CLI share the Console context. In long-running jobs, **ctx.cron** gives this round’s schedule times and two different kinds of liveness checks—use them **separately by scenario**, don’t mash them into one loop condition.
+```typescript
+cron({
+  time: '0 * * * *',
+  concurrent: 'infinity', // [!code highlight]
+});
+```
+
+Operation: the process often runs as a long-lived service; you can still run the same command through the `aomex` CLI for troubleshooting. `crons()` also registers control subcommands (such as `cron:stats`, `cron:stop`, etc.—see package `--help`).
+
+## Long jobs: `ctx.cron`
+
+Scheduled actions share Console context with manual CLI runs. In long-running jobs, **ctx.cron** gives you this round’s schedule times and two different “still alive” checks—**use them separately**, do not mash them into one loop condition.
 
 - `scheduleTime` / `executionTime` / `nextScheduleTime`: logging and audit
-- `isAlive()`: respond to ops stop signals
-- `isCurrentEpoch()`: whether this round’s time window has expired
+- `isAlive()`: respond to ops stop
+- `isCurrentEpoch()`: whether this schedule window has not expired yet
 
-Each call to `isAlive()` / `isCurrentEpoch()` also **resets the stuck-timeout countdown from now** (the boolean return value does not affect renewal)—so a long-lived loop that keeps checking liveness won’t be killed by the default timeout by mistake.
+Each call to `isAlive()` / `isCurrentEpoch()` also **restarts** the stuck-timeout countdown from now (the return value does not affect renewal)—semi-permanent loops that keep checking will not be killed by the default stuck timeout by mistake.
 
-### isAlive(): long-lived loops must honor stop
+For audit logs in cron tasks, read the three `Date` values directly (on manual CLI runs they are usually all close to `now`):
 
-For queue consumers or polling external state—“keep going until someone says stop”—use `while (ctx.cron.isAlive())`. After ops runs `cron:stop` it becomes `false` and the loop should exit; if you don’t check, the child may spin until you kill it, or until stuck-timeout force-kills it.
+```typescript
+import { logger } from '@/services/logger.service';
+
+commander.create('report:daily', {
+  mount: [cron('0 9 * * *')],
+  action: async (ctx) => {
+    logger.info({
+      scheduleTime: ctx.cron.scheduleTime.toISOString(),
+      executionTime: ctx.cron.executionTime.toISOString(),
+      nextScheduleTime: ctx.cron.nextScheduleTime.toISOString(),
+    });
+    await sendReport();
+  },
+});
+```
+
+### `isAlive()`: semi-permanent loops listen for stop
+
+Queue draining, polling external state—“run until someone says stop”—use `while (ctx.cron.isAlive())`. After ops runs `cron:stop` it becomes `false` and the loop should exit; without checks the child may spin until you kill it manually or stuck timeout fires.
 
 ```typescript
 action: async (ctx) => {
@@ -85,9 +128,9 @@ action: async (ctx) => {
 };
 ```
 
-### isCurrentEpoch(): finish within this round’s window
+### `isCurrentEpoch()`: finish inside this window
 
-For work that should wrap up before the next scheduled fire (reconciliation, table scans), check `isCurrentEpoch()` before each step: still `true` means the next schedule hasn’t arrived; when it becomes `false`, stop and leave the rest for the next round so you don’t overlap the next cron run.
+Work that must wrap up before the next scheduled trigger (reconcile, table scan)—check `isCurrentEpoch()` before each step: while still `true`, the next schedule has not arrived; when `false`, stop and leave the remainder for the next round to avoid overlapping with the next cron run.
 
 ```typescript
 action: async (ctx) => {
@@ -101,11 +144,43 @@ action: async (ctx) => {
 };
 ```
 
-## Overlap control and scheduled args
+## Overlap control: `concurrent` and `waitingTimeout`
 
-Long jobs default to `concurrent: 1`: if the previous run hasn’t finished, a new due trigger goes into a waiting pool and is dropped after timeout (default `10s`, tunable with `waitingTimeout` as milliseconds or durations like `1m`; `0` means don’t wait) to avoid stacking. Raise `concurrent`, or set `'infinity'`, when different time slots may overlap.
+Long jobs default to **`concurrent: 1`**: while a run is still active, new triggers go into a wait pool and retry for a slot; after **`waitingTimeout`** the trigger is dropped—no pile-up. Raise `concurrent` or set `'infinity'` when overlaps across schedule times are OK.
 
-When a scheduled run also needs CLI args, use `args`—they go through the same [options()](/en/console/options) validation as a hand-typed command; field names must match:
+`waitingTimeout` defaults to **`10s`**; you can use milliseconds or duration strings like `30s` / `1m`; **`0`** means no wait (drop immediately if no slot). It governs **waiting for execution rights**, not how long the child runs—runtime limits are under [stuck timeout `stuckTimeout`](#stuck-timeout-stucktimeout) below.
+
+When the previous run often runs slightly past the tick and you want new triggers to wait longer:
+
+```typescript
+commander.create('reconcile', {
+  mount: [
+    cron({
+      // [!code focus:5]
+      time: '*/5 * * * *',
+      concurrent: 1,
+      waitingTimeout: '30s', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await reconcile();
+  },
+});
+```
+
+Explicitly skip queuing (drop the tick if no slot):
+
+```typescript
+cron({
+  time: '0 * * * *',
+  concurrent: 1,
+  waitingTimeout: 0, // [!code highlight]
+});
+```
+
+## Scheduled CLI args
+
+When cron runs need CLI arguments, use **`args`**—they go through the same [options()](/en/console/options) validation as manual runs; field names must align:
 
 ```typescript
 import { cron } from '@aomex/cron';
@@ -115,11 +190,9 @@ import { rule } from '@aomex/common';
 commander.create('export', {
   mount: [
     cron({
-      // [!code focus:9]
+      // [!code focus:6]
       time: '0 2 * * *',
-      concurrent: 1,
-      waitingTimeout: '30s',
-      args: ['--out', '/data/nightly.csv', '--limit', '1000'],
+      args: ['--out', '/data/nightly.csv', '--limit', '1000'], // [!code highlight]
     }),
     options({
       out: rule.string(),
@@ -132,9 +205,11 @@ commander.create('export', {
 });
 ```
 
-## Stuck timeout (`stuckTimeout`)
+## Stuck timeout `stuckTimeout`
 
-When a child runs too long without exiting (dead loop, stuck `await`, forgot to check `isAlive`), the scheduler enforces **stuckTimeout**: at the deadline it sends `SIGTERM`, then `SIGKILL` if the process still won’t exit. The clock starts when the **child process starts**. Must be greater than 0; use milliseconds or durations such as `10m` / `1 hour`.
+When a child runs too long without exiting (infinite loop, stuck on an `await`, business code forgot to check `isAlive`), the scheduler forces shutdown per **stuckTimeout**: `SIGTERM` first, then `SIGKILL`. The timer starts when the **child starts**; must be greater than 0; milliseconds or strings like `10m`, `1 hour`.
+
+When you know “this report takes at most 40 minutes”, cap it explicitly so a zombie does not hold the slot:
 
 ```typescript
 commander.create('report:hourly', {
@@ -151,21 +226,41 @@ commander.create('report:hourly', {
 });
 ```
 
-If you **omit** it, an automatic ceiling still applies so zombie children don’t hold slots forever:
+Each **`isAlive()` / `isCurrentEpoch()`** call in semi-permanent loops resets the stuck countdown from now (return value does not affect renewal). So loops that keep checking alive will not die on the default 30 minutes; when you stop calling or deadlock inside `await` without calling again, the countdown eventually wins:
 
-| Situation                                                                                    | Behavior                                                                                                                                                            |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Schedule interval **&lt; 30 minutes**                                                        | Kill after **30 minutes** stuck from start                                                                                                                          |
-| Schedule interval **≥ 30 minutes**                                                           | Exit **10 seconds before the next fire**; if you already won the slot inside that 10s window, **skip** this round—don’t start a child, release the slot immediately |
-| After start you call `isAlive()` / `isCurrentEpoch()` (still no hand-written `stuckTimeout`) | Countdown resets to **30 minutes** from now                                                                                                                         |
+```typescript
+commander.create('queue:drain', {
+  mount: [
+    cron({
+      minute: '*',
+      stuckTimeout: '10m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    while (ctx.cron.isAlive()) {
+      // [!code highlight]
+      // Each isAlive renews; stuck inside drainQueue > 10m still gets killed
+      await drainQueue();
+    }
+  },
+});
+```
 
-If the process keeps the event loop busy after the action finishes, the scheduler also starts a separate force-kill path (warn, then kill)—separate from stuck timeout. Finish the work in the action and let the process exit normally.
+**Without** an explicit `stuckTimeout`, defaults apply:
 
-## Shared store for multiple replicas
+| Case | Behavior |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Schedule interval **less than** 30 minutes | Kill if stuck **more than 30 minutes** from start |
+| Schedule interval **≥** 30 minutes | Exit **10 seconds before** the next trigger; if already in that window when acquiring a slot, skip this round—**do not** start a child and release the slot immediately |
+| After start, calls `isAlive()` / `isCurrentEpoch()` (no custom `stuckTimeout`) | Reset countdown to **30 minutes** from now |
 
-The default `store` is **in-process memory**: fine for a single Console. With multiple Pods / machines, every process fires at the scheduled time—double daily emails and double reconciliations come from here.
+If the process keeps the event loop alive after business work ends, the scheduler starts another forced-termination path (warn then kill)—separate from stuck timeout; normal actions should finish and let the process exit cleanly.
 
-To run many replicas but let the same schedule compete for slots cluster-wide under `concurrent`, give `crons()` a **shared `Caching`** (usually Redis). Scheduling and mutual exclusion are coordinated by the store; business actions don’t need their own distributed locks.
+## Multi-replica: shared store
+
+Default `store` is in-process `Caching` (memory)—fine for a single Console process. With multiple pods / hosts, each replica fires on schedule—duplicate daily reports and double reconcile runs often start here.
+
+For multiple replicas but cluster-wide `concurrent` slots, give `crons()` a **shared `Caching`** (often Redis). Scheduling and mutual exclusion use the store; business actions do not need custom distributed locks.
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -182,16 +277,16 @@ crons({
 ```
 
 ::: warning
-If multiple replicas still use the default in-memory store, the same cron fires **once per** replica. Local single-process setups don’t need Redis.
+With multiple replicas on the default in-memory store, the same cron runs **once per** replica. A single local process does not need Redis.
 :::
 
-| Approach                           | When to use                                         |
-| ---------------------------------- | --------------------------------------------------- |
-| In-process `@aomex/cron`           | Share with `options()`, need mutex and control port |
-| System crontab calling `aomex xxx` | Minimal scheduling; OK without in-process locking   |
+| Approach | When |
+| --------------------------- | ----------------------------------- |
+| In-process `@aomex/cron` | Shares with `options()`, mutex and control port |
+| System crontab calling `aomex xxx` | Minimal scheduling; OK without in-process locking |
 
 ## Next steps
 
 - Commands and aliases: [Command routing](/en/console/commander)
-- CLI arguments: [Input options](/en/console/options)
+- CLI parameters: [Input options](/en/console/options)
 - Console entry: [Console app](/en/console/)

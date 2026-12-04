@@ -2,20 +2,20 @@
 outline: deep
 ---
 
-# Session ストラテジー
+# Session 戦略
 
-ブラウザ側のログイン状態を **HttpOnly Cookie** に置く。Cookie には不透明な `sessionId` だけ。ユーザーデータは `@aomex/cache` アダプタ（memory / Redis）にある。SPA がクロスオリジンのときは [CORS](/ja/plugins/cors)（Cookie 付き）と [CSRF](/ja/plugins/csrf)（クロスサイト書き込み防止）も同時に揃える——どちらか欠けると、ログイン状態が渡らないか、第三者サイトに悪用されやすい。
+ブラウザのログイン状態は **HttpOnly Cookie** に載せる。Cookie には不透明な `sessionId` だけ、ユーザーデータは共有の [`Caching`](/ja/core/cache)（memory / Redis）に置く。SPA がクロスオリジンなら [CORS](/ja/plugins/cors)（Cookie 付き）と [CSRF](/ja/plugins/csrf)（クロスサイト書き込み対策）を同時に整える——どちらか欠けるとログイン状態が届かないか、第三者サイトに悪用されやすい。
 
-「同一サイトまたは信頼できるフロント + サーバー側でいつでもセッションを無効にできる」向け。純粋なモバイル / マシン呼び出しでは [Bearer](/ja/plugins/auth-bearer-strategy) や [JWT](/ja/plugins/auth-jwt-strategy) の方が多い。
+「同一オリジンまたは信頼できるフロント + サーバーがいつでもセッションを無効化」向き。純モバイル / マシン呼び出しでは [Bearer](/ja/plugins/auth-bearer-strategy) や [JWT](/ja/plugins/auth-jwt-strategy) が一般的。
 
 ## インストール
 
-Session ストラテジーは `@aomex/auth` 本体に含まれる。セッション保存には `@aomex/cache`（と本番用 Redis アダプタ）も要る。クロスオリジン Cookie ならさらに CORS / CSRF。
+Session 戦略は `@aomex/auth` 本体に含まれる。セッション保存には `@aomex/cache`（本番は Redis アダプタ）。クロスオリジン Cookie では CORS / CSRF も。
 
 ```bash
 pnpm add @aomex/auth @aomex/cache
-# 跨域 Cookie：pnpm add @aomex/cors @aomex/csrf
-# 多实例共享会话：pnpm add @aomex/cache-redis-adapter
+# クロスオリジン Cookie：pnpm add @aomex/cors @aomex/csrf
+# 複数インスタンスでセッション共有：pnpm add @aomex/cache-redis-adapter
 ```
 
 ```typescript
@@ -24,13 +24,13 @@ import { AuthSessionStrategy } from '@aomex/auth/session';
 
 ## 先に CORS と CSRF を載せる
 
-クロスオリジンのフロントが Cookie を付けるには、ブラウザの要件として：
+クロスオリジンフロントが Cookie を載せるにはブラウザが要求する：
 
-1. リクエストに `credentials: 'include'`（または XHR `withCredentials`）
-2. 応答に `Access-Control-Allow-Credentials: true`、かつ `Access-Control-Allow-Origin` が**具体ドメイン**（`*` 不可）
-3. 書き込みに CSRF ヘッダー。さもないと他人のページがあなたの Cookie を「借りて」POST できる
+1. リクエストに `credentials: 'include'`（または XHR の `withCredentials`）
+2. 応答に `Access-Control-Allow-Credentials: true`、`Access-Control-Allow-Origin` は**具体ドメイン**（`*` 不可）
+3. 書き込みに CSRF ヘッダ。無いと他ページが Cookie を借りて POST できる
 
-`credentials: true` のときは **必ず `origin` を明示**する。無引数 cors() のデフォルト反射に頼らない——起動時に例外になる。CSRF はダブルサブミット Cookie：読める Cookie `csrfToken` とリクエストヘッダー `x-csrf-token` が一致したときだけ通す。
+`credentials: true` のとき **`origin` を明示必須**。引数なし `cors()` の既定反射は使えない——起動時に throw。CSRF は二重送信 Cookie：読める Cookie `csrfToken` とリクエストヘッダ `x-csrf-token` が一致すると通す。
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -42,7 +42,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:8]
+  mount: [
+    // [!code focus:8]
     cors({
       origin: 'https://app.example.com',
       credentials: true,
@@ -55,12 +56,12 @@ const app = new WebApp({
 ```
 
 ::: tip
-ローカルでポートが分かれているときは、origin を `http://localhost:5173`（またはフロントのアドレス）にする。`*` は使わない。同一サイト配備（フロントと API が同じ origin）なら cors() は省略できるが、CSRF は載せておくのがよい。
+ローカルでポートを分けてデバッグするときは `origin` を `http://localhost:5173`（フロント URL）に。`*` は使わない。同一オリジンデプロイ（前後端同 origin）なら `cors()` は省略できるが、CSRF は載せることを推奨。
 :::
 
-マウント順：cors → csrf → routers。どちらも routers の**前**。エラー応答にも CORS / 発行直後の CSRF Cookie が付く。
+載せ順：cors → csrf → routers。両方 routers の**前**。エラー応答にも CORS / 直前に発行した CSRF Cookie が付く。
 
-フロントがデータを変えるリクエストのおおよそは：
+フロントのデータ変更リクエストの典型：
 
 ```typescript
 const csrfToken = document.cookie
@@ -79,11 +80,11 @@ await fetch('https://api.example.com/api/posts', {
 });
 ```
 
-GET など安全メソッドはデフォルトで CSRF を検証しない。初回アクセスで `csrfToken` Cookie が発行される（`HttpOnly=false`、JS から読める）。詳細は [CSRF](/ja/plugins/csrf)。
+GET など安全メソッドは既定で CSRF を検証しない。初回アクセスで先に `csrfToken` Cookie（`HttpOnly=false`、JS 可読）が発行される。細則は [CSRF](/ja/plugins/csrf)。
 
 ## store、cookie、onLoaded
 
-`cookie.maxAge`（秒）は必須で、同時にキャッシュ TTL になる。`onLoaded` は cache に入れた Stored を業務身分にまとめる。ユーザーがすでにログアウトなら `false` → **401**。
+`cookie.maxAge`（秒）は必須。キャッシュ TTL も同じ。`onLoaded` が cache に保存した Stored を業務上の身元に畳む。ユーザーが無効なら `false` → **401**。
 
 ```typescript
 import { Auth } from '@aomex/auth';
@@ -101,7 +102,7 @@ const auth = new Auth({
       store: cache, // [!code highlight]
       cookie: {
         maxAge: 7 * 24 * 3600,
-        // 生产跨站前端常见：sameSite: 'none', secure: true
+        // 本番クロスサイトフロントではよく：sameSite: 'none', secure: true
       },
       onLoaded: async (data: { userId: number }) => {
         const user = await findActiveUser(data.userId);
@@ -115,20 +116,59 @@ const auth = new Auth({
 });
 ```
 
-本番や複数インスタンスでは Redis など外付けアダプタに替える。[キャッシュ](/ja/core/cache) を参照。Cookie のデフォルト名は `sessionId`。`setCookie` のデフォルトは `httpOnly: true`、`sameSite: Strict`（クロスサイトフロントは `'none'` にして `secure` をオン）。`cookie.name` / `path` / `domain` はフロントのドメインに合わせる。
+本番や複数インスタンスでは Redis 等の外部アダプタを載せた同じ `Caching` に換える。[キャッシュ](/ja/core/cache) を参照。
 
-活発なユーザーが強制ログアウトされにくいようにするなら `sliding`：認証成功のたびに TTL + Cookie を延長。カスタムキャッシュキー接頭辞は `generateCacheKey`（デフォルト `auth:session:${sessionId}`）。`authorize(ロール)` が要るときだけ `onAuthorize` を書く。
+Cookie の既定名は **`sessionId`**。`setCookie` 既定は `httpOnly: true`、`sameSite: 'strict'`。クロスサイトフロント（別ドメインの SPA）では `'none'` と `secure` にし、`name` / `path` / `domain` をフロントが読めるドメインに揃える：
 
-## ログイン、認証、ログアウト
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: {
+    // [!code focus:7]
+    maxAge: 7 * 24 * 3600,
+    name: 'sid',
+    path: '/',
+    domain: '.example.com',
+    sameSite: 'none',
+    secure: true,
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
 
-ログインルートに `authenticate` を**載せない**。`strategy.login(ctx, stored)` でキャッシュを書き Cookie を付ける（新しい `sessionId` を発行。リクエストに古い Cookie があれば、書き込み成功後に旧セッションを削除）。プライベート API に `authenticate('session')` を載せ、`ctx.auth.session` を読む。
+アクティブユーザーがすぐ落ちないように **`sliding`** を ON。認証成功のたびキャッシュ TTL 延長と Cookie 再書き込み。複数業務が同じ Redis を共有しキー衝突を避けるとき **`generateCacheKey`** でプレフィックス変更（既定 `auth:session:${sessionId}`）：
+
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: { maxAge: 7 * 24 * 3600 },
+  sliding: true, // [!code highlight]
+  generateCacheKey: (sessionId) => {
+    return `shop:session:${sessionId}`;
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
+
+`authorize(ロール)` が要るときは `onAuthorize`（前の完全な戦略例を参照）。
+
+## ログイン、認可、ログアウト
+
+ログインルートに **`authenticate` を載せない**。`strategy.login(ctx, stored)` でキャッシュ書き込みと Cookie 設定（新 `sessionId` を発行。既存 Cookie があれば書き込み成功後に旧セッション削除）。保護 API は `authenticate('session')`、`ctx.auth.session` を読む。
 
 ```typescript
 const session = auth.strategy('session');
 
 export const publicRouter = new Router({ prefix: '/api' });
 
-publicRouter.post('/login', { // [!code focus:12]
+publicRouter.post('/login', {
+  // [!code focus:12]
   mount: [body({ email: rule.email(), password: rule.string() })],
   action: async (ctx) => {
     const user = await verifyPassword(ctx.body);
@@ -163,25 +203,25 @@ privateRouter.get('/me', {
 認証成功後：
 
 ```typescript
-ctx.auth.session // { sessionId: string; data: Loaded }
+ctx.auth.session; // { sessionId: string; data: Loaded }
 ```
 
-`data` は `onLoaded` の戻り値。`logout` はキャッシュを消し Cookie をクリア。`touch` は延長だけで保存内容は変えない。昇格や機微操作のあと id を回すときは `regenerateSessionId(ctx)`（新しい Stored を渡してもよい）。
+`data` は `onLoaded` の戻り値。`logout` はキャッシュ削除と Cookie クリア。`touch` は延長のみでストレージ内容は変えない。権限昇格や機微操作後に id をローテーションするとき `regenerateSessionId(ctx)`（新しい Stored を渡すことも可）。
 
 ::: warning
-クロスオリジンではフロントが必ず `credentials: 'include'`。さもないとブラウザが `sessionId` Cookie を付けず、「ログイン成功なのにすぐ 401」に見える。
+クロスオリジンではフロントが必ず `credentials: 'include'`。無いとブラウザは `sessionId` Cookie を送らず、「ログイン成功したのにすぐ 401」に見える。
 :::
 
 ## Bearer / JWT との選び方
 
-| | Session | Bearer / JWT |
-| --- | --- | --- |
-| 資格情報の置き場 | HttpOnly Cookie | ヘッダー / ローカルストレージ |
-| クロスオリジン | CORS credentials + 多くの場合 CSRF | だいたい `Authorization` だけ |
-| 失効 | キャッシュを消すだけ | Bearer はセッション削除。JWT は短い TTL / ブラックリスト |
-| 典型クライアント | ブラウザ SPA / 管理画面 | App、オープンプラットフォーム、サービス間 |
+|            | Session                         | Bearer / JWT                         |
+| ---------- | ------------------------------- | ------------------------------------ |
+| 資格情報の置き場 | HttpOnly Cookie                 | ヘッダ / ローカルストレージ                        |
+| クロスオリジン       | CORS credentials + しばしば CSRF | 一般に `Authorization` のみ             |
+| 失効       | キャッシュ削除で足りる                      | Bearer はセッション削除；JWT は短 TTL / ブラックリスト |
+| 典型クライアント | ブラウザ SPA / 管理台             | App、オープン API、サービス間                |
 
-同一サイトの管理画面は Session 優先。公開 API は Bearer または JWT 優先。総入口は [認証](/ja/plugins/auth)。
+同一オリジンの管理台は Session 優先。オープン API は Bearer または JWT。総合入口は [認証](/ja/plugins/auth)。
 
 ## 関連
 
@@ -189,4 +229,4 @@ ctx.auth.session // { sessionId: string; data: Loaded }
 - [CSRF](/ja/plugins/csrf)
 - [認証](/ja/plugins/auth)
 - [キャッシュ](/ja/core/cache)
-- [Bearer ストラテジー](/ja/plugins/auth-bearer-strategy)
+- [Bearer 戦略](/ja/plugins/auth-bearer-strategy)

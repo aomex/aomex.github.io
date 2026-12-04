@@ -58,7 +58,32 @@ commander.create('report:daily', {
 });
 ```
 
-字符串写法等价 `{ time: '...' }`（五段从分起，或六段含秒）。也可用字段组合：`minute` / `hour` / `dayOfMonth` 等。
+字符串写法等价 `{ time: '...' }`（五段从分起，或六段含秒）。不想记整段表达式时，用字段组合（未写的字段按 `*` / 秒位默认 `0`）：
+
+```typescript
+commander.create('heartbeat', {
+  mount: [
+    cron({
+      // [!code focus:4]
+      minute: '*/15',
+      hour: '9-17',
+      dayOfWeek: '1-5', // 周一到周五，工作时段每 15 分钟
+    }),
+  ],
+  action: async () => {
+    await ping();
+  },
+});
+```
+
+同一计划允许**多趟重叠跑**（例如吞吐型导出）时把 `concurrent` 调大，或设 `'infinity'`：
+
+```typescript
+cron({
+  time: '0 * * * *',
+  concurrent: 'infinity', // [!code highlight]
+});
+```
 
 运行：进程常作为常驻服务；也可只靠 aomex CLI 手跑同一条指令做排障。`crons()` 还会注册管控类子命令（如 `cron:stats`、`cron:stop` 等，以包内 `--help` 为准）。
 
@@ -71,6 +96,24 @@ commander.create('report:daily', {
 - `isCurrentEpoch()`：本轮时间窗是否还没过期
 
 每次调用 `isAlive()` / `isCurrentEpoch()` 还会把下面的**卡住超时**倒计时从现在重新算一遍（返回值本身不影响续期）——半永久循环只要还在查存活，就不会被默认超时误杀。
+
+定时任务里打审计日志时，可以直接读这三个 `Date`（手跑 CLI 时它们通常都接近 `now`）：
+
+```typescript
+import { logger } from '@/services/logger.service';
+
+commander.create('report:daily', {
+  mount: [cron('0 9 * * *')],
+  action: async (ctx) => {
+    logger.info({
+      scheduleTime: ctx.cron.scheduleTime.toISOString(),
+      executionTime: ctx.cron.executionTime.toISOString(),
+      nextScheduleTime: ctx.cron.nextScheduleTime.toISOString(),
+    });
+    await sendReport();
+  },
+});
+```
 
 ### isAlive()：半永久循环要听停
 
@@ -101,11 +144,43 @@ action: async (ctx) => {
 };
 ```
 
-## 防重叠与定时带参
+## 防重叠：concurrent 与 waitingTimeout
 
-长任务默认 `concurrent: 1`：上一轮还没跑完，新到点的触发会进等待池，超时（默认 `10s`，可用 `waitingTimeout` 调成毫秒数或 `1m` 这类时长；`0` 表示不等待）后丢掉，避免叠车。需要不同时间点允许重叠时再把 `concurrent` 调大，或设 `'infinity'`。
+长任务默认 **`concurrent: 1`**：上一轮还没跑完，新到点的触发会进等待池，不断尝试抢槽；抢不到就等到 **`waitingTimeout`** 后丢掉，避免叠车。需要不同时间点允许重叠时再把 `concurrent` 调大，或设 `'infinity'`。
 
-定时跑还要带 CLI 参数时，用 `args`——会再走一遍与手敲相同的 [options()](/zh/console/options) 校验，字段名必须对齐：
+`waitingTimeout` 默认 **`10s`**，可写毫秒数或 `30s` / `1m` 这类时长；**`0` 表示不等待**（抢不到立刻丢）。它管的是「等执行权」，不是子进程跑多久——跑多久见下面的 [stuckTimeout](#卡住超时-stucktimeout)。
+
+上一轮经常略超点、希望新触发多等一会儿时：
+
+```typescript
+commander.create('reconcile', {
+  mount: [
+    cron({
+      // [!code focus:5]
+      time: '*/5 * * * *',
+      concurrent: 1,
+      waitingTimeout: '30s', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    await reconcile();
+  },
+});
+```
+
+明确不要排队（到点抢不到就跳过）时：
+
+```typescript
+cron({
+  time: '0 * * * *',
+  concurrent: 1,
+  waitingTimeout: 0, // [!code highlight]
+});
+```
+
+## 定时带参 args
+
+定时跑还要带 CLI 参数时，用 **`args`**——会再走一遍与手敲相同的 [options()](/zh/console/options) 校验，字段名必须对齐：
 
 ```typescript
 import { cron } from '@aomex/cron';
@@ -115,11 +190,9 @@ import { rule } from '@aomex/common';
 commander.create('export', {
   mount: [
     cron({
-      // [!code focus:9]
+      // [!code focus:6]
       time: '0 2 * * *',
-      concurrent: 1,
-      waitingTimeout: '30s',
-      args: ['--out', '/data/nightly.csv', '--limit', '1000'],
+      args: ['--out', '/data/nightly.csv', '--limit', '1000'], // [!code highlight]
     }),
     options({
       out: rule.string(),
@@ -136,6 +209,8 @@ commander.create('export', {
 
 子进程跑太久还不退出（死循环、卡在某个 await、业务忘了查 `isAlive`）时，调度会按 **stuckTimeout** 强制收尾：到点先发 `SIGTERM`，仍不退出再 `SIGKILL`。计时从**子进程启动**算起；必须大于 0，可写毫秒或 `10m`、`1 hour` 这类时长。
 
+已知「这份报表最久 40 分钟」时，显式封顶，避免僵尸占槽：
+
 ```typescript
 commander.create('report:hourly', {
   mount: [
@@ -151,7 +226,27 @@ commander.create('report:hourly', {
 });
 ```
 
-**不设置**时也有自动上限，避免僵尸子进程一直占槽：
+半永久循环里**每次** `isAlive()` / `isCurrentEpoch()` 都会把卡住倒计时从现在重算（返回值本身不影响续期）。所以只要循环还在查存活，就不会被默认 30 分钟误杀；停查或死锁在 `await` 里不再调用时，倒计时才会走到头：
+
+```typescript
+commander.create('queue:drain', {
+  mount: [
+    cron({
+      minute: '*',
+      stuckTimeout: '10m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    while (ctx.cron.isAlive()) {
+      // [!code highlight]
+      // 每次 isAlive 都续期；卡在 drainQueue 内部超过 10m 仍会被杀
+      await drainQueue();
+    }
+  },
+});
+```
+
+**不设置** `stuckTimeout` 时也有自动上限：
 
 | 情况                                                                     | 行为                                                                                           |
 | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |

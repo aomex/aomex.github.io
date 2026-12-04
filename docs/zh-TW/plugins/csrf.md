@@ -26,7 +26,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:5]
+  mount: [
+    // [!code focus:5]
     cors({ origin: 'https://app.example.com', credentials: true }),
     csrf(), // [!code highlight]
     routers('./src/routers'),
@@ -50,11 +51,9 @@ const app = new WebApp({
 
 ```typescript
 function readCsrfToken() {
-  const row = document.cookie
-    .split('; ')
-    .find((line) => {
-      return line.startsWith('csrfToken=');
-    });
+  const row = document.cookie.split('; ').find((line) => {
+    return line.startsWith('csrfToken=');
+  });
   return row?.slice('csrfToken='.length);
 }
 
@@ -90,13 +89,32 @@ csrf({
 
 ```typescript
 csrf({
-  ignore: (ctx) => { // [!code focus:3]
+  ignore: (ctx) => {
+    // [!code focus:3]
     return ctx.request.pathname.startsWith('/webhooks/');
   },
 });
 ```
 
-只讀 Header + Cookie，**不讀 body**，和 `body()` 解析互不干擾。預設不校驗的方法是 GET / HEAD / OPTIONS / QUERY；極少需要改 `ignoreMethods`。
+只讀 Header + Cookie，**不讀 body**，和 `body()` 解析互不干擾。
+
+預設不校驗 CSRF 的方法是 GET / HEAD / OPTIONS / QUERY。若你希望 **PUT 也當「安全方法」**（只簽發 Cookie、不要求頭），或反過來連 GET 也要帶頭，用 **`ignoreMethods`** 覆蓋整份列表（傳了就不再疊加預設值）：
+
+```typescript
+// PUT 也不校验头（仍会签发 / 沿用 Cookie）
+csrf({
+  ignoreMethods: ['GET', 'HEAD', 'OPTIONS', 'QUERY', 'PUT'], // [!code highlight]
+});
+```
+
+```typescript
+// 连 GET 也要求 Cookie 与头一致（测试或特殊网关）；空数组 = 所有方法都校验
+csrf({
+  ignoreMethods: [], // [!code highlight]
+});
+```
+
+絕大多數站點保持預設即可；放行 webhook 請用上面的 `ignore`，不要把寫方法整批塞進 `ignoreMethods`。
 
 ## 相關
 

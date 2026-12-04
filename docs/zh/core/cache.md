@@ -106,7 +106,19 @@ export const cache = new Caching(
 );
 ```
 
-单机要一点持久化可选 `@aomex/cache/file`。
+单机要一点持久化可选 `@aomex/cache/file`：构造时指定 SQLite 文件路径；`timeout` 是适配器等待锁的毫秒数（多进程共文件时调大）：
+
+```typescript
+import { Caching } from '@aomex/cache';
+import { CacheFileAdapter } from '@aomex/cache/file';
+
+export const cache = new Caching(
+  new CacheFileAdapter({
+    filename: '.cache/app.sqlite',
+    timeout: 30_000,
+  }),
+);
+```
 
 ## 键怎么拼：CacheKey
 
@@ -213,6 +225,13 @@ if (n > 5) {
 }
 ```
 
+窗口过后需要减计数（例如每日额度慢慢恢复）时，用 `decrement`；语义与 `increment` 对称，memory 适配器会保留原有 TTL：
+
+```typescript
+const quotaKey = cache.key('daily-quota', userId);
+await cache.decrement(quotaKey);
+```
+
 ## singleFlight：并发只跑一次
 
 同一 key 上很多人同时要「现算」一份结果（拉 JWKS、打一次贵接口），又不想把结果长期塞进缓存时，用 `singleFlight`：第一个进 `factory`，其余等共享结果；**飞行结束后不留长期缓存**，下次再调会重新算。
@@ -284,7 +303,7 @@ class ReportService extends Service {
 | --- | --- |
 | `@remember('1 minute')` / `@remember(60_000)` | 只定过期时间；key 用默认规则 |
 | `duration` | 必填（对象写法里）；缓存多久 |
-| `key: '固定串'` | 整方法共用一个键（无参、全站单例结果） |
+| `key: '固定串'` | 整方法共用一个键（无参、全站单例结果）；**必须传普通字符串**，不要传 `CacheKey` 实例 |
 | `key: (...args) => string` | 按参数拼键；`this` 仍是业务实例 |
 | `defaultValue` | 原方法返回 `null` 时，对外换成这个值（默认仍是 `null`） |
 
@@ -301,6 +320,17 @@ class ReportService extends Service {
 同一 key 打进来时，第一个用 `setNX` 占位去跑原方法，占位键大约 30 秒、执行中会续期；其它调用轮询等到占位消失，再读缓存（或拿到 `defaultValue`）。这是防缓存击穿用的，不是分布式锁业务语义——别拿它当通用锁。只要「这次并发共享、不长期缓存」，直接用上面的 `singleFlight`。
 
 原方法返回 `null` 时**不会**把 `null` 写进缓存（避免把「没有」锁死太久）；调用方看到的是 `defaultValue`。真要缓存「明确没有」这类结果，需要你自己设计键或换手写 `cache.set`。
+
+全站配置、特性开关这类**无参单例**结果，用固定字符串键最直接：
+
+```typescript
+class ConfigService extends Service {
+  @remember({ key: 'app:public-config', duration: '5 minutes' })
+  async loadPublicConfig() {
+    return fetchPublicConfigFromDb();
+  }
+}
+```
 
 ### 多套缓存
 

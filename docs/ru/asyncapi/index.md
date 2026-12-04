@@ -4,7 +4,7 @@ outline: deep
 
 # Генерация AsyncAPI
 
-OpenAPI описывает HTTP; для realtime-каналов — **AsyncAPI**. Если на Channel уже объявлены вход и выход через `payload()` / `emit()`, генератор собирает из этого документ AsyncAPI 3.x для фронта, партнёров или просмотра в [AsyncAPI UI](/ru/asyncapi/asyncapi-ui).
+OpenAPI описывает HTTP; для каналов в реальном времени — **AsyncAPI**. На Channel вы уже объявили вход и выход через `payload()` / `emit()` — генератор собирает из этого документ AsyncAPI 3.x для фронта, партнёров или просмотра в [AsyncAPI UI](/ru/asyncapi/asyncapi-ui).
 
 События без `payload` / `emit` дадут пустые секции в документе. Сервис работает, но контракт неполный — собеседнику остаётся угадывать.
 
@@ -14,7 +14,7 @@ pnpm add @aomex/asyncapi-generator
 
 ## Сначала полный контракт на Channel
 
-Вход — `payload()`, выход — `emit()`. Рантайм-проверка и сужение типов из того же источника, что и документация — правите один раз, меняются оба.
+Вход — `payload()`, выход — `emit()`. Проверка в рантайме и сужение типов из того же источника, что и документация — правите один раз, меняются оба.
 
 ```typescript
 // src/channels/chat.channel.ts
@@ -31,7 +31,7 @@ channel.on('chat.send', { // [!code focus:18]
     }),
     emit({
       event: 'chat.message',
-      description: '房间内聊天消息',
+      description: 'Сообщение чата в комнате',
       data: {
         from: rule.string(),
         text: rule.string(),
@@ -99,7 +99,7 @@ import { logger } from '@/services/logger.service';
 
 const app = new ConsoleApp({
   logger,
-  language: 'zh-CN',
+  language: 'ru-RU',
   mount: [ // [!code focus:12]
     asyncapi({
       commandName: 'asyncapi',
@@ -117,7 +117,46 @@ const app = new ConsoleApp({
 
 ```bash
 pnpm aomex asyncapi
-# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
+# или: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs asyncapi
+```
+
+Когда контракт нужно смотреть глазами в diff или в репозитории хранить только YAML, укажите `saveToFile` с `.yaml` / `.yml` — генератор выберет формат по расширению (как при записи OpenAPI):
+
+```typescript
+asyncapi({
+  commandName: 'asyncapi',
+  channels: './src/channels',
+  saveToFile: 'asyncapi.yaml',
+  docs: {
+    asyncapi: '3.1.0',
+    info: { title: 'Realtime', version: '1.0.0' },
+  },
+});
+```
+
+Несколько деревьев Channel — несколько вызовов `asyncapi()` с разными `commandName` (и разными `saveToFile`):
+
+```typescript
+mount: [
+  asyncapi({
+    commandName: 'asyncapi:public',
+    channels: './src/channels/public',
+    saveToFile: 'asyncapi-public.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Public WS', version: '1.0.0' } },
+  }),
+  asyncapi({
+    commandName: 'asyncapi:admin',
+    channels: './src/channels/admin',
+    saveToFile: 'asyncapi-admin.json',
+    docs: { asyncapi: '3.1.0', info: { title: 'Admin WS', version: '1.0.0' } },
+  }),
+  commanders('./src/commanders'),
+],
+```
+
+```bash
+pnpm aomex asyncapi:public
+pnpm aomex asyncapi:admin
 ```
 
 В терминале пойдут шаги (поиск файлов → разбор → сохранение → проверка). В своих скриптах удобнее `generateAsyncapi` выше — без спиннера, проще assert.

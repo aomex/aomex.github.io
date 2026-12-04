@@ -68,6 +68,24 @@ asyncapiUI({
 });
 ```
 
+自定义 favicon 等与 OpenAPI 文档 UI 相同，用 `headTags` 往页面 `<head>` 插入标签：
+
+```typescript
+asyncapiUI({
+  asyncapi: './asyncapi.json',
+  headTags: [
+    {
+      tag: 'link',
+      props: {
+        rel: 'shortcut icon',
+        type: 'image/x-icon',
+        href: '/favicon.ico',
+      },
+    },
+  ],
+});
+```
+
 ## 下一步
 
 - [生成 AsyncAPI](/zh/asyncapi/)

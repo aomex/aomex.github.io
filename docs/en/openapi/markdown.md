@@ -4,13 +4,13 @@ outline: deep
 
 # Markdown copy
 
-Many OpenAPI **description** fields render as **CommonMark** (Swagger UI and Redoc both parse it). aomex does not invent its own syntax: you write Markdown in strings; after generation the doc site renders it.
+Many OpenAPI **description** fields render as **CommonMark** (Swagger UI / Redoc parse them). aomex does not invent syntax—you write Markdown in strings; the doc site renders after generation.
 
-Good for: endpoint background, auth notes, pagination rules, error code tables. Keep **`summary` as a one-line title**—sidebars and lists rely on it.
+Use for: API background, auth notes, pagination rules, error code tables. Keep `summary` as a **one-line title**—sidebars and lists lean on it.
 
 ## In generateOpenapi
 
-Put site-wide copy in `docs.info.description`; group intros in `docs.tags[].description` (names must match route tags—see [Tags](/en/openapi/tags)).
+Site-wide copy in `docs.info.description`; group intros in `docs.tags[].description` (names must match route tags, see [Tags grouping](/en/openapi/tags)).
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
@@ -25,39 +25,56 @@ await generateOpenapi({
       title: 'My API',
       version: '1.0.0',
       description: `
-面向内部服务的 HTTP API。
+HTTP API for internal services.
 
-## 鉴权
+## Auth
 
-除标注为公开的接口外，请带 \`Authorization: Bearer <token>\`。
+Unless marked public, send \`Authorization: Bearer <token>\`.
 
-## 约定
+## Conventions
 
-| 项 | 说明 |
+| Item | Notes |
 | --- | --- |
-| 分页 | \`page\` 从 **1** 起 |
-| 时间 | ISO-8601，UTC |
+| Pagination | \`page\` starts at **1** |
+| Time | ISO-8601, UTC |
 `, // [!code highlight]
     },
     tags: [
       {
         name: 'User',
-        description: '用户域。\n\n详见 [用户模型](https://wiki.example.com/user)。',
+        description: 'User domain.\n\nSee [User model](https://wiki.example.com/user).',
       },
     ],
   },
 });
 ```
 
-Newlines in template literals end up in the Document; tables, headings, bold, and inline code often read better in Redoc than in Swagger. Use normal Markdown links.
+Newlines in template strings land in the Document; tables, headings, bold, inline code often read better in Redoc than Swagger. Normal Markdown links work.
 
 ::: tip
-Console export (`openapi()` / `pnpm aomex openapi`) accepts the same `docs` fields; only the output goes to a file.
+Console disk export (`openapi()` / `pnpm aomex openapi`) accepts the same `docs` fields; output is a file instead of memory.
 :::
 
 ## On routes
 
-Long operation text goes in method-level `docs.description`; `summary` is the short line for lists. Router-level fields such as `deprecated` shallow-merge with method-level docs.
+Long per-operation text in method-level `docs.description`; `summary` is the short list line. Router-level may set `deprecated`, etc.—shallow merge with method level. To deprecate a whole file, set once on `new Router` so all operations show strikethrough in UI:
+
+```typescript
+export const router = new Router({
+  prefix: '/legacy',
+  docs: {
+    tags: ['Legacy'],
+    deprecated: true,
+  },
+});
+
+router.get('/ping', {
+  docs: { summary: 'Legacy heartbeat (use /v2/ping)' },
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
 
 ```typescript
 import { response, Router } from '@aomex/web';
@@ -70,12 +87,12 @@ export const router = new Router({
 
 router.get('/:id', { // [!code focus:22]
   docs: {
-    summary: '用户详情',
+    summary: 'User detail',
     description: `
-按主键取用户。
+Fetch user by primary key.
 
-- 存在 → **200** + 用户对象
-- 不存在 → **404**（见全局错误格式）
+- Found → **200** + user object
+- Not found → **404** (see global error format)
 
 \`\`\`
 GET /users/42
@@ -85,10 +102,10 @@ GET /users/42
   mount: [
     response({
       statusCode: 200,
-      description: '找到用户；body 为资料字段',
+      description: 'User found; body is profile fields',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: '用户不存在' }),
+    response({ statusCode: 404, description: 'User not found' }),
   ],
   action: async (ctx) => {
     // …
@@ -96,12 +113,12 @@ GET /users/42
 });
 ```
 
-`response({ description })` and `rule.*.docs({ description })` can use short Markdown too (avoid heavy tables in parameter help—the sidebar is tight).
+`response({ description })` and `rule.*.docs({ description })` may use short Markdown—avoid heavy tables in parameter sidebars.
 
 ```typescript
 query({
   page: rule.int().min(1).default(1).docs({
-    description: '页码，从 **1** 起', // [!code highlight]
+    description: 'Page number, starts at **1**', // [!code highlight]
   }),
 }),
 ```
@@ -110,16 +127,16 @@ query({
 
 | Scenario | Suggestion |
 | --- | --- |
-| Sidebar title | Use `summary`; no line breaks |
-| Operation text / sample request | `docs.description` |
+| Sidebar title | `summary`, no newlines |
+| Operation notes / sample request | `docs.description` |
 | Site-wide rules | `generateOpenapi` → `docs.info.description` |
 | Group intro | `docs.tags[].description` |
-| Code fences | Use \`\`\` inside template literals; or indented blocks if they clash with the outer TypeScript fence |
+| Code fences | Use \`\`\` inside template strings; avoid fighting outer TS fences—indented blocks work |
 
-After changing copy, run `generateOpenapi` again or refresh dynamic Swagger / Redoc to see rendering. Static `openapi.json` also needs another pass through [Generate OpenAPI](/en/openapi/).
+After copy changes, rerun `generateOpenapi` or refresh dynamic Swagger / Redoc. Static `openapi.json` mode also needs [Generate OpenAPI](/en/openapi/).
 
 ## Next steps
 
-- [Tags](/en/openapi/tags): where names come from and how to override
+- [Tags grouping](/en/openapi/tags): where names come from and overrides
 - [Generate OpenAPI](/en/openapi/): scan routes and pass `app`
 - [Swagger UI](/en/openapi/swagger-ui) · [Redoc UI](/en/openapi/redoc-ui): preview Markdown

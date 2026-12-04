@@ -4,19 +4,19 @@ outline: deep
 
 # AsyncAPI UI
 
-リアルタイムチャネルにも「人が読める」ドキュメントページを掛けます。公式の `@asyncapi/react-component` ベースです。前提は手元に AsyncAPI があること：CI が落とした `asyncapi.json` でも、実行時にその場で生成しても構いません。
+リアルタイムチャンネル向けに人が読めるドキュメントページを公開します。公式 `@asyncapi/react-component` ベースです。前提として AsyncAPI ドキュメントが必要です——CI で落とした `asyncapi.json` でも、リクエストごとに生成しても構いません。
 
-まず UI を触りたいとき：[公式デモ](https://asyncapi.github.io/asyncapi-react/)。契約の作り方：[AsyncAPI を生成する](/ja/asyncapi/)。
+UI の雰囲気は [公式デモ](https://asyncapi.github.io/asyncapi-react/) を参照。契約の作り方は [AsyncAPI の生成](/ja/asyncapi/)。
 
-これは **WebApp** に掛ける普通のミドルウェアです（WebsocketApp には掛けません）——ドキュメントページ自体は HTTP です。
+**WebApp** に普通のミドルウェアとして載せます（`WebsocketApp` ではありません）——ドキュメントページ自体は HTTP です。
 
 ```bash
 pnpm add @aomex/asyncapi-ui
 ```
 
-## 出力済みファイルを読む（いちばん多い）
+## 落盤ファイルを読む（いちばん多い）
 
-CI がすでに `pnpm aomex asyncapi` でファイルを出していれば、掛けるだけです。ブラウザで `/asyncapi`（または `/asyncapi/index.html`）を開きます。同じ接頭辞の下でだいたい `asyncapi.json` 本体も取れます：
+CI で `pnpm aomex asyncapi` がファイルを書いたあと、マウントするだけです。ブラウザで `/asyncapi`（または `/asyncapi/index.html`）を開きます。同じプレフィックス下で `asyncapi.json` 生ファイルも取れることが多いです：
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';
@@ -29,9 +29,9 @@ mount: [
 
 `asyncapi` は `.yaml` / `.yml` パスでも構いません。
 
-## リクエストごとにその場で生成する
+## リクエストごとに生成
 
-契約ファイルをリポジトリに入れたくないときは、関数を渡し、中で `generateAsyncapi` を呼びます。`uriPrefix` の既定は `/asyncapi`。パスを変えるときだけ書きます：
+契約ファイルをリポジトリに載せたくないときは、関数を渡し、中で `generateAsyncapi` を呼びます。`uriPrefix` のデフォルトは `/asyncapi` です。パスを変えるときだけ指定してください：
 
 ```typescript
 import { asyncapiUI } from '@aomex/asyncapi-ui';
@@ -54,9 +54,9 @@ mount: [ // [!code focus:14]
 ],
 ```
 
-## 本番ではむき出しにしない
+## 本番は開きっぱなしにしない
 
-既定パス `/asyncapi` は推測されやすいです。スキャフォールド流はランダム文字列を足し、公開網では `enable` で IP / ログインの門番を付けます。ランダム文字列は**認証ではありません**。スキャンされるコストを上げるだけです。Swagger / Redoc と同時に掛けても構いません。接頭辞が衝突しなければよいです。ドキュメントページの `<head>` に favicon を足すときは `headTags` を使います。
+デフォルトの `/asyncapi` は推測されやすいです。脚手架ではランダムな一段を付け、公網では `enable` で IP / ログインの門を置きます。ランダム文字列は**認証ではありません**——スキャンされにくくするだけです。Swagger / Redoc と並存できます。プレフィックスだけ衝突させないでください。ドキュメントページの `<head>` に favicon を入れたいときは `headTags` を足します。
 
 ```typescript
 asyncapiUI({
@@ -68,8 +68,26 @@ asyncapiUI({
 });
 ```
 
+favicon のカスタムなどは OpenAPI ドキュメント UI と同じで、`headTags` でページ `<head>` にタグを挿入します：
+
+```typescript
+asyncapiUI({
+  asyncapi: './asyncapi.json',
+  headTags: [
+    {
+      tag: 'link',
+      props: {
+        rel: 'shortcut icon',
+        type: 'image/x-icon',
+        href: '/favicon.ico',
+      },
+    },
+  ],
+});
+```
+
 ## 次のステップ
 
-- [AsyncAPI を生成する](/ja/asyncapi/)
+- [AsyncAPI の生成](/ja/asyncapi/)
 - [WebSocket アプリケーション入口](/ja/websocket/)
-- HTTP 側ドキュメント UI の対照：[ドキュメント UI の選び方](/ja/openapi/choose-ui)
+- HTTP 側ドキュメント UI の比較：[ドキュメント UI の選び方](/ja/openapi/choose-ui)

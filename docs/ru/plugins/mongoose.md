@@ -4,9 +4,9 @@ outline: deep
 
 # Mongoose
 
-В MongoDB-проектах частая боль: **валидация HTTP и Mongoose Schema пишутся дважды**, при смене поля расходятся. defineMongooseModel строит Mongoose Schema из тех же rule, что и роуты, и расширяет проверку ObjectId / Decimal128 — эта страница связывает модель, HTTP и ожидания по типам.
+В Mongo-проектах часто две копии схемы: **валидация HTTP и ручной Mongoose Schema**. `defineMongooseModel` строит Mongoose Schema из тех же `rule`, плюс ObjectId / Decimal128 — здесь связка модели, HTTP и типов.
 
-Сложные индексы, middleware Mongoose, поля только в БД — дополняйте в модели или response роута; не пихайте в мост всё подряд.
+Сложные индексы, хуки Mongoose и поля только в БД дополняйте в модели или `response`; не всё покрывает мост.
 
 ## defineMongooseModel
 
@@ -18,8 +18,8 @@ pnpm add @aomex/mongoose mongoose
 import { rule } from '@aomex/common';
 import { defineMongooseModel } from '@aomex/mongoose';
 
-export const User = defineMongooseModel('users', { // [!code highlight]
-  schemas: {
+export const User = defineMongooseModel('users', {
+  schemas: { // [!code focus:8]
     name: rule.string(),
     email: rule.email(),
     profile: {
@@ -27,11 +27,16 @@ export const User = defineMongooseModel('users', { // [!code highlight]
     },
   },
   timestamps: true,
+  versionKey: false,
   indexes: [{ fields: { email: 1 }, unique: true }],
 });
 ```
 
-Mongo-специфичные rule регистрируются при загрузке пакета (путь в entry — как у вас):
+Оптимистическую блокировку не убирать, но переименовать поле — строка в `versionKey` (например `'version'`).
+
+С `versionKey: false` нет `__v`; с дефолтом в ответе может быть `__v` — перед JSON используйте `formatMongoResult`.
+
+Mongo-правила регистрируются side-effect импортом (путь под ваш entry):
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -43,10 +48,10 @@ rule.mongoDecimal128();
 
 Типичные слои (пакет **не** middleware):
 
-1. models/user.ts — defineMongooseModel
-2. schemas/user.schema.ts — общие schema входа/выхода
-3. routers/user.ts — body / response ссылаются на schema или поля
-4. web.ts — обычный WebApp + routers
+1. `models/user.ts` — `defineMongooseModel`
+2. `schemas/user.schema.ts` — общие вход/выход
+3. `routers/user.ts` — `body` / `response`
+4. `web.ts` — WebApp + routers
 
 ```typescript
 import { body, response } from '@aomex/web';
@@ -54,7 +59,7 @@ import { userBodySchema } from '@/schemas/user.schema';
 
 router.post('/users', {
   mount: [body(userBodySchema)], // [!code highlight]
-  response: { content: { /* внешний DTO, без полей только БД */ } },
+  response: { content: {/* внешний DTO, не сливайте поля только БД */} },
   action: async (ctx) => {
     await User.create(ctx.body);
     ctx.send({ ok: true });
@@ -62,18 +67,49 @@ router.post('/users', {
 });
 ```
 
-defineMongooseModel возвращает обычную Mongoose Model с выводом **ввода/вывода** — при создании и запросе поля документа в hover часто совпадают с rule-цепочкой. Вложенные голые объекты в schemas схлопываются в object validation, как `body({ ... })` на роуте. rule.mongoObjectId() и т.п. появляются на rule **после** `import '@aomex/mongoose'`; иначе типы и рантайм разъедутся (забыли side-effect import). formatMongoResult приводит результат запроса к более JSON-дружелюбному виду (_id, Decimal и т.д.) — по экспортам пакета и подсказкам типов.
+`defineMongooseModel` возвращает обычную Mongoose Model с выводом входа/выхода. Вложенные объекты в `schemas` сворачиваются в object validation как в `body({ ... })`. `rule.mongoObjectId()` после **`import '@aomex/mongoose'`**, иначе нет ни типов, ни runtime.
+
+### `formatMongoResult` для ответа
+
+`ObjectId` и `Decimal128` → строки, убирается `__v`; `_id` → `id`. Второй аргумент `true` — также убрать `id`, `createdAt` / `updatedAt` (и snake_case) для списков без служебных полей.
+
+```typescript
+import { Router } from '@aomex/web';
+import { formatMongoResult } from '@aomex/mongoose';
+import { User } from '@/models/user';
+
+export const router = new Router();
+
+router.get('/users/:id', {
+  action: async (ctx) => {
+    const doc = await User.findById(ctx.params.id);
+    if (!doc) {
+      return ctx.throw(404, '用户不存在');
+    }
+    const row = formatMongoResult(doc); // [!code highlight]
+    ctx.send(row);
+  },
+});
+
+router.get('/users', {
+  action: async (ctx) => {
+    const list = await User.find().limit(20).lean();
+    const rows = formatMongoResult(list, true); // [!code highlight]
+    ctx.send({ items: rows });
+  },
+});
+```
+
+Секреты и поля только БД — `response({ content })` или явный pick, не только `formatMongoResult`.
 
 ## Поля модели и внешний DTO
 
-Поля в `schemas` → Validator (вложенный голый объект → object validation). `indexes`, `timestamps`, `versionKey` и прочие SchemaOptions уходят в Mongoose — составной unique, pre hook и то, что валидатор не покрывает, остаётся в модели.
+`schemas` → Validator; `indexes`, `timestamps`, `versionKey` и прочие SchemaOptions — в Mongoose. Не отдавайте документ Mongoose как есть — утечка. DTO через `response({ content })` или pick.
 
-Наружу не отдавайте документ Mongoose как есть в `ctx.send` — утечут секреты и поля только БД. На роуте `response({ content })` или явный pick в DTO.
-
-Другой сценарий, чем [Prisma](/ru/plugins/prisma): Mongoose + Mongo. Только модель через define, а на роуте другая ручная shape — правки снова в двух местах, против идеи «общие rule».
+В отличие от [Prisma](/ru/plugins/prisma) нет `prisma generate`; две ручные схемы при смене поля ломают идею «один rule».
 
 ## См. также
 
-- Свои Mongo rule: [кастомный валидатор](/ru/advanced/validator) (тот же приём, что mongoObjectId)
-- Вход HTTP: [body](/ru/web/body)
-- Список валидаторов: [builtins](/ru/validators/builtins)
+- Свои Mongo-правила: [Свой валидатор](/ru/advanced/validator)
+- Тело запроса: [Body](/ru/web/body)
+- Список правил: [builtins](/ru/validators/builtins)

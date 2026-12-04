@@ -2,34 +2,34 @@
 outline: deep
 ---
 
-# マルチインスタンス Hub
+# マルチノード Hub
 
-Hub は「誰がどのルームにいるか」「ブロードキャストをどう扇ぐか」を記録する。デフォルトのメモリ Hub は**この Node プロセス内**の接続しか知らない——ローカル開発には十分。
+Hub は「誰がどのルームにいるか」と「ブロードキャストをどう扇ぐか」を覚えています。デフォルトのメモリ Hub が知るのは**この Node プロセス内**の接続だけです——ローカル開発ならそれで十分です。
 
-いつ Redis Hub に替えるか？
+いつ Redis Hub に差し替える？
 
-- 本番で Web レプリカが複数あり、ユーザーが別マシンに当たる
-- Console（ほかプロセス）から `ws.room(...).send` で Web プロセス上のブラウザへ push したい
+- 本番で複数 Web レプリカがあり、ユーザーが別マシンに当たることがある
+- Console（や別プロセス）から `ws.room(...).send` し、Web 上のブラウザ接続へ届けたい
 
-トランスポート（ws / Socket.IO）と Hub は**別物**：クライアントプロトコルを変えても Hub は必須ではない；マルチインスタンスでは Hub だけ差し替え。
+トランスポート（ws / Socket.IO）と Hub は**別物**です：クライアントプロトコルを変えても Hub を変える必要はありません；マルチノードだけ Hub を変えます。
 
-メッセージはベストエフォート：Redis `PUBLISH` 成功 ≠ 全マシンで扇ぎ終わり ≠ ブラウザ表示済み。
+メッセージはベストエフォートです：Redis `PUBLISH` が成功しても、全マシンで扇ぎ終わったとは限らず、ブラウザに表示されたとも限りません。
 
-## デフォルトで十分：MemoryHub
+## デフォルトのまま：MemoryHub
 
-`hub` 省略時はメモリ実装。単機・ローカル連携はこのまま——入口の `new WebsocketApp({ ... })` が既にこの状態。
+`hub` を渡さないとメモリ実装が使われます。単機・ローカル検証はこのまま——入口ページの `new WebsocketApp({ ... })` ですでにこの状態です。
 
-制限：プロセス A の `room().send` はプロセス B の接続に**届かない**。Web と Console が別プロセスなら、Console で send してもブラウザは受け取れない。
+制限を覚えておいてください：プロセス A の `room().send` は、プロセス B 上の接続には**届きません**。Web と Console が別プロセスなら、Console 側でどれだけ send してもブラウザは受け取れません。
 
-## マルチインスタンス：RedisHub
+## マルチノード：RedisHub
 
 ```bash
 pnpm add @aomex/websocket-redis-hub
 ```
 
-各マシンはローカルで「自機接続と所属ルーム」を維持；マシン間ブロードキャストは Redis Pub/Sub。ルームに自機クライアントがいなければ該当チャンネル購読をやめ、空購読を避ける。
+各マシンはローカルで「どの接続がどのルームか」を保持し、マシンをまたぐブロードキャストは Redis Pub/Sub です。そのルームにローカル参加者がいなくなると対応チャンネルの購読をやめ、空購読を避けます。
 
-`host` / `port` / パスワードは ioredis 設定と同様。複数プロジェクトが同一 Redis なら `channel`（Pub/Sub プレフィックス、デフォルト `aomex:websocket:hub`）を衝突しない名前に。`fanoutBatchSize` は自機で一度に扇ぐ接続数。通常は触らない。
+`host` / `port` / パスワードなどはいつもの ioredis 設定と同じです。複数プロジェクトが同じ Redis を使うときは `channel`（Pub/Sub プレフィックス、デフォルト `aomex:websocket:hub`）を必ずユニークにしてください。`fanoutBatchSize` はローカルで一度に扇ぐ接続数で、通常は触りません。
 
 ```typescript
 import { WebsocketApp, channels } from '@aomex/websocket';
@@ -41,9 +41,11 @@ export const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   transport: new WsTransport(),
-  hub: new RedisHub({ // [!code focus:5]
+  hub: new RedisHub({ // [!code focus:8]
     host: '127.0.0.1',
     port: 6379,
+    password: process.env.REDIS_PASSWORD,
+    db: 2,
     channel: 'aomex:websocket:hub',
     fanoutBatchSize: 512,
   }),
@@ -51,28 +53,28 @@ export const ws = new WebsocketApp({
 });
 ```
 
-実チャンネルは `{プレフィックス}:a`（全員）と `{プレフィックス}:r:{ルーム名}`。**相互に届けたい全プロセス**（各 Web レプリカ、push する Console）は同一 Redis・同一 `channel` プレフィックス。
+実チャンネルは `{prefix}:a`（全員向け）と `{prefix}:r:{ルーム名}` です。**相互に届けたい全プロセス**（各 Web レプリカ、プッシュする Console）が同じ Redis・同じ `channel` プレフィックスである必要があります。
 
 ::: warning
-Socket.IO トランスポートでも Socket.IO 公式 Redis adapter は**掛けない**。ルームとブロードキャストは aomex の `hub` のみ。二重は地雷。
+Socket.IO トランスポートでも、Socket.IO 公式の Redis adapter は**掛けないでください**。ルームとブロードキャストは aomex の `hub` だけを信じます。二重構成は地雷です。
 :::
 
-## Console からクロスプロセス push
+## Console から別プロセスでプッシュ
 
-入口と同じ型：`ws` を別ファイル export；Web プロセスが `attach`；Console は **import のみ、attach しない**。両方の構築で同じ `RedisHub` 設定：
+入口ページと同じ型：`ws` を単独ファイルで export；Web プロセスだけ `attach`；Console は**import のみ、絶対に attach しない**。両方のコンストラクタに同じ `RedisHub` 設定を渡します：
 
 ```typescript
-// Console コマンド内
+// Console 指令里
 import { ws } from '@/ws';
 
 await ws.room(`order:${orderId}`).send('order.updated', order);
 await ws.all.send('system.notice', { text: '今晚 23:00 维护' });
 ```
 
-送信前に Hub の準備を待つ。オフラインのクライアントは受け取れない——次回ページ表示で HTTP から状態を揃える。
+送信前に Hub の準備完了を待ちます。その時点でオフラインのクライアントには届きません——次回ページを開いたとき HTTP で状態を揃えれば足ります。
 
 ## 次のステップ
 
-- [アプリ入口](/ja/websocket/) — attach と push の書き方
+- [アプリケーション入口](/ja/websocket/) —— attach とプッシュの書き方
 - [トランスポート層](/ja/websocket/transport)
 - [マルチプロセスとスケール](/ja/advanced/cluster)

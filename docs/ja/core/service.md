@@ -1,8 +1,8 @@
 # サービス層
 
-「DB 照会・外部 API・キャッシュ読み書き」をルート action から切り出し、再利用可能な **Service** にまとめます。**combineServices** で型付き `services` 袋を組み、Web・Console・Cron で同じ名前で呼びます。
+「DB 照会、第三者 API、キャッシュ読み書き」をルートの action から切り離し、再利用できる **Service** にまとめます。**combineServices** で型付きの services 袋を組み、Web・Console・Cron で同じ名前を呼びます。
 
-業務クラスは `Service` を継承し、外向きは通常の async メソッドだけ。接続・ウォームアップは `onInit`、解放は `onDestroy`（protected のまま、外から直接呼ばない）。
+業務クラスは Service を継承し、外向きは普通の async メソッドだけにします。接続・ウォームアップは `onInit`、解放は `onDestroy`（protected のまま、外から直接呼ばない）。
 
 ```typescript
 import { Service } from '@aomex/common';
@@ -12,7 +12,7 @@ export default class UserService extends Service {
 
   protected override async onInit(): Promise<void> {
     // [!code highlight]
-    // 接続ウォームアップ、設定読み込み…
+    // 预热连接、读配置…
   }
 
   protected override async onDestroy(): Promise<void> {
@@ -25,7 +25,7 @@ export default class UserService extends Service {
 }
 ```
 
-ファクトリ + `combineServices` で登録。**プロセス起動と同時に繋ぎたいサービス**は eager に（Prisma / 外部 SDK など）：
+ファクトリ + `combineServices` で登録します。**プロセス起動と同時に繋ぎたいサービス**は eager に（Prisma / 外部 SDK など）：
 
 ```typescript
 // src/services/index.ts
@@ -40,14 +40,14 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` は**作成時にシャットダウンへ登録**します：`SIGINT` / `SIGTERM`（Console は `beforeExit` も）を受けると、WebApp / ConsoleApp は**読み込み済み**インスタンスを破棄し `onDestroy` を実行します。
+`combineServices` **作成時点でシャットダウン登録**します：`WebApp` / `ConsoleApp` が `SIGINT` / `SIGTERM`（Console は `beforeExit` も）を受けると、**読み込み済み**インスタンスを破棄し `onDestroy` を走らせます。
 
-袋（eager 含む）は、ルート・コマンドなどから初めて `import { services } from '@/services'` したときに作られます。普段は使う側で import すればよく、エントリに副作用 import を置く必要はありません。
+ルート・コマンドなどが初めて `import { services } from '@/services'` したときに袋が作られます（eager 含む）。普段は業務コードが必要になったら import すればよく、入口に副作用 import を書く必要はありません。
 
-`services` の型は combineServices のキー名と各 Service の**公開メソッド**から決まります：`await services.user.findById(1)` は引数・戻り値が補完されます。`onInit`、`onDestroy`、private フィールドは **services.user に出ません**。同期メソッドでも外から呼ぶ型上は **Promise** として統一し、`await` で書きます。
+services の型は `combineServices` のキー名と各 Service の**公開メソッド**から来ます：`await services.user.findById(1)` で引数・戻り値の補完が効きます。`onInit`・`onDestroy`・private フィールドは `services.user` には出ません。同期メソッドを書いても外からは型上 **Promise** として扱われ、どちらも `await` で揃えれば十分です。
 
 ::: tip
-業務内で `new UserService()` だけして `combineServices` を経由しないと、シャットダウン時にフレームワークが追えず接続漏れの原因になります。シャットダウン中の遅延読み込みは即 throw します。
+業務で `new UserService()` して `combineServices` を通さないと——シャットダウンでフレームワークが管理できず、接続が漏れることがあります。シャットダウン中の遅延読み込みは即例外になります。
 :::
 
 ルートやミドルウェア内：
@@ -57,46 +57,46 @@ import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const user = await services.user.findById(1);
-logger.info(`ユーザー照会 ${user?.name ?? ''}`);
+logger.info(`用户已查询 ${user?.name ?? ''}`);
 ```
 
-別ファイルでは `import { services } from '@/services'` で十分。モジュール拡張は不要です。
+別ファイルで `import { services } from '@/services'` すればよく、モジュールごとの拡張は不要です。
 
 ## 遅延読み込みとテスト注入
 
-本番は `() => import('@/services/xxx.service')` で遅延し、コールドスタートを速くします：
+本番は `() => import('@/services/xxx.service')` で読み込みを遅らせ、コールドスタートを軽くします：
 
 ```typescript
 user: () => import('@/services/user.service'),
 ```
 
-テストでは async ファクトリで偽実装を返せます：
+テストで偽実装を入れるときは非同期ファクトリでクラスを返せます：
 
 ```typescript
 user: async () => FakeUserService,
 ```
 
 ::: warning
-本番で `async () => UserService` と書かないでください。クラスは既にモジュールと一緒にメモリに入り、遅延の意味がなく、無駄にメモリを食います。本番は必ず `() => import('@/services/user.service')`；上記はテスト注入専用です。
+業務コードを `async () => UserService` と書かないでください。クラスはすでにモジュールと一緒にメモリへ入り、遅延の意味がなく無駄なメモリも使います。本番は常に `() => import('@/services/user.service')`；上の形はテスト注入専用です。
 :::
 
-各ファイルは `export default class XxxService` が一番楽で、loader が複数 export を推測しません。
+各ファイルは `export default class XxxService` がいちばん楽で、ローダーが複数 export を推測する必要がありません。
 
 ## eager
 
-既定は**遅延読み込み**：最初の `await services.xxx` でインスタンス化・`onInit`。`eager` に列挙した名前は `combineServices` 返却前に構築 — 「プロセス起動と同時に接続」向け（Prisma など）。
+既定は**遅延**：初めて `await services.xxx` したときに実体化・`onInit` です。`eager` に列挙した名前は `combineServices` が返る前に作られます——「プロセスと同時に繋ぐ」業務サービス（Prisma など）向けです。
 
 ```typescript
 { eager: ['user', 'prisma'] },
 ```
 
-ローカル試行や最小 CLI は eager なしでも可。A の `onInit` 内で `await services.user.xxx` するのに user が eager でないと、初期化は初回業務呼び出しまで遅れ、起動フェーズで順序バグになりやすいです。
+ローカル試行や極小 CLI では eager なしでも動きます。A の `onInit` 内で `await services.user.xxx` が要り、user が eager でないと、初期化が初回業務呼び出しまで遅れ、起動順で躓きやすくなります。
 
 ## ライフサイクルフック
 
-`services` 袋に入らないリソース（モジュール级 PrismaClient、プラグイン内 Redis store など）でも、起動時接続・停止時切断が要るときは `registerLifecycle`：登録と同時に `onInit`、WebApp / ConsoleApp シャットダウンで `onDestroy`。
+services 袋に入らないリソース（モジュール直下の PrismaClient、プラグイン内 Redis store など）も、起動時に繋ぎ、シャットダウンで切りたいときは `registerLifecycle`——登録時にすぐ `onInit`、`WebApp` / `ConsoleApp` 終了時に `onDestroy` です。
 
-遅延接続（アダプタ、自前クライアント）では「ラッチ + 失敗時クリア」がよくある — 次回再試行しやすく。**自動リトライはしません**：
+遅延接続（アダプター、自作クライアント）では「ラッチ + 失敗時クリア」がよくある書き方で、次回再接続しやすくなります。この関数自体は**自動リトライしません**：
 
 ```typescript
 import { registerLifecycle } from '@aomex/common';
@@ -118,13 +118,13 @@ function ensureReady() {
 }
 ```
 
-一度きりの接続（起動スクリプト、モジュールトップレベル）では `await registerLifecycle({ … })` でも可。返却関数で**登録を早めに解除**（停止済み・解除後は無効）。`onInit` 失敗時は破棄キューに入りません。レート制限などプラグイン内部も同じフックを使い、業務側で二重登録は通常不要です。
+一度だけ繋ぐ（起動スクリプト、モジュール先頭）なら `await registerLifecycle({ … })` でも構いません。戻り値は **`onInit` 完了の Promise**；`onInit` 失敗時は reject し **`onDestroy` は登録されません**。`onDestroy` は `WebApp` / `ConsoleApp` シャットダウン時にフレームワークが一斉に呼びます。「登録取消」API はなく、`onInit` 失敗後にリトライするなら `ready ??= registerLifecycle(…).catch(…)` でラッチを空にしてから再接続します。レート制限などプラグイン内部も同じフックを使い、業務側で二重登録する必要は通常ありません。
 
-`combineServices` に入れたクラスは `onInit` / `onDestroy` のままでよく、`registerLifecycle` を重ねる必要はありません。
+すでに `combineServices` に入れたクラスは `onInit` / `onDestroy` のままでよく、`registerLifecycle` でさらに包まないでください。
 
 ## 複数袋
 
-大規模リポジトリではドメインごとに `combineServices` を分けます——呼び出しごとにシャットダウンへ登録し、シグナル時にまとめて破棄。業務側はドメインごとに袋を `import` します：
+大きなリポジトリはドメインごとに `combineServices` を分けられます——呼ぶたびにシャットダウン登録され、シグナルでまとめて破棄されます。業務はドメインごとに import します：
 
 ```typescript
 // src/services/billing.ts
@@ -138,14 +138,14 @@ export const identity = await combineServices({
 });
 ```
 
-エントリでは使う袋をすべて import する（作成と eager を走らせる）。クラス名が `Service` 終わりのとき、[`createRemember`](/ja/core/cache#キャッシュデコレータ) などはサフィックス除去後の名前でキャッシュキーを区別します（UserService → User）。
+入口では使う袋をすべて import して作成と eager を走らせます。クラス名が `Service` で終わるとき、[`createRemember`](/ja/core/cache#キャッシュデコレータ) などは接尾辞を除いた名前でキャッシュキーを分けます（`UserService` → `User`）。
 
-サービス間呼び出し：クラス内で `import { services } from '@/services'` し `await services.other.method()`。クラス内 `this.foo()` はそのまま；**クラス跨ぎ**だけ `await services.other.foo()`。
+サービス同士の呼び出しは、クラス内で `import { services } from '@/services'` し `await services.other.method()` 即可。クラス内の `this.foo()` は今までどおり；**クラスをまたぐ**ときだけ `await services.other.foo()` を使います。
 
 ## 次のステップ
 
-- 共有 `Caching`、`createRemember`：[キャッシュ](/ja/core/cache)
+- 共有 `Caching`・`createRemember`：[キャッシュ](/ja/core/cache)
 - 全站 `Logger`：[ログ](/ja/core/logger)
 - トピックの生産・消費：[Kafka](/ja/core/kafka)
-- ルートを薄く：[ルーティング](/ja/web/router)
-- シャットダウンと `exit` イベント：[Web アプリ入口 · shutdown](/ja/web/#shutdown)
+- 薄いルートの書き方：[HTTP ルート](/ja/web/router)
+- シャットダウンと `exit`：[Web アプリケーション入口 · shutdown](/ja/web/#shutdown)

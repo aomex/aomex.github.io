@@ -4,15 +4,15 @@ outline: deep
 
 # Асинхронная трассировка
 
-Access log скажет лишь «этот запрос занял 800 ms». Чтобы увидеть, **какие await съели время**, внутри запроса собирается дерево — удобно для медленных API и разбора цепочки IO в Service. На обычный CRUD по умолчанию не опирайтесь; для стандартной распределённой трассировки смотрите OpenTelemetry — этот пакет легче и ближе к отладке внутри приложения.
+Журнал доступа покажет только «этот запрос занял 800 ms». Чтобы увидеть **какие await съели время**, соберите дерево внутри запроса — удобно для медленных маршрутов и разбора цепочки IO в Service. Для обычного CRUD по умолчанию не обязательно; для полноценного распределённого трейсинга смотрите OpenTelemetry — этот пакет легче и ориентирован на отладку внутри приложения.
 
 ```bash
 pnpm add @aomex/async-trace
 ```
 
-## Обёртка всего запроса
+## Обёртка на весь запрос
 
-Повесьте `traceMiddleware` в `WebApp.mount` (или на группу Router): на каждый запрос открывается корневой узел; второй аргумент — колбэк после запроса, удобно «логировать только медленные» и стыковать с логгером.
+Добавьте `traceMiddleware` в `WebApp.mount` (или в mount группы Router): на каждый запрос создаётся корневой узел; второй аргумент — колбэк после завершения запроса, удобно логировать только медленные.
 
 ```typescript
 import { asyncTrace, traceMiddleware } from '@aomex/async-trace';
@@ -34,17 +34,17 @@ const app = new WebApp({
 });
 ```
 
-После монтирования Web-контекст объединяет **AsyncTraceMiddlewareProps**: в запросе доступен `ctx.asyncTrace.record` (поля — по подсказкам типов). Без middleware ждать `ctx.asyncTrace` бессмысленно — ни в типах, ни в runtime корневой записи не будет; либо повесьте middleware, либо используйте локальный `traceBlock`.
+После подключения в Web-контекст мержатся **AsyncTraceMiddlewareProps**: в запросе доступны `ctx.asyncTrace.record` (точные поля — по подсказкам типов). Без middleware корня не будет ни в типах, ни в runtime — либо повесьте middleware, либо используйте только локальный `traceBlock`.
 
-`traceMiddleware` — **mixin**-middleware, не фабрика только для `middleware.web`, но его можно класть прямо в Web mount; на Console / command mount тоже. Если тормозит одна группа API и не нужен оверхед на весь сайт — вешайте на mount этого Router.
+`traceMiddleware` — **mixin**-middleware, не эксклюзивная фабрика `middleware.web`, но его можно ставить в Web mount; то же для Console / command mount. Если медленна только одна группа API, повесьте на mount этого Router.
 
 ::: warning
-В проде полный дамп стека без порога даёт runtime-стоимость; в callback фильтруйте по duration или сэмплируйте в систему логов.
+В проде полный стек без порога и сэмплинга даёт накладные расходы; в колбэке фильтруйте по duration или сэмплируйте перед отправкой в систему логов.
 :::
 
 ## Разбор горячих точек в Service
 
-На всём запросе видна только суммарная длительность; чтобы понять «какой запрос в БД медленный», оберните await в Service через `traceBlock`. При вложенности `toStack` печатает структуру с отступами.
+По всему запросу видна только суммарная длительность; чтобы выяснить «какой запрос к БД тормозит», оберните await в `traceBlock`. При вложенности `toStack` выводит отступы.
 
 ```typescript
 import { traceBlock } from '@aomex/async-trace';
@@ -58,7 +58,7 @@ async loadUser(id: number) {
 }
 ```
 
-Когда в методе класса несколько await, декоратор чище ручного `traceBlock`; без label по умолчанию что-то вроде `ClassName.methodName` — удобно читать стек:
+В методах класса с несколькими await декоратор удобнее ручного `traceBlock`; без label по умолчанию что-то вроде `ClassName.methodName` — проще читать стек:
 
 ```typescript
 import { traceMethod } from '@aomex/async-trace';
@@ -71,11 +71,40 @@ class UserService {
 }
 ```
 
-`asyncTrace.run(label, callback)` открывает дочерний узел в уже начатом дереве. В записи обычно есть label, duration, parent / children, error — для отладки часто хватает duration и label.
+`asyncTrace.run(label, callback)` открывает дочерний узел в уже запущенном дереве; можно без глобального `traceMiddleware`, только для участка логики (колбэк получает `id` дочернего узла для сверки с `getRecord`):
 
-Дополняет [@aomex/access-log](/ru/plugins/access-log): access log пишет суммарное время, трассировка — шаги. Пакет не заменяет распределённый trace вроде OpenTelemetry; между сервисами нужна стандартная схема.
+```typescript
+import { asyncTrace } from '@aomex/async-trace';
 
-## Связанное
+router.get('/report', {
+  action: async (ctx) => {
+    const data = await asyncTrace.run('build-report', async () => {
+      const summary = await loadSummary();
+      const details = await asyncTrace.run('load-details', async () => {
+        return loadDetails();
+      });
+      return { summary, details };
+    });
+    ctx.send(data);
+  },
+});
+```
 
-- Порядок middleware: [Web-приложение](/ru/web/), [Свой middleware](/ru/advanced/middleware)
-- Логи с requestId: [Логи · withBindings](/ru/core/logger#контекст-запроса-withbindings)
+После завершения запроса или в колбэке медленного пути, получив `AsyncTraceRecord[]`, выведите `toStack` с отступами в лог (второй аргумент — пробелы на уровень, по умолчанию `4`):
+
+```typescript
+traceMiddleware('request', (record) => {
+  if (record.duration > 500) {
+    void logger.warn(asyncTrace.toStack([record]));
+  }
+});
+```
+
+В записи обычно есть label, duration, parent / children, error — для отладки часто хватает duration и label.
+
+Дополняет [@aomex/access-log](/ru/plugins/access-log): журнал доступа — суммарное время, трассировка — шаги. Не заменяет OpenTelemetry для межсервисных trace; между сервисами — стандартные решения.
+
+## См. также
+
+- Порядок middleware: [Web-приложение](/ru/web/)、[Свои middleware](/ru/advanced/middleware)
+- requestId в логах: [Логгер · withBindings](/ru/core/logger#контекст-запроса-withbindings)

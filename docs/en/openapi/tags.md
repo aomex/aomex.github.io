@@ -2,13 +2,13 @@
 outline: deep
 ---
 
-# Tags
+# Tags grouping
 
-OpenAPI uses **tags** to group operations in the sidebar (the left column in Swagger / Redoc). When aomex scans routes, it attaches tags to each operation; if you omit them, the default is the **route file name** (extension stripped).
+OpenAPI uses **tags** to group operations in the sidebar (Swagger / Redoc left column). aomex assigns tags while scanning routes; if you omit them, the default is the **router file name** (extension stripped).
 
-## Set tags once on the Router
+## Tag once on the Router
 
-For every route in the same file and business domain, write tags once on `new Router`—they are shallow-merged into each route’s `docs`:
+Interfaces in the same file and domain—set `docs` once on `new Router`; values shallow-merge into each route’s `docs`:
 
 ```typescript
 import { Router } from '@aomex/web';
@@ -19,25 +19,25 @@ export const router = new Router({ // [!code focus:4]
 });
 
 router.get('/', {
-  docs: { summary: '用户列表' },
+  docs: { summary: 'User list' },
   action: async (ctx) => {
     ctx.send([]);
   },
 });
 
 router.get('/:id', {
-  docs: { summary: '用户详情' },
+  docs: { summary: 'User detail' },
   action: async (ctx) => {
     ctx.send({ id: 1 });
   },
 });
 ```
 
-Both routes appear under the **User** group in the docs. When the file is `user.router.ts` and you skip tags, the default tag is `user.router`—hard to read; for domain router files, set tags explicitly.
+Both routes appear under **User**. If the file is `user.router.ts` and you skip tags, the default tag is `user.router`—explicit domain tags read better.
 
-## Override or extend tags on a single route
+## Per-route override or extra domains
 
-Method-level `docs` and Router-level `docs` are **shallow-merged** (later wins). If you only change `summary`, Router-level `tags` stay; if the method also sets `tags`, they **fully replace** Router tags—arrays are not merged.
+Method-level `docs` **shallow-merge** with Router-level (later wins). Changing only `summary` keeps Router `tags`; if the method also sets `tags`, it **replaces** Router tags entirely—no automatic array merge.
 
 ```typescript
 export const router = new Router({
@@ -48,7 +48,7 @@ export const router = new Router({
 router.get('/export', {
   docs: { // [!code focus:4]
     tags: ['Order', 'Export'], // [!code highlight]
-    summary: '导出订单',
+    summary: 'Export orders',
   },
   action: async (ctx) => {
     ctx.send('ok');
@@ -56,11 +56,11 @@ router.get('/export', {
 });
 ```
 
-For cross-domain endpoints (both order and export), list multiple names in the same `tags` array.
+Cross-domain endpoints (order + export) list multiple names in one `tags` array.
 
-## Descriptions for tags themselves
+## Descriptions for tag names
 
-`tags: ['User']` on routes only contributes the **name**. To add an intro blurb at the top of a group in the docs (Markdown supported), declare matching entries under `docs.tags` in `generateOpenapi`:
+`tags: ['User']` on routes only contributes the **name**. For intro copy at the top of a group (Markdown supported), declare matching entries in `generateOpenapi` → `docs.tags`:
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
@@ -75,24 +75,53 @@ await generateOpenapi({
     tags: [
       {
         name: 'User',
-        description: '用户与资料。\n\n- 列表分页从 **1** 起\n- 详情 404 表示不存在', // [!code highlight]
+        description: 'Users and profiles.\n\n- List pagination starts at **1**\n- 404 on detail means not found', // [!code highlight]
       },
-      { name: 'Order', description: '下单与履约' },
+      { name: 'Order', description: 'Orders and fulfillment' },
     ],
   },
 });
 ```
 
-After generation, the framework **auto-adds** tag names used in routes but missing from `docs.tags` into `document.tags` (`name` only, no description). To control copy or ordering, declare all common groups in `docs.tags` up front.
+After generation, names used on routes but missing from `docs.tags` are **auto-appended** to `document.tags` (`name` only, no description). To control copy and order, predeclare common groups in `docs.tags`.
 
-For longer Markdown (headings, lists, links), see [Markdown copy](/en/openapi/markdown).
+Longer Markdown (headings, lists, links): [Markdown copy](/en/openapi/markdown).
 
-## With showInOpenapi
+## showInOpenapi
 
-Set `docs: { showInOpenapi: false }` on routes that should not appear in the contract (for example a custom `/openapi.json`). Their tags are not in the used list, so you will not get an empty group from them alone.
+Exclude a route from the contract with `docs: { showInOpenapi: false }` (e.g. your own `/openapi.json`). Its tags are not counted as used, so you will not get an empty group from it alone.
+
+```typescript
+import { generateOpenapi } from '@aomex/openapi-generator';
+import { Router } from '@aomex/web';
+import { app } from '@/web';
+
+export const router = new Router();
+
+router.get('/openapi.json', {
+  docs: {
+    showInOpenapi: false,
+    summary: 'OpenAPI spec (internal)',
+    tags: ['Meta'],
+  },
+  action: async (ctx) => {
+    const document = await generateOpenapi({
+      routers: './src/routers',
+      app,
+      docs: {
+        openapi: '3.2.1',
+        info: { title: 'My API', version: '1.0.0' },
+      },
+    });
+    ctx.send(document);
+  },
+});
+```
+
+Even with `tags: ['Meta']` on the Router, this route does not appear in the contract and will not create a **Meta** group by itself.
 
 ## Next steps
 
-- [Markdown copy](/en/openapi/markdown): long-form copy in `info` / route `description`
+- [Markdown copy](/en/openapi/markdown): long text for `info` / route `description`
 - [Generate OpenAPI](/en/openapi/): `generateOpenapi` and `app`
 - [Swagger UI](/en/openapi/swagger-ui) · [Redoc UI](/en/openapi/redoc-ui): see grouping in the browser

@@ -4,7 +4,7 @@ outline: deep
 
 # Command routing
 
-Define Console “verb phrase” commands (e.g. `cache:warm`), not HTTP method + path. Multiple commands can share one `Commander` and prefix—mirrors Web `Router` + `routers()`.
+Define Console **verb phrases** (e.g. `cache:warm`), not HTTP method + path. Multiple commands can share one Commander and prefix—mirrors Web `Router` + `routers()`.
 
 ```typescript
 import { logger } from '@/services/logger.service';
@@ -44,7 +44,7 @@ aomex cache:warm --key users
 aomex cache:clear
 ```
 
-With `options({ ... })`, `ctx.options` matches the field table (same `rule`s as Web query/body). Return values from `action` participate in exit semantics; async errors bubble as failure exit codes per framework rules.
+With `options({ ... })`, `ctx.options` matches the field table (same `rule` as Web query/body). The `action` return value participates in exit semantics; async errors bubble per framework rules.
 
 `create` shape:
 
@@ -57,29 +57,45 @@ commander.create(commandName | string[], {
 });
 ```
 
-Command names concatenate with constructor `prefix`; `disabled: true` skips registration—handy for env-gated rollback.
+Names join the constructor `prefix`; `disabled: true` skips registration (handy for env toggles).
 
 ## prefix
 
-`prefix` is the command name prefix: `new Commander({ prefix: 'cache:' })` + `create('warm')` → `aomex cache:warm`. Domain prefixes (`cache:`, `user:`) reduce cross-file collisions and group related commands in `--help`.
+`prefix` is the command name prefix: after `new Commander({ prefix: 'cache:' })`, `create('warm')` is `aomex cache:warm`. Domain prefixes (`cache:`, `user:`) reduce cross-file collisions and group related commands in `--help`.
 
-Unmatched commands usually exit **non-zero** and print help—assert exit codes in CI, not only stdout. Forgetting `commanders(...)` on `ConsoleApp.mount` means defined commands never appear in the CLI.
+When nothing matches, the app usually exits **non-zero** and prints help—assert exit codes in CI, not only stdout. Forgetting `commanders(...)` on `ConsoleApp.mount` means commands never register.
 
-## Registering with `commanders`
+## commanders registration
 
-| Pattern | Notes |
+| Style | Notes |
 | --- | --- |
-| `commanders('./dir')` | Directory as registry—fewer imports |
-| `commanders([a, b])` | Tests or subset mounting |
+| `commanders('./dir')` | Directory as registry, fewer imports |
+| `commanders([a, b])` | Tests or partial mounts |
 | One domain per file | `cache.commander.ts`, `user.commander.ts` |
-| Shared with Cron | Schedule and manual runs share file and `action`; Cron `args` must pass the same `options()`—see [Cron](/en/plugins/cron) |
-| OpenAPI export | Mount `openapi()` with `commanders()` on Console—see [Generate OpenAPI](/en/openapi/) |
+| Share with Cron | Cron and manual runs share file and `action`; Cron `args` must use the same `options()`, see [Cron](/en/plugins/cron) |
+| OpenAPI to disk | `openapi()` beside `commanders()` on Console `mount`, see [Generate OpenAPI](/en/openapi/) |
 
 ## docs and disabled
 
-`docs` feed `--help` summaries; complement `options` field `docs`. Use a command name array (`flush` / `clear`) when old and new script names coexist.
+`docs.summary` is the `--help` list title; long text in `docs.description` (may include newlines), complementary to [options](/en/console/options) field docs. Use the first parameter array on `create` for legacy aliases (`flush` / `clear`).
 
-Feature flags:
+```typescript
+commander.create('report:monthly', {
+  docs: {
+    summary: 'Generate last month report',
+    description: `
+Pull last month aggregates from the warehouse and write to exports/.
+
+Without options: all tenants; with --tenant: one tenant only.
+`,
+  },
+  action: async (ctx) => {
+    await buildMonthlyReport();
+  },
+});
+```
+
+Feature flag:
 
 ```typescript
 commander.create('sync', {
@@ -92,6 +108,6 @@ commander.create('sync', {
 
 ## Next steps
 
-- Option validation: [Input options](/en/console/options)
+- Validated args: [Console options](/en/console/options)
 - Scheduling: [Cron](/en/plugins/cron)
 - Entry and exit codes: [Console app](/en/console/)

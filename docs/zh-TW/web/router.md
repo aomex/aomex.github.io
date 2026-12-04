@@ -17,7 +17,8 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
-router.get('/users', { // [!code focus:5]
+router.get('/users', {
+  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -53,9 +54,11 @@ mount: [routers([userRouter, postRouter])],
 單條路由的 mount 裡掛了 query() / body() / params() / response() 後，action 裡的 ctx 會合並對應欄位型別。**方法級** mount 隻影響當前介面；**路由級** `Router({ mount: [...] })` 對該檔案內所有方法生效。
 
 ```typescript
-router.get('/users', { // [!code focus:11]
+router.get('/users', {
+  // [!code focus:11]
   mount: [
-    middleware.web<{ tenant: string }>(async (ctx, next) => { // [!code highlight]
+    middleware.web<{ tenant: string }>(async (ctx, next) => {
+      // [!code highlight]
       ctx.tenant = ctx.request.headers['x-tenant'] as string;
       await next();
     }),
@@ -67,7 +70,7 @@ router.get('/users', { // [!code focus:11]
 
 router.get('/users/:id', {
   action: (ctx) => {
-    ctx.tenant; // 型別上不存在
+    ctx.tenant; // 类型上不存在
   },
 });
 ```
@@ -82,7 +85,8 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
-router.get('/', { // [!code focus:5]
+router.get('/', {
+  // [!code focus:5]
   action: async (ctx) => {
     ctx.send([]);
   },
@@ -98,20 +102,51 @@ router.get('/:id', {
 
 最終路徑 = prefix + 註冊時的 uri（多餘斜槓會歸一）。聯調 404 時別隻看 `router.get('/:id')`，要先拼上 prefix 全路徑。
 
-OpenAPI 按域分組用 `Router({ docs: { tags: ['User'] } })`；單路由 `docs.summary` 可覆蓋。
+OpenAPI 按域分組、標廢棄介面時，分別在 **Router 構造** 和 **單條路由** 上寫 `docs`（路由級 tags / deprecated 會合並進每條 operation）：
+
+```typescript
+export const router = new Router({
+  prefix: '/users',
+  docs: { tags: ['User'] }, // [!code highlight]
+});
+
+router.get('/legacy-list', {
+  docs: { deprecated: true, summary: '请改用 /users' }, // [!code highlight]
+  action: async (ctx) => {
+    ctx.send([]);
+  },
+});
+```
+
+單路由的 `docs.summary` 會覆蓋同組預設標題；詳見 [Tags 分組](/zh-TW/openapi/tags)。
 
 ## 路由級 mount
 
 路由級 `Router({ mount: [...] })` 把中介軟體掛在整個檔案的所有方法上：整組都要登入、記審計、或統一掛 query 預設值時用這個入口，比在每個 `router.get` 裡重複 mount 省事。
 
-整檔案都要登入、審計時：
+整檔案都要登入、審計，或統一掛上分頁預設值時，在 `Router({ mount })` 裡寫一次即可：
 
 ```typescript
-new Router({
+import { rule } from '@aomex/common';
+import { query, Router } from '@aomex/web';
+
+export const router = new Router({
   prefix: '/admin',
-  mount: [auth.authenticate('bearer')],
+  mount: [ // [!code focus:4]
+    auth.authenticate('bearer'),
+    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+  ],
+});
+
+router.get('/users', {
+  action: async (ctx) => {
+    const { page, pageSize } = ctx.query;
+    ctx.send(await listUsers(page, pageSize));
+  },
 });
 ```
+
+本檔案裡每條路由的 action 都會帶上 `ctx.query.page` / `ctx.query.pageSize`（已是 number）；單條路由若要另一套分頁，再在方法級 mount 裡覆蓋或疊掛。
 
 路由級 mount 對該檔案內**所有**方法生效；公開介面和要登入的介面別擠在同一 Router 裡——公開頁拆檔案，或改方法級 mount / skip。
 
@@ -127,13 +162,14 @@ new Router({
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
-router.get('/users', { // [!code focus:11]
+router.get('/users', {
+  // [!code focus:11]
   disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
   mount: [
     query({ page: rule.int().min(1).default(1) }),
     response({ statusCode: 200, content: rule.array({ id: rule.int() }) }),
   ],
-  docs: { summary: '使用者列表' }, // [!code highlight]
+  docs: { summary: '用户列表' }, // [!code highlight]
   action: async (ctx) => {
     ctx.send([]);
   },
@@ -159,13 +195,13 @@ router.get('/users/:id', {
 
 每個 `router.<method>(uri, { ... })` 繫結一種 HTTP 動詞；登記順序不影響匹配，靜態段和字面量路徑仍優先於 `:param`。
 
-| 方法 | 說明 |
-| --- | --- |
-| `get` | `GET`；**HEAD** 與同名 `GET` 共享匹配 |
-| `query` | HTTP **QUERY**（[RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)）：帶請求體的安全、冪等查詢；普通讀繼續用 `get` |
-| `post` / `put` / `patch` / `delete` | 對應動詞 |
-| `all` | 上述全部動詞 |
-| `customize` | 自選動詞陣列 |
+| 方法                                | 說明                                                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `get`                               | `GET`；**HEAD** 與同名 `GET` 共享匹配                                                                                     |
+| `query`                             | HTTP **QUERY**（[RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)）：帶請求體的安全、冪等查詢；普通讀繼續用 `get` |
+| `post` / `put` / `patch` / `delete` | 對應動詞                                                                                                                  |
+| `all`                               | 上述全部動詞                                                                                                              |
+| `customize`                         | 自選動詞陣列                                                                                                              |
 
 複雜篩選、條件進 body 又仍要「只讀、可重試」時，用 `router.query`，別硬塞進 GET 的 querystring，也別用 POST 冒充查詢：
 
@@ -175,7 +211,8 @@ import { body, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.query('/search', { // [!code focus:14]
+router.query('/search', {
+  // [!code focus:14]
   mount: [
     body({
       keyword: rule.string(),
@@ -194,7 +231,18 @@ QUERY 請求**必須**帶 `Content-Type`（RFC 要求），否則框架直接 **
 `customize` 在同一路徑上同時接受多種動詞（GET 校驗、POST 回執等），標準 `get` / `post` 各註冊一遍會佔兩條路由、也不好維護。第三方 webhook、健康檢查兼探測時常用它：
 
 ```typescript
-router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
+router.customize(['GET', 'POST'], '/webhook', {
+  // [!code highlight]
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
+
+`all` 接受框架支援的**全部**動詞（含 `GET` / `HEAD` / `QUERY` / `POST` / `PUT` / `PATCH` / `DELETE`），同一路徑一套 mount / action 時省得逐個註冊：
+
+```typescript
+router.all('/health', {
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
@@ -206,7 +254,8 @@ router.customize(['GET', 'POST'], '/webhook', { // [!code highlight]
 註冊 uri 時，**字面量段**優先於 `:param`，所以 `/users/count` 不會被 `/:id` 吃掉。命名引數鍵名要和 `params()` 裡的欄位一致。uri 也可以是**字串陣列**：同一套 mount / action 掛到多條路徑（別名、新舊 URL 並存）。
 
 ```typescript
-router.get(['/users', '/user'], { // [!code highlight]
+router.get(['/users', '/user'], {
+  // [!code highlight]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -215,10 +264,10 @@ router.get(['/users', '/user'], { // [!code highlight]
 
 空陣列 `[]` 不會註冊任何路由；`disabled: true` 時整組都不掛。
 
-| 寫法 | 含義 |
-| --- | --- |
-| `/users/:id` | 命名引數 `id` |
-| `['/users', '/user']` | 多路徑共用同一 action |
+| 寫法                                | 含義                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `/users/:id`                        | 命名引數 `id`                                                                    |
+| `['/users', '/user']`               | 多路徑共用同一 action                                                            |
 | `/users/count` 與 `/users/:id` 並存 | 字面量路徑優先，`:id` 不會吃掉 `count`；別指望註冊順序救場，能寫靜態段就寫靜態段 |
 
 glob 掃目錄時儘量只放 Router 匯出，雜檔案多了難排查「為什麼沒註冊上」。

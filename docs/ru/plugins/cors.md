@@ -4,7 +4,7 @@ outline: deep
 
 # Кросс-домен CORS
 
-Позволяет странице фронта в браузере легально ходить в ваше API: в разработке разные порты проходят preflight; в проде сужают «какие origin разрешены», а при Cookie ещё настраивают credentials.
+Чтобы фронтенд в браузере легально ходил в ваш API: в dev — разные порты и preflight; в проде — явный список origin, при Cookie — ещё credentials.
 
 ```bash
 pnpm add @aomex/cors
@@ -12,7 +12,7 @@ pnpm add @aomex/cors
 
 ## До routers
 
-`cors()` на этапе middleware пишет заголовки Access-Control-* в ответ, чтобы браузер разрешил читать тело ответа с другого origin. Ставьте **перед** `routers`, иначе заголовки будут не на всех ответах (включая 4xx/5xx): preflight пройдёт, а при бизнес-ошибке фронт не увидит тело ошибки.
+`cors()` на этапе middleware выставляет заголовки Access-Control-*; браузер может читать тело. Ставьте **перед** `routers`, иначе при 4xx/5xx заголовков может не быть — preflight прошёл, а ошибку фронт не увидит.
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -23,7 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -31,22 +32,22 @@ const app = new WebApp({
 ```
 
 ::: warning
-Если CORS висит **после** routers, у 404 и валидационных 400 может не быть заголовков — браузер сообщит «CORS», и настоящая причина скроется.
+CORS **после** routers: у 404 и validation 400 может не быть заголовков — в консоли «CORS», а не настоящая причина.
 :::
 
-Локально фронт и API на разных портах и **без Cookie** — безаргументный `cors()` отражает Origin из запроса и обычно хватает. Как только нужен кросс-доменный Cookie ([Session](/ru/plugins/auth-session-strategy)), origin нужно задать явно — см. следующий раздел.
+Локально разные порты **без Cookie** — без аргументов `cors()` отражает Origin из запроса, обычно хватает. Для cross-origin Cookie ([Session](/ru/plugins/auth-session-strategy)) нужен явный `origin` — см. ниже.
 
-`cors()` возвращает обычный WebMiddleware и не вешает новые поля на ctx; в business action пишете как обычно, кросс-домен решается заголовками. При успехе в браузере видно Access-Control-Allow-Origin; со сценарием Cookie ещё нужен Access-Control-Allow-Credentials: true, и **нельзя** `origin: '*'`.
+`cors()` — обычный WebMiddleware, без новых полей на ctx. Успех: `Access-Control-Allow-Origin`; с Cookie ещё `Access-Control-Allow-Credentials: true` и **нельзя** `origin: '*'`.
 
-## Cookie-вход: origin обязателен явно
+## Cookie-логин: явный origin
 
-При `credentials: true` (или функция возвращает `true`):
+При `credentials: true` (или функции, возвращающей `true`):
 
-- **Обязательно** явно задать `origin` (конкретный домен, массив allowlist или функция, возвращающая конкретный источник)
-- **Нельзя** полагаться на дефолтное отражение безаргументного cors() — без настройки упадёт на старте или при запросе
-- **Нельзя** `origin: '*'` (браузер такую пару тоже не примет)
+- **обязательно** `origin` (домен, массив или функция с конкретным origin)
+- **нельзя** полагаться на отражение без аргументов — при ошибке конфигурации будет ошибка при старте или запросе
+- **нельзя** `origin: '*'`
 
-Если фронт ещё шлёт `Authorization`, `x-csrf-token`, пропустите их через `allowHeaders`; чтобы скрипт фронта читал кастомные заголовки вроде `X-Request-Id`, используйте `exposeHeaders`.
+Для `Authorization`, `x-csrf-token` добавьте `allowHeaders`; чтобы JS читал `X-Request-Id` — `exposeHeaders`.
 
 ```typescript
 cors({
@@ -58,20 +59,17 @@ cors({
 ```
 
 ::: warning
-Включили credentials, но не указали origin или написали `*` — приложение не стартует или падает на запросе. Так намеренно блокируется опасный дефолт «отражать любой Origin + Cookie».
+`credentials` без `origin` или с `*` — приложение не стартует или падает на запросе; так блокируется опасное «любой Origin + Cookie».
 :::
 
-Для Session ещё нужен [CSRF](/ru/plugins/csrf), а фронтовый `fetch` — с `credentials: 'include'`. Полная цепочка: [стратегия Session](/ru/plugins/auth-session-strategy).
+К Session обычно нужен [CSRF](/ru/plugins/csrf) и `credentials: 'include'` в `fetch`. Цепочка: [Session](/ru/plugins/auth-session-strategy).
 
-## Allowlist нескольких фронтов
+## Несколько фронтендов
 
-Если App и админка на разных доменах, `origin` можно передать массивом; заголовок пишется только при совпадении, иначе CORS как будто выключен.
+App и админка на разных доменах — `origin` как массив; заголовок пишется только при попадании в список.
 
 ```typescript
-const allowlist = [
-  'https://app.example.com',
-  'https://admin.example.com',
-];
+const allowlist = ['https://app.example.com', 'https://admin.example.com'];
 
 cors({
   origin: allowlist, // [!code highlight]
@@ -80,7 +78,7 @@ cors({
 });
 ```
 
-Можно функцией вернуть конкретный origin по запросу (только при попадании в allowlist; `undefined` — CORS не включать):
+Функция `origin` возвращает конкретный origin при совпадении; `undefined` — CORS не включается:
 
 ```typescript
 cors({
@@ -95,20 +93,65 @@ cors({
 });
 ```
 
-Кеш preflight по умолчанию около часа (`maxAge: 3600`); локально можно `-1`, чтобы каждый OPTIONS шёл заново. Если открываете только GET/POST, сузьте через `allowMethods`. `secureContext` / `privateNetworkAccess` нужны только для изоляции страниц / публичных страниц к внутреннему API (Chrome PNA).
+## Кэш preflight и методы
 
-| Среда | Рекомендация |
-| --- | --- |
-| Локально (без Cookie) | безаргументный `cors()` |
-| Локально (Session) | `origin: 'http://localhost:5173'` + `credentials: true` |
-| Прод | явный домен или allowlist; с credentials никогда не используйте дефолтное отражение |
+**`maxAge`** — `Access-Control-Max-Age`, секунды, по умолчанию `3600`. После смены CORS локально старый OPTIONS — `maxAge: -1`:
 
-Если поправили только Web API и забыли origin док-сайта / Swagger / админки, preflight на этих доменах упадёт.
+```typescript
+cors({
+  origin: 'http://localhost:5173',
+  credentials: true,
+  maxAge: -1, // [!code highlight]
+});
+```
+
+В проде длиннее кэш preflight:
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  credentials: true,
+  maxAge: 86_400, // [!code highlight]
+});
+```
+
+Только чтение и отправка — **`allowMethods`** (по умолчанию GET/HEAD/QUERY/PUT/POST/DELETE/PATCH); массив или строка через запятую:
+
+```typescript
+cors({
+  origin: allowlist,
+  credentials: true,
+  allowMethods: ['GET', 'POST', 'OPTIONS'], // [!code highlight]
+  allowHeaders: ['Content-Type', 'x-csrf-token'],
+});
+```
+
+## Изоляция и Private Network Access
+
+Для страниц с cross-origin isolation (`SharedArrayBuffer` и т.п.) — **`secureContext`**. Для доступа публичного сайта к API в локальной сети (Chrome PNA) — **`privateNetworkAccess`**. Обычному API **не нужны**.
+
+```typescript
+cors({
+  // [!code focus:5]
+  origin: 'https://app.example.com',
+  credentials: true,
+  secureContext: true,
+  privateNetworkAccess: true,
+});
+```
+
+| Среда                | Рекомендация                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| Локально без Cookie  | `cors()` без аргументов                                                                    |
+| Локально Session     | `origin: 'http://localhost:5173'` + `credentials: true`; при отладке CORS `maxAge: -1`   |
+| Прод                 | Явные домены или whitelist; с credentials без отражения по умолчанию                       |
+
+Не забудьте origin док-сайта / Swagger / админки.
 
 ## Дальше
 
-- Вся цепочка Cookie-входа: [стратегия Session](/ru/plugins/auth-session-strategy)
-- Защита запросов записи от подделки: [CSRF](/ru/plugins/csrf)
-- Порядок монтирования и onion-модель: [Middleware](/ru/core/middleware)
-- Security-заголовки (часто рядом с CORS): [Helmet](/ru/plugins/helmet)
-- Наблюдаемость на всём сайте: [HTTP access log](/ru/plugins/access-log)
+- Cookie-логин: [Session](/ru/plugins/auth-session-strategy)
+- Защита записывающих запросов: [CSRF](/ru/plugins/csrf)
+- Порядок mount: [Middleware](/ru/core/middleware)
+- Заголовки безопасности: [Helmet](/ru/plugins/helmet)
+- Наблюдение: [HTTP журнал доступа](/ru/plugins/access-log)

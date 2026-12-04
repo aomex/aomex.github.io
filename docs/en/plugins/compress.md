@@ -4,17 +4,17 @@ outline: deep
 
 # Response compression
 
-For large JSON and report-style APIs, compress with gzip / br / zstd when the client sends `Accept-Encoding`, to cut bandwidth.
+Compress large JSON and reports when clients send `Accept-Encoding`—gzip / br / zstd, etc.
 
-**In production, prefer compressing at Nginx (or a CDN).** That keeps CPU off the Node process and sits naturally next to static assets and TLS termination. Only mount `@aomex/compress` in the app when you connect to Node directly, have no reverse proxy, or the gateway cannot compress a given encoding yet. Skip small responses and already-compressed assets (images, video) so you do not burn CPU for nothing.
+**Prefer Nginx or CDN compression in production**—less Node CPU, aligns with static and TLS termination. Use `@aomex/compress` for local direct access, no proxy, or when the edge cannot do a codec. Skip tiny and already-compressed bodies.
 
 ```bash
 pnpm add @aomex/compress
 ```
 
-## Mount on WebApp
+## Site-wide on WebApp
 
-After you confirm the edge is **not** already compressing the same response, put `compress()` in `WebApp.mount`. Compression runs **after** `await next()` based on `Accept-Encoding`; business code still `ctx.send` as usual—no need to branch on gzip inside the action.
+After confirming the edge is **not** compressing the same responses, mount `compress()` on `WebApp.mount`. Compression runs **after** `await next()` per `Accept-Encoding`; actions still `ctx.send`.
 
 ```typescript
 import { compress } from '@aomex/compress';
@@ -25,30 +25,51 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     compress(), // [!code highlight]
     routers('./src/routers'),
   ],
 });
 ```
 
-`compress()` accepts CompressProps: `ctx.needCompress` can force compression on or off for a single route (autocomplete will show the field). Responses get `Content-Encoding`; streaming types such as `text/event-stream` are usually skipped so the whole stream is not buffered.
+`CompressProps`: `ctx.needCompress` can force on/off per route. Response gets `Content-Encoding`; `text/event-stream` and similar streams usually skip buffering.
 
-Common mount order: access log / response time → compress → routers (compression needs the final body). Algorithm preference when the client supports several: **zstd → br → gzip → deflate**.
+Typical order: access log / response time → compress → routers. Client priority when all supported: **zstd → br → gzip → deflate**.
 
-## Raise the threshold for large lists
+## Raise threshold for large lists
 
-Bodies smaller than about `1024` bytes are not compressed by default, to save CPU. For exports and large lists, set `threshold` to something like `'4kb'`; a bare number (or a value without a unit) is in bytes.
+Default skips bodies under ~1024 bytes. Exports / big lists: `threshold: '4kb'`; bare numbers are bytes.
 
 ```typescript
 compress({ threshold: '4kb' }); // [!code highlight]
 ```
 
-To allow only one algorithm, set the others to `false` (e.g. `br: false`). `filter` decides by Content-Type; a per-route `ctx.needCompress` can override it.
+Gzip only—disable br:
 
-## Turn compression off for SSE
+```typescript
+compress({
+  threshold: '4kb',
+  br: false, // [!code highlight]
+  zstd: false,
+});
+```
 
-If a streaming endpoint forgets to disable compression, buffering breaks real-time delivery. Set `ctx.needCompress` to `false` in the action:
+**`filter`** on Content-Type; per-route `ctx.needCompress` overrides:
+
+```typescript
+compress({
+  threshold: '2kb',
+  filter: (contentType) => {
+    // [!code highlight]
+    return contentType.includes('json') || contentType.startsWith('text/');
+  },
+});
+```
+
+## Disable for SSE
+
+Buffered compression breaks streaming—set `ctx.needCompress = false`:
 
 ```typescript
 router.get('/events', {
@@ -59,24 +80,24 @@ router.get('/events', {
 });
 ```
 
-| Environment | Recommendation |
-| --- | --- |
-| Local direct to Node | Mount `compress()` to watch payload size |
-| Production with Nginx / CDN | **Prefer edge compression**; do not also mount in the app (avoids double compression) |
-| Edge cannot compress yet | Then consider in-app `compress()`, and disable the same modules on the gateway |
+| Environment | Suggestion |
+| ------------------ | ------------------------------------------------- |
+| Local direct Node | May mount to observe size |
+| Prod Nginx / CDN | **Edge first**; avoid double compression |
+| Edge gap | App `compress()`; disable gateway duplicate |
 
 ::: tip
-A common Nginx setup is `gzip on;` (plus a Brotli module when needed). Use **either** the app **or** the gateway—not both.
+Nginx: `gzip on;` (+ Brotli modules as needed). Pick **one** layer.
 :::
 
 ::: warning
-Compressing at both gateway and app rarely shrinks the payload further; latency and CPU often double.
+Gateway + app both compress → rarely smaller, often double latency and CPU.
 :::
 
-When stacking with [ETag](/en/plugins/etag), do not assume mount order—verify 304 and payload size with real requests after you change it.
+With [ETag](/en/plugins/etag), verify real 304 and size after order changes.
 
 ## Next steps
 
-- Conditional caching: [ETag](/en/plugins/etag)
-- Precompressed static files: [Static files](/en/plugins/serve-static)
-- Response timing header: [Response time](/en/plugins/response-time)
+- Conditional cache: [ETag](/en/plugins/etag)
+- Precompressed static: [Serve static](/en/plugins/serve-static)
+- Response timing: [Response time](/en/plugins/response-time)

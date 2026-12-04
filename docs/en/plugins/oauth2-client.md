@@ -191,13 +191,130 @@ If `id_token` includes `at_hash`, it is checked against this `access_token`; whe
 After login, store `refresh_token` yourself; before expiry call `refresh` on `this.oauth` in the Service. Optional `scope` (narrow only, never widen). On logout or ticket invalidation call `revoke` (needs `revocationEndpoint`; with OIDC and no hand-written URL it tries discovery’s `revocation_endpoint`; pure OAuth2 often needs that URL written by hand).
 
 ```typescript
-const tokens = await this.oauth.refresh(storedRefreshToken);
+// Narrow scope on refresh (can only shrink, not expand)
+const tokens = await this.oauth.refresh(storedRefreshToken, {
+  scope: ['profile'],
+});
 await this.oauth.revoke(tokens.access_token, {
   tokenTypeHint: 'access_token',
 });
 ```
 
-Other constructor knobs you’ll touch often: `redirectUri` as a fixed string or `(ctx) => string` from request origin (multi-domain); `clientSecret` can also be `() => string | Promise<string>` (e.g. Apple dynamic JWT); `pkce` defaults to `true` (S256)—turn off only for rare legacy endpoints; token-exchange credentials default to the body—Spotify etc. need `tokenAuth: 'basic'`; `stateTtl` defaults to `'10 minutes'`; extra authorize query params go in `authorizationParams` (won’t override required fields).
+## Common constructor options
+
+All of the following live in `new OAuth2Client({ ... })` (or preset subclasses). `redirectUri` may be a fixed string or `(ctx) => string`—building from `ctx.request.origin` helps multi-domain callbacks.
+
+### Spotify-style: Basic token exchange + authorize query
+
+Spotify token exchange needs `Authorization: Basic …`—set `tokenAuth` to `'basic'`. `pkce` defaults `true` (S256); set `pkce: false` only if the provider does not support PKCE. `stateTtl` controls how long `state` lives in `store` (default `'10 minutes'`); lengthen for slow logins. `authorizationParams` append to the authorize URL query—cannot override `client_id`, `redirect_uri`, `response_type`, `state`, etc.
+
+```typescript
+import { Service } from '@aomex/common';
+import type { WebContext } from '@aomex/web';
+import { OAuth2Client } from '@aomex/oauth2-client';
+import { cache } from '@/cache';
+
+export default class SpotifyService extends Service {
+  protected readonly oauth = new OAuth2Client({ // [!code focus:16]
+    authorizationEndpoint: 'https://accounts.spotify.com/authorize',
+    tokenEndpoint: 'https://accounts.spotify.com/api/token',
+    clientId: process.env.SPOTIFY_CLIENT_ID!,
+    clientSecret: process.env.SPOTIFY_CLIENT_SECRET!,
+    redirectUri: (ctx) => {
+      return `${ctx.request.origin}/oauth/spotify/callback`;
+    },
+    scopes: ['user-read-email', 'user-read-private'],
+    store: cache,
+    tokenAuth: 'basic',
+    stateTtl: '15 minutes',
+    authorizationParams: {
+      show_dialog: 'true',
+    },
+    onProfile: async ({ token }) => {
+      const res = await fetch('https://api.spotify.com/v1/me', {
+        headers: { Authorization: `Bearer ${token.access_token}` },
+      });
+      return res.json();
+    },
+  });
+
+  oauthRedirect(ctx: WebContext) {
+    return this.oauth.redirect(ctx);
+  }
+
+  oauthCallback(ctx: WebContext) {
+    return this.oauth.callback(ctx);
+  }
+}
+```
+
+### Dynamic `clientSecret`
+
+Besides a static string, `clientSecret` may be an async factory `() => string | Promise<string>`—Sign in with Apple and similar flows that sign a JWT as the secret:
+
+```typescript
+protected readonly oauth = new OAuth2Client({
+  authorizationEndpoint: 'https://appleid.apple.com/auth/authorize',
+  tokenEndpoint: 'https://appleid.apple.com/auth/token',
+  clientId: process.env.APPLE_CLIENT_ID!,
+  clientSecret: async () => {
+    return signAppleClientSecret();
+  },
+  redirectUri: 'https://app.example.com/oauth/apple/callback',
+  scopes: ['name', 'email'],
+  store: cache,
+  onProfile: async ({ token }) => {
+    /* … */
+    return {};
+  },
+});
+```
+
+### Pure OAuth2: hand-written revocation endpoint
+
+Without OIDC discovery, `revoke` does not find a URL automatically—set `revocationEndpoint` (RFC 7009):
+
+```typescript
+protected readonly oauth = new OAuth2Client({ // [!code focus:11]
+  authorizationEndpoint: 'https://idp.example.com/oauth/authorize',
+  tokenEndpoint: 'https://idp.example.com/oauth/token',
+  revocationEndpoint: 'https://idp.example.com/oauth/revoke',
+  clientId: process.env.IDP_CLIENT_ID!,
+  clientSecret: process.env.IDP_CLIENT_SECRET!,
+  redirectUri: (ctx) => {
+    return `${ctx.request.origin}/oauth/callback`;
+  },
+  scopes: ['profile'],
+  store: cache,
+  onProfile: async ({ token, ctx }) => {
+    const res = await fetch('https://idp.example.com/userinfo', {
+      headers: { Authorization: `Bearer ${token.access_token}` },
+    });
+    return res.json();
+  },
+});
+```
+
+### Override OIDC discovery
+
+Default `oidc.issuer` pulls `/.well-known/openid-configuration`. Self-hosted IdP, staging, or discovery/verify mismatch—override `jwksUri`, `expectedIssuer`:
+
+```typescript
+protected readonly oauth = new OAuth2Client({ // [!code focus:10]
+  clientId: process.env.OIDC_CLIENT_ID!,
+  clientSecret: process.env.OIDC_CLIENT_SECRET!,
+  redirectUri: (ctx) => {
+    return `${ctx.request.origin}/oauth/callback`;
+  },
+  scopes: ['openid', 'email'],
+  store: cache,
+  oidc: {
+    issuer: 'https://accounts.example.com',
+    jwksUri: 'https://accounts.example.com/.well-known/jwks.json',
+    expectedIssuer: 'https://accounts.example.com/',
+  },
+});
+```
 
 ::: warning
 `callback` only accepts the authorization-code flow (`code` + `state`). If the callback carries implicit / hybrid `id_token` or `token` query params, state is cleared and an error is thrown. When the user cancels, the authorization server often sends `error` (e.g. `access_denied`); after validating and consuming state it throws—decide your own UI copy in the route. Vendors like Apple may use **POST form_post**—follow that preset’s README.

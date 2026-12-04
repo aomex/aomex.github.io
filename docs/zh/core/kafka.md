@@ -94,9 +94,43 @@ router.post('/orders', {
 });
 ```
 
-`partitionKey` 可选：相同键进同一分区，同订单的消息就能保序。要跟业务 JSON 分开的追踪信息放 `headers`（字符串键值），消费侧从 `ctx.meta.headers` 读取。
+`partitionKey` 可选：相同键进同一分区，同订单的消息就能保序。
 
-一次要发多条时用 `produceMany`（按主题分组提交）；空数组会直接返回。`produce` / `produceMany` 返回 broker 回执；`acks` 配成 `0` 时回执数组为空。
+### 带上消息头
+
+追踪 ID、报文版本这类元数据不要塞进业务 JSON，用 `headers`（字符串键值对）单独带；消费侧读 `ctx.meta.headers`。header 也计入 `maxMessageBytes`。
+
+```typescript
+await services.kafka.produce({ // [!code focus:9]
+  topic: orderCreatedTopic,
+  value: { orderId, amount },
+  partitionKey: orderId,
+  headers: {
+    'trace-id': ctx.request.headers['x-request-id'] ?? crypto.randomUUID(),
+    'schema-version': '1',
+  },
+});
+```
+
+### 一次发多条
+
+同一请求里要落多条消息时，用 `produceMany` 一次提交（按主题分组）；传空数组会直接返回。返回值是 broker 回执列表。
+
+```typescript
+await services.kafka.produceMany([ // [!code focus:12]
+  {
+    topic: orderCreatedTopic,
+    value: { orderId: 'a1', amount: 99 },
+    partitionKey: 'a1',
+  },
+  {
+    topic: orderCreatedTopic,
+    value: { orderId: 'b2', amount: 120 },
+    partitionKey: 'b2',
+    headers: { 'batch-id': '2024-12-01' },
+  },
+]);
+```
 
 先起 Web，打一枪 `POST /orders`——这一步只验证「能发出去」。还没有消费者时，消息会停在主题里等你下一步。
 
@@ -124,7 +158,27 @@ consumer.on(orderCreatedTopic, {
 
 `ctx.recordKey` 则是 `ctx` 顶层的稳定记录标识，格式为 `groupId:topic:partitionId:offset`，例如 `billing:order.created:0:9`。其中 groupId、topic 和 offset 会进行 URL 编码，因此包含冒号等特殊字符时仍能正确区分各段。同一消费组重试处理同一条记录时，这个值保持不变，可用于日志关联或幂等去重；它不是业务单号，也不是 `partitionKey`，不同消费组会得到不同的 `recordKey`。
 
-同一个实例里主题名不能重复。某个环境暂时不收这个主题时，给 `on` 加上 `disabled: true` 即可。
+同一个实例里主题名不能重复。某个环境暂时不收这个主题时，给 `on` 加上 `disabled: true`，该主题不会登记进消费组：
+
+```typescript
+import { orderCreatedTopic } from '@/topics/order-created.topic';
+import { orderShippedTopic } from '@/topics/order-shipped.topic';
+
+export const consumer = new KafkaConsumer({ groupId: 'billing' });
+
+consumer.on(orderCreatedTopic, {
+  action: async (ctx) => {
+    ctx.logger.info(`入账 ${ctx.value.orderId}`);
+  },
+});
+
+consumer.on(orderShippedTopic, {
+  disabled: process.env.NODE_ENV === 'test', // [!code highlight]
+  action: async (ctx) => {
+    ctx.logger.info(`发货 ${ctx.value.orderId}`);
+  },
+});
+```
 
 ::: warning
 `consume` 会一直跑到进程关停或处理失败，**不要**写进 HTTP 的 action——请求会挂死。下一步把它放进 Console 指令。
@@ -163,7 +217,18 @@ aomex kafka:consume
 await services.kafka.consume('./src/consumers', { fromBeginning: true });
 ```
 
-已有提交位点时仍从提交处继续，不受 `fromBeginning` 影响。也可以传入单个实例或实例数组，不必一定走目录扫描。
+已有提交位点时仍从提交处继续，不受 `fromBeginning` 影响。也可以传入**单个** `KafkaConsumer` 或**实例数组**，不必一定走目录扫描——数组里每个实例必须是同一个 `groupId`：
+
+```typescript
+import { consumer as billingConsumer } from '@/consumers/order-created.consumer';
+import { consumer as notifyConsumer } from '@/consumers/notify.consumer';
+
+commander.create('consume-inline', {
+  action: async () => {
+    await services.kafka.consume([billingConsumer, notifyConsumer]); // [!code highlight]
+  },
+});
+```
 
 到这里，最小可用链路已经通了。下面是你真用到时再补的几块。
 
@@ -215,9 +280,45 @@ export default createKafkaService({
 });
 ```
 
-其它常改项按需加在同一处：`allowAutoTopicCreation`（本地省事）、`sessionTimeout` / `heartbeatInterval`（`DurationInput`，如 `'30s'`；心跳须小于会话超时）、`maxMessageBytes`（默认 1 MiB，超限发送和消费都会拒）。幂等生产者默认开启，此时 `acks` 必须是 `-1`；若你改成 `acks: 1` 或 `0`，需同时关掉 `idempotent`。
-
 消息默认 JSON。整站要换编码时再传一对 `encode` / `decode`，`encode` 的结果仍受 `maxMessageBytes` 限制。
+
+### 生产者与消费者超时、体积
+
+这些选项都写在 `createKafkaService` 工厂里，和 `brokers` / `clientId` / `logger` 同级：
+
+| 选项 | 做什么 | 默认 / 注意 |
+| --- | --- | --- |
+| `allowAutoTopicCreation` | 允许 broker 自动建主题 | 默认 `false`；本地可 `true` |
+| `sessionTimeout` | 消费组会话超时 | 默认 `'30s'`，支持 `DurationInput` |
+| `heartbeatInterval` | 处理消息期间库内自动心跳间隔 | 未设时 `min(3s, sessionTimeout/3)`；须**小于**会话超时 |
+| `maxMessageBytes` | 单条消息（值 + 键 + header）字节上限 | 默认 1 MiB，超限发/收都会拒 |
+| `idempotent` + `acks` | 幂等生产者 | 默认 `idempotent: true` 且 `acks: -1`；若 `acks` 为 `1` 或 `0`，须 `idempotent: false` |
+
+```typescript
+export default createKafkaService({ // [!code focus:11]
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  allowAutoTopicCreation: true,
+  sessionTimeout: '45s',
+  heartbeatInterval: '10s',
+  maxMessageBytes: 2 * 1024 * 1024,
+  idempotent: true,
+  acks: -1,
+});
+```
+
+若要「只等 leader、不等副本」，必须同时关幂等，否则会在校验阶段抛错：
+
+```typescript
+export default createKafkaService({
+  brokers: ['kafka.example.com:9092'],
+  clientId: 'shop-fast-ack',
+  logger,
+  idempotent: false,
+  acks: 1,
+});
+```
 
 ## 下一步
 

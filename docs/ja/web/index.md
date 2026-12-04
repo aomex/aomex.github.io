@@ -29,7 +29,7 @@ app.on('exit', (code) => {
 });
 
 app.listen(3000, () => {
-  console.log('HTTP server started');
+  console.log('HTTP 服务已启动');
 });
 
 declare module '@aomex/web' {
@@ -267,7 +267,7 @@ const app = new WebApp({
 
 app.on('exit', (code) => {
   // [!code highlight]
-  // code: 正常終了は 0；onShutdown またはサービス破棄失敗は 1
+  // code：干净结束为 0；onShutdown 或服务销毁失败为 1
   process.exit(code);
 });
 ```
@@ -366,13 +366,13 @@ const app = new WebApp({
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   envelope: {
-    // [!code focus:8]
+    // [!code focus:9]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    // description: 'Unified business envelope',
+    description: '统一业务外壳：success 表示成败，statusCode 为应用层状态码，data 为载荷',
   },
   mount: [
     formatError({
@@ -439,7 +439,7 @@ action／ミドルウェアで捕まえられない例外は、フレームワ�
 
 ```typescript
 app.on('error', (err, ctx) => {
-  // Side-channel only; do not mutate the response body here
+  // 旁路通知；不要在这里改响应体
   void reportToSentry(err, ctx);
 });
 ```

@@ -4,15 +4,15 @@ outline: deep
 
 # ETag
 
-Compute an entity tag for successful GET/HEAD/QUERY responses: when the client sends If-None-Match and the content has not changed, return **304** and save bandwidth. Good for semi-static config and version info; highly personalized lists usually gain little.
+Compute entity tags for successful GET/HEAD/QUERY responses: when the client sends `If-None-Match` and content is unchanged, respond **304** and save bandwidth. Good for semi-static config and version info; highly personalized lists often gain little.
 
 ```bash
 pnpm add @aomex/etag
 ```
 
-## Mount on WebApp
+## Site-wide on WebApp
 
-Mount `etag()` in `WebApp.mount`; successful GET/HEAD/QUERY responses get an ETag automatically. When the client sends If-None-Match and nothing changed, you get 304. Business code still `ctx.send` as usual.
+Mount `etag()` on `WebApp.mount`; successful GET/HEAD/QUERY get ETag automatically; matching `If-None-Match` yields 304. Keep using `ctx.send` in actions.
 
 ```typescript
 import { etag } from '@aomex/etag';
@@ -23,24 +23,25 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     etag(), // [!code highlight]
     routers('./src/routers'),
   ],
 });
 ```
 
-Business still `ctx.send(data)`; on a match that is still “fresh”, the middleware returns 304 with an empty body.
+Still `ctx.send(data)`; when fresh and matching, middleware responds 304 with empty body.
 
-Plain WebMiddleware—no new `ctx` fields. On the wire: first response carries ETag; a later request with a matching If-None-Match → **304**. Existing Etag header, non-2xx, or non-GET/HEAD/QUERY usually leave the response alone.
+Plain WebMiddleware—no new ctx fields. First response carries ETag; repeat with matching `If-None-Match` → **304**. Usually skips when ETag already set, non-2xx, or not GET/HEAD/QUERY.
 
 ::: tip
-With site-wide [response envelope](/en/web/envelope), the envelope rewrites the body and sets the outer status to 200; the framework **strips the original ETag** so the digest does not still describe the pre-envelope body. For endpoints that need conditional caching, make sure the digest is computed after the envelope, or `skipEnvelope` on that exit.
+With site-wide [envelope](/en/web/envelope), wrapping rewrites body and outer status becomes 200; framework **drops the original ETag** so digest does not refer to pre-envelope bytes. For conditional cache on enveloped routes, ensure digest applies after envelope or use `skipEnvelope` on that exit.
 :::
 
-## Semi-static APIs
+## Semi-static API
 
-For public config, version info, and other GET responses that barely change for a while, mounting site-wide is enough; the action still loads from the DB and `send`s as usual:
+Public config, version info—site-wide mount is enough; actions still query and `send`:
 
 ```typescript
 router.get('/api/config', {
@@ -50,11 +51,18 @@ router.get('/api/config', {
 });
 ```
 
-When you build JSON dynamically but a semantic match should still 304, turn on weak validation: `etag({ weak: true })` (strong by default; `ReadStream` often uses weak). Highly personalized lists such as “user orders” do not need a site-wide hard enable.
+For dynamic JSON where semantic equivalence is enough for 304, use weak validation (strong by default; `ReadStream` often weak). Highly personalized “my orders” lists need not be forced site-wide.
+
+```typescript
+mount: [
+  etag({ weak: true }), // [!code highlight]
+  routers('./src/routers'),
+],
+```
 
 ## Static + compression
 
-When static directories and compression sit next to each other, put ETag earlier so the digest sees content before the final write (confirm with real 304 / size behavior):
+With static dirs and compress, ETag usually goes **before** compress so digest sees pre-write content (verify real 304 / size behavior):
 
 ```typescript
 mount: [
@@ -65,7 +73,7 @@ mount: [
 ],
 ```
 
-When local JSON debugging is hidden by 304, leave it unmounted or hard-refresh; turn it back on when you test conditional requests:
+Local JSON hidden by 304—skip mount or hard refresh; enable when testing conditional requests:
 
 ```typescript
 mount: [
@@ -74,15 +82,15 @@ mount: [
 ],
 ```
 
-| Environment | Recommendation |
-| --- | --- |
-| Production | Enable for static and semi-static endpoints; personalized APIs need not force site-wide |
-| Local | If debugging is blocked by 304, unmount or hard-refresh |
+| Environment | Suggestion |
+| ---- | ------------------------------------------------- |
+| Production | Enable for static / semi-static; optional for fully personalized APIs |
+| Local | Skip or hard refresh when 304 hides JSON |
 
-Under heavy traffic you can also hand caching to a CDN; in-app ETag fits when you still want to own 304 semantics. Forcing ETag site-wide on every personalized response wastes CPU on digests.
+High traffic may delegate cache to CDN; in-app ETag when you control 304 semantics. Site-wide ETag on every personalized response wastes CPU on digest.
 
 ## Next steps
 
 - Compression: [Compress](/en/plugins/compress)
-- Static directories: [Static files](/en/plugins/serve-static)
-- Shape responses: [Constrain response](/en/web/response)
+- Static files: [Serve static](/en/plugins/serve-static)
+- Response shape: [Constrain responses](/en/web/response)

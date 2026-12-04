@@ -4,19 +4,19 @@ outline: deep
 
 # Scalar UI
 
-[Scalar](https://github.com/scalar/scalar) ベースの API ドキュメントページを載せる。閲覧はモダンで、ページ内試行もできる。契約はファイル出力した openapi.json / yaml、または実行時 `generateOpenapi`。[Swagger UI](/ja/openapi/swagger-ui) / [Redoc UI](/ja/openapi/redoc-ui) と同站併存可。**uriPrefix の衝突に注意**（デフォルト `/scalar`）。
+[Scalar](https://github.com/scalar/scalar) ベースの API ドキュメントページです。読みやすさはモダンで、ページ内試行もできます。契約は落盤した `openapi.json` / yaml、または実行時 `generateOpenapi`。 [Swagger UI](/ja/openapi/swagger-ui) / [Redoc UI](/ja/openapi/redoc-ui) と併存可ですが、**`uriPrefix` の衝突**に注意（デフォルト `/scalar`）。
 
-まずは [公式デモ](https://galaxy.scalar.com/) を見てから。契約の出どころ：[OpenAPI を生成](/ja/openapi/)。
+UI の雰囲気：[公式デモ](https://galaxy.scalar.com/)。契約の出所：[OpenAPI の生成](/ja/openapi/)。
 
 ```bash
 pnpm add @aomex/scalar-ui
 ```
 
-`WebApp.mount` に `scalarUI` を載せ、/scalar（または設定した prefix）で閲覧できる。
+`WebApp.mount` に `scalarUI` を載せ、`/scalar`（または設定した prefix）で閲覧します。
 
-## ファイル出力または動的 generateOpenapi
+## 落盤ファイルか動的 generateOpenapi
 
-**CI でファイル出力済み**（よくある）：
+**CI 落盤済み**（一般的）：
 
 ```typescript
 import { scalarUI } from '@aomex/scalar-ui';
@@ -27,7 +27,7 @@ mount: [
 ],
 ```
 
-yaml / yml パスも可。ブラウザ：/scalar。同接頭辞下に openapi.json があり、ページが取得する。
+yaml / yml パスも可。ブラウザ：`/scalar`；同プレフィックス下に `openapi.json` があることが多いです。
 
 **本番ルートと同期**：
 
@@ -43,6 +43,7 @@ mount: [ // [!code focus:12]
       return generateOpenapi({
         routers: './src/routers',
         app,
+        docs: { openapi: '3.2.1' },
       });
     },
   }),
@@ -50,19 +51,32 @@ mount: [ // [!code focus:12]
 ],
 ```
 
-`scalarUI` は通常の Web ミドルウェア。`openapi` はパス文字列、または Document を返す関数（非同期可）。関数のときは**同じ** `WebApp`（`app`）を `generateOpenapi` に渡し、security / envelope を実環境と揃える。サイト全体で [envelope](/ja/web/envelope) を有効にしていると、ドキュメントページは自動で `skipEnvelope` されラップされない。
+`scalarUI` は普通の Web ミドルウェアです。`openapi` はパス文字列か Document（非同期可）を返す関数；関数のときは **同じ** `WebApp`（`app`）を渡し、security / envelope が実環境と二重にならないようにします。全站 [envelope](/ja/web/envelope) があるとき、ドキュメントページは自動 `skipEnvelope` されエンベロープで包まれません。
 
 ## uriPrefix、enable、headTags
 
 | オプション / 書き方 | いつ使う |
 | --- | --- |
-| `openapi: './openapi.json'` / `.yaml` | CI の `pnpm aomex openapi` 出力後にホスト |
-| `openapi: () => generateOpenapi(...)` | 契約ファイルをコミットしない；同じ `app` |
-| `uriPrefix` | デフォルト `/scalar`；**ランダム文字列**付きパスに変えるとスキャン後の悪用リスクを下げやすい |
-| `enable` | 本番をパブリックから閉じる、または token / IP 許可リスト |
-| `headTags` | ドキュメントページの `<head>` に favicon、追加 meta / link |
+| `openapi: './openapi.json'` / `.yaml` | CI `pnpm aomex openapi` 落盤後 |
+| `openapi: () => generateOpenapi(...)` | 契約をコミットしない；**同じ** `app` |
+| `uriPrefix` | デフォルト `/scalar`；**ランダム文字列**付き paths を推奨 |
+| `enable` | 本番公網で閉じる、token / IP 許可 |
+| `headTags` | ドキュメントページ `<head>` に favicon、追加 meta / link |
 
-`/scalar`、`/swagger` のようなデフォルトはスキャンされやすい。ランダム文字列（例 `/scalar-7c3e9a1f02b48d6e`）は当たりコストを上げるだけで、**`enable` / 社内分離の代わりにならない**——[Swagger UI](/ja/openapi/swagger-ui) と同じ考え方。
+`/scalar`・`/swagger` はスキャンされやすいです。プレフィックスにランダム一段（例 `/scalar-7c3e9a1f02b48d6e`）を付けるのは当たりにくくするだけで、**`enable` / 内網分離の代わりにはなりません**——[Swagger UI](/ja/openapi/swagger-ui) と同じ発想です。
+
+開発だけ開くとき、`enable` は単に boolean を返せます（オプション自体は関数のまま、`enable: false` と書けません）：
+
+```typescript
+scalarUI({
+  openapi: './openapi.json',
+  enable: () => {
+    return process.env.ENABLE_API_DOCS === '1';
+  },
+});
+```
+
+リクエスト単位の門：
 
 ```typescript
 scalarUI({
@@ -77,7 +91,7 @@ scalarUI({
 });
 ```
 
-サイトアイコンを挿入：
+favicon など：
 
 ```typescript
 scalarUI({
@@ -95,18 +109,18 @@ scalarUI({
 });
 ```
 
-載せる位置：業務 API 接頭辞と衝突させない。swaggerUI / redocUI と同時運用時は 3 つの `uriPrefix` を分ける（ランダム文字列推奨）。
+載せる位置：業務 API prefix と衝突させない；`swaggerUI` / `redocUI` と同時なら三つの `uriPrefix` をすべて分ける（ランダム文字列推奨）。
 
 ::: warning
-パブリックにドキュメント UI を晒すと API の地図（試行能力含む）を一緒に渡す。ランダム接頭辞と `enable` / ネットワーク分離をセットで使う。
+公網にドキュメント UI を晒すのは API 地図と試行能力を一緒に渡すことです。ランダム prefix + `enable` / ネットワーク分離を併用してください。
 :::
 
-動的 `openapi` で本番と同じ `app` を渡し忘れると、ページ上の認可・ラップ形状と実連携がずれる。静的ファイルモードではルート変更後 [OpenAPI を生成](/ja/openapi/) で再出力。
+動的 `openapi` で `app` が本番と違うと、ページの認証・エンベロープ形状が連携とズレます。静的ファイル運用ではルート変更後に [OpenAPI の生成](/ja/openapi/) で再落盤してください。
 
-Swagger / Redoc との比較、併存、シナリオ選定は [ドキュメント UI の選び方](/ja/openapi/choose-ui)。
+Swagger / Redoc との比較・併存は [ドキュメント UI の選び方](/ja/openapi/choose-ui)。
 
 ## 関連
 
 - [ドキュメント UI の選び方](/ja/openapi/choose-ui)
 - [Swagger UI](/ja/openapi/swagger-ui) · [Redoc UI](/ja/openapi/redoc-ui)
-- [OpenAPI を生成](/ja/openapi/)
+- [OpenAPI の生成](/ja/openapi/)

@@ -31,7 +31,7 @@ export const router = new Router({
 });
 
 router.get('/', {
-  docs: { summary: '使用者列表' },
+  docs: { summary: '用户列表' },
   mount: [query({ page: rule.int().min(1).default(1) })],
   action: async (ctx) => {
     ctx.send([]);
@@ -40,12 +40,12 @@ router.get('/', {
 
 router.get('/:id', {
   // [!code focus:14]
-  docs: { summary: '使用者詳情' },
+  docs: { summary: '用户详情' },
   mount: [
     response({
       // [!code highlight]
       statusCode: 200,
-      description: '找到使用者',
+      description: '找到用户',
       content: { id: rule.int(), name: rule.string() },
     }),
     response({ statusCode: 404, description: '不存在' }),
@@ -106,7 +106,14 @@ const document = await generateOpenapi({
   app, // [!code highlight]
   docs: {
     openapi: '3.2.1',
-    info: { title: 'My API', version: '1.0.0' },
+    info: {
+      title: 'My API',
+      version: '1.0.0',
+      description: '对外 HTTP API；鉴权与分页约定见各 tag 说明。',
+      termsOfService: 'https://example.com/terms',
+      contact: { name: 'API 支持', email: 'api@example.com' },
+      license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
+    },
   },
   fix: (doc) => {
     doc.servers = [{ url: 'https://api.example.com' }];
@@ -138,7 +145,25 @@ response({
   statusCode: 200,
   contentType: 'text/csv', // [!code highlight]
   content: rule.string(),
-  description: '匯出 CSV',
+  description: '导出 CSV',
+});
+```
+
+要給對接方固定示例值、或文件裡標響應頭時，在同一 `response()` 裡寫 `example` / `headers`（不影響執行時，只進 OpenAPI）：
+
+```typescript
+import { rule } from '@aomex/common';
+import { response } from '@aomex/web';
+
+response({
+  statusCode: 200,
+  description: '创建成功，Location 指向详情',
+  content: { id: rule.int(), name: rule.string() },
+  headers: {
+    Location: rule.string(),
+    'X-Request-Id': rule.string(),
+  },
+  example: { id: 42, name: 'Ada' },
 });
 ```
 
@@ -157,7 +182,7 @@ export const openapiBinaryFile = middleware.web({
       // [!code highlight]
       methodItem.responses ||= {};
       methodItem.responses['200'] = {
-        description: '檔案流',
+        description: '文件流',
         content: {
           'application/octet-stream': {
             schema: { type: 'string', format: 'binary' },
@@ -194,7 +219,10 @@ router.get('/openapi.json', {
       // [!code highlight]
       routers: './src/routers',
       app,
-      docs: { openapi: '3.2.1' },
+      docs: {
+        openapi: '3.2.1',
+        info: { title: 'My API', version: '1.0.0' },
+      },
     });
     ctx.send(document);
   },
@@ -277,7 +305,7 @@ openapi({
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | CI 每次構建歸檔契約     | `openapi()` + `pnpm aomex openapi`                                                                                                                                                   |
 | 改完路由本地更新檔案    | 同上，手動跑一遍                                                                                                                                                                     |
-| 執行時按請求吐最新 JSON | Web 路由調 `generateOpenapi({ routers, app })`                                                                                                                                       |
+| 執行時按請求吐最新 JSON | Web 路由調 `generateOpenapi({ routers, app, docs: { openapi, info } })`（`docs.openapi` 必填）                                                                                         |
 | 開發期點開試調          | 先看 [怎麼選文件 UI](/zh-TW/openapi/choose-ui)，再掛 [Swagger](/zh-TW/openapi/swagger-ui) / [Redoc](/zh-TW/openapi/redoc-ui) / [Scalar](/zh-TW/openapi/scalar-ui) 讀落盤或動態 `generateOpenapi` |
 
 落盤和執行時動態吐 `/openapi.json` 不是一回事：高頻線上掃描費 CPU，生產文件站多數用落盤 + 靜態或 UI 外掛讀檔案。

@@ -41,9 +41,11 @@ export const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   transport: new WsTransport(),
-  hub: new RedisHub({ // [!code focus:5]
+  hub: new RedisHub({ // [!code focus:8]
     host: '127.0.0.1',
     port: 6379,
+    password: process.env.REDIS_PASSWORD,
+    db: 2,
     channel: 'aomex:websocket:hub',
     fanoutBatchSize: 512,
   }),
@@ -51,7 +53,7 @@ export const ws = new WebsocketApp({
 });
 ```
 
-實際頻道是 `{前缀}:a`（發給所有人）和 `{前缀}:r:{房间名}`。**所有要互通的程序**（各個 Web 副本、要推送的 Console）必須：同一個 Redis、同一個 `channel` 字首。
+實際頻道是 `{字首}:a`（發給所有人）和 `{字首}:r:{房間名}`。**所有要互通的程序**（各個 Web 副本、要推送的 Console）必須：同一個 Redis、同一個 `channel` 字首。
 
 ::: warning
 用了 Socket.IO 傳輸，也**不要**再掛 Socket.IO 官方的 Redis adapter。房間和廣播只認 aomex 的 `hub`，疊兩套等於埋雷。

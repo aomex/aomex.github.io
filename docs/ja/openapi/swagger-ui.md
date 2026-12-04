@@ -4,19 +4,19 @@ outline: deep
 
 # Swagger UI
 
-ローカルや社内で、**開けばすぐ試行できる** API ドキュメントを載せる。前提は OpenAPI Document（ファイル出力した openapi.json、または実行時の `generateOpenapi`）。長文閲覧は [Redoc UI](/ja/openapi/redoc-ui)、モダンな試行 UI は [Scalar UI](/ja/openapi/scalar-ui)。複数 UI の併存可。**接頭辞の衝突に注意**。
+ローカルや内網に**クリックして試せる** API ドキュメントを載せます。前提は OpenAPI Document（落盤した `openapi.json` か実行時 `generateOpenapi`）。長文閲覧は [Redoc UI](/ja/openapi/redoc-ui)、モダンな試行は [Scalar UI](/ja/openapi/scalar-ui)。複数 UI 併存可ですが、**プレフィックスの衝突**に注意してください。
 
-まずは [公式デモ](https://petstore.swagger.io/) を見てから。契約の出どころ：[OpenAPI を生成](/ja/openapi/)。
+UI の雰囲気：[公式デモ](https://petstore.swagger.io/)。契約の出所：[OpenAPI の生成](/ja/openapi/)。
 
 ```bash
 pnpm add @aomex/swagger-ui
 ```
 
-`WebApp.mount` に swaggerUI を載せると、開発メンバーが /swagger（または設定した prefix）を開いて閲覧・Try it out できる。
+`WebApp.mount` に `swaggerUI` を載せ、開発者は `/swagger`（または設定した prefix）で閲覧し Try it out できます。
 
-## ファイル出力または動的 generateOpenapi
+## 落盤ファイルか動的 generateOpenapi
 
-**CI でファイル出力済み**（よくある）：
+**CI 落盤**（よくある）：
 
 ```typescript
 import { swaggerUI } from '@aomex/swagger-ui';
@@ -27,9 +27,9 @@ mount: [
 ],
 ```
 
-ブラウザ：/swagger（または /swagger/index.html）。仕様 JSON は通常、同じ接頭辞下の openapi.json。
+ブラウザ：`/swagger`（または `/swagger/index.html`）。仕様 JSON は同プレフィックス下の `openapi.json` であることが多いです。
 
-**本番ルートと同期**（静的ファイルを手メンテしない）：
+**本番ルートと同期**（静的ファイルを維持しない）：
 
 ```typescript
 import { swaggerUI } from '@aomex/swagger-ui';
@@ -43,6 +43,7 @@ mount: [ // [!code focus:12]
       return generateOpenapi({
         routers: './src/routers',
         app,
+        docs: { openapi: '3.2.1' },
       });
     },
   }),
@@ -50,20 +51,20 @@ mount: [ // [!code focus:12]
 ],
 ```
 
-swaggerUI は mount 上の通常の Web ミドルウェアで、業務ルートに対する型推論は変えない。`openapi` は**パス文字列**でも**`Promise<Document>` を返す関数**でも可。関数の場合は `generateOpenapi` に**同じ** `WebApp`（`app`）を渡す。そうしないとドキュメント上の security / envelope が実環境とずれる。
+`swaggerUI` は mount 上の普通の Web ミドルウェアで、業務ルートの型推論は変えません。`openapi` は**パス文字列**か **`Promise<Document>` を返す関数**；関数のときは **同じ** `WebApp`（`app`）を `generateOpenapi` に渡さないと、ドキュメントの security / envelope が実環境と二重皮になります。
 
-`enable` を関数にすると引数でリクエストコンテキストを取れ、社内向けの門番に使える。戻り値が boolean なら型チェックで担保される。
+`enable` を関数にすると引数でリクエストコンテキストが取れ、内網ゲートに使えます——戻りが boolean なら型チェックが効きます。
 
 ## uriPrefix と本番の enable
 
 | オプション / 書き方 | いつ使う |
 | --- | --- |
-| `openapi: './openapi.json'` | CI の `pnpm aomex openapi` 出力後にホスト |
-| `openapi: () => generateOpenapi(...)` | 契約ファイルをコミットしない；同じ `app` を渡す |
-| `uriPrefix` | デフォルト `/swagger` を変更；**ランダムな文字列**を含めるとスキャン後の悪用リスクを下げやすい |
-| `enable` | 本番をパブリックから閉じる、または token / IP 許可リスト |
+| `openapi: './openapi.json'` | CI `pnpm aomex openapi` 落盤後に配信 |
+| `openapi: () => generateOpenapi(...)` | 契約ファイルをコミットしない；**同じ** `app` を渡す |
+| `uriPrefix` | デフォルト `/swagger` を変更；**ランダム文字列**付きを推奨しスキャン後の悪用リスクを下げる |
+| `enable` | 本番公網で閉じる、または token / IP 許可リスト |
 
-デフォルトの `/swagger`、`/redoc`、`/scalar` は当たりやすい。スキャフォールドは `/swagger-7c3e9a1f02b48d6e` のような接頭辞になる——よくあるパスをスキャンしてもページは出ない。ランダム文字列は**認可ではない**が、偶然当たるコストは上がる。パブリックでは `enable`、社内網、ゲートウェイと併用する。
+デフォルトの `/swagger`・`/redoc`・`/scalar` は推測されやすいです。脚手架では `/swagger-7c3e9a1f02b48d6e` のような prefix がよくある——よくあるパスをスキャンしてもページは返りません。ランダム文字列は**認証ではなく**、当たりやすさを下げるだけです。公網では `enable`・内網・ゲートウェイを併用してください。
 
 ```typescript
 swaggerUI({
@@ -72,7 +73,18 @@ swaggerUI({
 });
 ```
 
-本番でアクセス制限を足す：
+Swagger をサイト全体でオフにしたい（型上 `enable` は関数必須、`enable: false` は不可）：
+
+```typescript
+swaggerUI({
+  openapi: './openapi.json',
+  enable: () => {
+    return false;
+  },
+});
+```
+
+本番でさらに門を置く例：
 
 ```typescript
 swaggerUI({
@@ -87,18 +99,18 @@ swaggerUI({
 });
 ```
 
-載せる位置：通常 routers の前後どちらでも動くが、**業務 API の接頭辞と衝突させない**。redocUI / scalarUI と同時運用時はそれぞれ `uriPrefix` を分ける（ランダム文字列推奨）。
+載せる位置：一般に routers の前後どちらでも動きますが、**業務 API の prefix と衝突させない**；`redocUI` / `scalarUI` と同時なら各 `uriPrefix` を分け（ランダム文字列推奨）。
 
 ::: warning
-パブリックに Swagger を晒すと API の地図と Try it out を一緒に渡すことになる。ランダム接頭辞と `enable` / ネットワーク分離をセットで使う。
+公網に Swagger を無防備公開するのは、API 地図と Try it out を一緒に渡すことです。ランダム prefix + `enable` / ネットワーク分離を併用してください。
 :::
 
-動的 `openapi: () => generateOpenapi(...)` で本番と同じ `app` を渡し忘れると、ページは「認証不要」・ラップ形状欠落なのに実呼び出しは 401。静的 openapi.json モードでコードだけ変えてファイルを更新しないと、UI は古い契約のまま。
+動的 `openapi: () => generateOpenapi(...)` で本番と違う `app` を渡すと、ページは「認証不要」に見え、エンベロープ形状も欠けますが、実際の連携は 401 になり得ます。静的 `openapi.json` だけコードを変えてファイルを更新しないと、UI は古い契約のままです。
 
-Redoc / Scalar との比較、併存、シナリオ選定は [ドキュメント UI の選び方](/ja/openapi/choose-ui)。
+Redoc / Scalar との比較・併存・選定は [ドキュメント UI の選び方](/ja/openapi/choose-ui)。
 
 ## 関連
 
 - [ドキュメント UI の選び方](/ja/openapi/choose-ui)
 - [Scalar UI](/ja/openapi/scalar-ui) · [Redoc UI](/ja/openapi/redoc-ui)
-- [OpenAPI を生成](/ja/openapi/)
+- [OpenAPI の生成](/ja/openapi/)

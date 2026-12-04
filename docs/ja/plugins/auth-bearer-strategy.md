@@ -2,15 +2,15 @@
 outline: deep
 ---
 
-# Bearer ストラテジー
+# Bearer 戦略
 
-フロントでいちばん多いのは `Authorization: Bearer <token>`。サーバーは不透明 token をユーザーオブジェクトに換える。通らなければ **401**。ローカルで署名検証し DB 照会を減らしたいなら [JWT ストラテジー](/ja/plugins/auth-jwt-strategy)。ただし失効と権限変更は別途の準備が要ることが多い。
+いちばん多いフロントの形：`Authorization: Bearer <token>`。サーバーは不透明 token をユーザー对象に換える。検証失敗は **401**。ローカルで署名検証し DB 参照を減らしたいなら [JWT 戦略](/ja/plugins/auth-jwt-strategy) だが、失効や権限変更は別途の工夫が要ることが多い。
 
-AuthBearerStrategy を設定する：リクエストから token を取り、onLoaded で業務身分に換える。ロールが要るときは onAuthorize で比較する。業務では ctx.auth.bearer.data を読む。生の token 串ではない。
+`AuthBearerStrategy` を設定する：リクエストから token を取り、`onLoaded` で業務上の身元に換える。ロールが要るときは `onAuthorize` で比較。業務では `ctx.auth.bearer.data` を読む（生 token 文字列ではない）。
 
 ## インストール
 
-Bearer は `@aomex/auth` 本体に含まれる。サブパスから import すればよい。
+Bearer は `@aomex/auth` 本体に含まれる。サブパスから import。
 
 ```bash
 pnpm add @aomex/auth
@@ -20,7 +20,7 @@ pnpm add @aomex/auth
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 ```
 
-## onLoaded と Router マウント
+## onLoaded と Router の載せ方
 
 ```typescript
 import { Auth } from '@aomex/auth';
@@ -62,7 +62,7 @@ router.delete('/posts/:id', {
 });
 ```
 
-ログイン API（authenticate を載せない）で token を発行する：
+ログイン API（`authenticate` なし）で token を発行：
 
 ```typescript
 router.post('/login', { // [!code focus:13]
@@ -80,7 +80,7 @@ router.post('/login', { // [!code focus:13]
 });
 ```
 
-signature が作るのは**不透明**な乱数串（業務キーを混ぜてドメイン隔離も可）。**JWT ではない**。ログインルート自体に authenticate を載せない。
+`signature` が作るのは**不透明**なランダム列（業務キーを混ぜてドメイン分離可）。**JWT ではない**。ログインルート自体に `authenticate` を載せない。
 
 認証成功後：
 
@@ -88,9 +88,9 @@ signature が作るのは**不透明**な乱数串（業務キーを混ぜてド
 ctx.auth.bearer // { token: string; data: T }
 ```
 
-T は onLoaded が成功時に返すオブジェクトの形。authorize('bearer', n) の n の型はあなたの onAuthorize に従う。
+`T` は `onLoaded` 成功時に返すオブジェクトの形。`authorize('bearer', n)` の `n` の型は `onAuthorize` 定義に従う。
 
-onAuthorize はインスタンスメソッド（this.getIdentity()）でも、カリー化でもよい——どちらか一方。型はストラテジー定義に従う：
+`onAuthorize` はインスタンスメソッド（`this.getIdentity()`）でもカリー化でもよい——どちらか一方。型は戦略定義に追従する：
 
 ```typescript
 onAuthorize: (minRole: number) => {
@@ -100,14 +100,14 @@ onAuthorize: (minRole: number) => {
 },
 ```
 
-## 複数ソースから token を取る
+## 複数ソースで token を取る
 
-`onLoaded` は必須：Redis/DB を見て token をユーザーに換える。見つからなければ `false` → **401**。デフォルトは `Authorization` Bearer のみ（本番の第一選択）。埋め込みページなどでヘッダーが付けられないときだけ query / cookie / body——query、body はアクセスログや Referer に入りやすいので、避けられるなら避ける。ログイン状態だけでロールを見ないなら、`onAuthorize` は省略可。
+`onLoaded` は必須：Redis/DB で token をユーザーに換え、見つからなければ `false` → **401**。既定は `Authorization` の Bearer のみ（本番では第一選択）。埋め込みページなどヘッダを付けられないときだけ query / cookie / body を足す——query・body はアクセスログや Referer に残りやすい。避けられるなら避ける。ログイン状態だけでロールを要らないときは `onAuthorize` を省略できる。
 
-tokenLoaders のよくある形：
+`tokenLoaders` の典型：
 
-- `{ type: 'header', key: 'authorization' }` — `Bearer <token>` の二段式だけ認める。素の token はここに置かない
-- `{ type: 'body' | 'query' | 'cookie', key: 'access_token' }` — ヘッダーが付けられないときの妥協
+- `{ type: 'header', key: 'authorization' }` — `Bearer <token>` の二段式のみ。生 token だけはここに載せない
+- `{ type: 'body' | 'query' | 'cookie', key: 'access_token' }` — ヘッダが無理なときの妥協
 
 ```typescript
 new AuthBearerStrategy({
@@ -122,12 +122,36 @@ new AuthBearerStrategy({
 });
 ```
 
-OpenAPI 生成時は、`auth.authenticate('bearer')` を載せた同じ `WebApp` を `generateOpenapi({ app })` に渡す。Bearer のセキュリティスキームがドキュメントに出る。総入口は [認証](/ja/plugins/auth)。
+`Authorization` ヘッダを付けられないがブラウザが cookie を書けるとき（`HttpOnly` / `Secure` に注意）、cookie から token：
 
-onLoaded が false を返すのは未ログイン。業務例外で代用しない（カスタムエラーコードが要るとき以外）。自己完結 JWT は [JWT ストラテジー](/ja/plugins/auth-jwt-strategy)。JWT を不透明 Bearer 串として検証しない。
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'cookie', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+まれに JSON body に token（レガシークライアントなど）。該当ルートは先に `body()` を載せ、key とフィールド名を一致させる：
+
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'body', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+OpenAPI を生成するとき、`auth.authenticate('bearer')` を載せた同じ `WebApp` を `generateOpenapi({ app })` に渡すと Bearer セキュリティがドキュメントに出る。総合入口は [認証](/ja/plugins/auth)。
+
+`onLoaded` が `false` なら未ログイン。独自ステータスが要らない限り業務例外で代用しない。自己完結 JWT は [JWT 戦略](/ja/plugins/auth-jwt-strategy)。JWT を不透明 Bearer 文字列として検証しない。
 
 ## 関連
 
 - [認証](/ja/plugins/auth)
-- [JWT ストラテジー](/ja/plugins/auth-jwt-strategy)
-- [OpenAPI 生成](/ja/openapi/)
+- [JWT 戦略](/ja/plugins/auth-jwt-strategy)
+- [OpenAPI の生成](/ja/openapi/)

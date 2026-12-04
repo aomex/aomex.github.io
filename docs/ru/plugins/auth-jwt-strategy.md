@@ -4,9 +4,9 @@ outline: deep
 
 # Стратегия JWT
 
-Когда нужен «самодостаточный» токен: шлюз или сервис проверяет подпись локально, меньше ходов в Redis. Отзыв обычно через короткий TTL, refresh или чёрный список; пароль в payload не кладите. Если нужно в любой момент гасить любую сессию на сервере, [Bearer + хранение сессии](/ru/plugins/auth-bearer-strategy) часто удобнее.
+Самодостаточный токен: шлюз или сервис проверяет подпись локально, меньше Redis. Отзыв — короткий TTL, refresh или blacklist; не кладите пароль в payload. Мгновенный отзыв любой сессии на сервере — чаще [Bearer + хранилище](/ru/plugins/auth-bearer-strategy).
 
-Поставьте `@aomex/auth-jwt-strategy`, настройте секрет и `onVerified`; на Router — `authenticate('jwt')`, в бизнесе читайте `ctx.auth.jwt` (это возврат `onVerified`, не форма `{ token, data }`).
+Установите `@aomex/auth-jwt-strategy`, secret и `onVerified`; на Router `authenticate('jwt')`; в бизнесе `ctx.auth.jwt` — результат `onVerified`, не `{ token, data }`.
 
 ## Установка
 
@@ -26,7 +26,8 @@ const auth = new Auth({
   strategies: {
     jwt: new AuthJwtStrategy({
       secret: process.env.JWT_SECRET!,
-      onVerified: (payload) => { // [!code highlight]
+      onVerified: (payload) => {
+        // [!code highlight]
         return {
           userId: String(payload.sub),
           roles: (payload.roles as string[]) ?? [],
@@ -52,33 +53,32 @@ router.get('/me', {
 });
 ```
 
-При логине или обновлении выдавайте в action:
+Выдача при логине или refresh:
 
 ```typescript
-const token = auth.strategy('jwt').signature(
-  { sub: user.id, roles: user.roles },
-  { expiresIn: '7d' },
-);
+const token = auth
+  .strategy('jwt')
+  .signature({ sub: user.id, roles: user.roles }, { expiresIn: '7d' });
 ```
 
 ## Форма ctx.auth и отличие от Bearer
 
-| Стратегия | Примерная форма `ctx.auth[name]` |
-| --- | --- |
-| Bearer | `{ token, data }` |
-| JWT | сам объект, возвращённый `onVerified` |
+| Стратегия | `ctx.auth[name]` |
+| --------- | ---------------- |
+| Bearer    | `{ token, data }` |
+| JWT       | объект из `onVerified` |
 
-Поэтому на JWT-маршрутах обычно `ctx.auth.jwt.userId`, а не `ctx.auth.jwt.data.userId`. Не смешивайте форму ctx.auth с Bearer — при смене стратегии меняйте путь чтения в бизнесе.
+В JWT-маршрутах — `ctx.auth.jwt.userId`, не `ctx.auth.jwt.data.userId`. При смене стратегии меняйте путь к полям.
 
-Тип аргументов `authorize('jwt', level)` следует за определением `onAuthorize`.
+Тип `authorize('jwt', level)` — из `onAuthorize`.
 
 ::: warning
-Не кладите пароль и прочие чувствительные поля в JWT payload: нагрузку можно декодировать и прочитать — только идентификаторы и роли.
+Пароли и секреты в JWT payload не пишите — payload декодируется; только id и роли.
 :::
 
-## Жёстче проверка подписи и отзыв
+## Жёсткая проверка и отзыв
 
-В проде часто фиксируют алгоритм и audience, чтобы не принимать неожиданные алгоритмы. В `onVerified` смотрите чёрный список: попадание → `false` → **401**. Token по умолчанию из `Authorization` Bearer; cookie/query как у Bearer — через `tokenLoaders`.
+В проде зафиксируйте algorithm и audience. Blacklist в `onVerified` — `false` → **401**.
 
 ```typescript
 new AuthJwtStrategy({
@@ -96,12 +96,29 @@ new AuthJwtStrategy({
 });
 ```
 
-Ограничение админ-интерфейсов по роли — всё ещё `onAuthorize`, в методе экземпляра `this.getIdentity()`. Асимметричные ключи, ротация старых ключей — в [Продвинутое: своя стратегия аутентификации](/ru/advanced/auth-strategy).
+По умолчанию token из `Authorization` Bearer. JWT в cookie или query — **`tokenLoaders`** (порядок попыток):
 
-При сбое проверки подписи сначала подумайте о синхронизации часов сервера. Серебряной пули отзыва нет: короткий `expiresIn` + refresh — частая связка; чёрный список ведёте сами.
+```typescript
+new AuthJwtStrategy({
+  secret: process.env.JWT_SECRET!,
+  verifyOptions: { algorithms: ['HS256'], audience: 'api' },
+  tokenLoaders: [
+    // [!code focus:3]
+    { type: 'cookie', key: 'access_token' },
+    { type: 'query', key: 'access_token' },
+  ],
+  onVerified: (payload) => {
+    return { userId: String(payload.sub) };
+  },
+});
+```
 
-## Связанное
+Роли — `onAuthorize` и `this.getIdentity()`. Асимметрия и ротация ключей — [Продвинутая: своя стратегия](/ru/advanced/auth-strategy).
 
-- [Аутентификация](/ru/plugins/auth)
-- [Стратегия Bearer](/ru/plugins/auth-bearer-strategy)
+При ошибках проверки — синхронизация часов. Отзыв: короткий `expiresIn` + refresh; blacklist — своя поддержка.
+
+## См. также
+
+- [Auth](/ru/plugins/auth)
+- [Bearer](/ru/plugins/auth-bearer-strategy)
 - [Генерация OpenAPI](/ru/openapi/)

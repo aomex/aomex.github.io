@@ -25,7 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     compress(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -44,7 +45,27 @@ compress() 帶 CompressProps：ctx.needCompress 可在單條路由上強制開/�
 compress({ threshold: '4kb' }); // [!code highlight]
 ```
 
-只認某一種演算法時，把其餘設成 `false`（如 `br: false`）。`filter` 按 Content-Type 判斷要不要壓，可被單路由的 `ctx.needCompress` 覆蓋。
+只要 gzip、關掉 Brotli（省 CPU 或邊緣已管 br）時，把該演算法設成 `false`：
+
+```typescript
+compress({
+  threshold: '4kb',
+  br: false, // [!code highlight]
+  zstd: false,
+});
+```
+
+只壓 JSON、放過圖片等已編碼型別時，用 **`filter`**（入參是 Content-Type 字串）。單條路由仍可用 `ctx.needCompress` 強制開/關，蓋過這裡的判斷：
+
+```typescript
+compress({
+  threshold: '2kb',
+  filter: (contentType) => {
+    // [!code highlight]
+    return contentType.includes('json') || contentType.startsWith('text/');
+  },
+});
+```
 
 ## SSE 必須關壓縮
 
@@ -59,11 +80,11 @@ router.get('/events', {
 });
 ```
 
-| 環境 | 建議 |
-| --- | --- |
-| 本地直連 Node | 可掛 `compress()` 觀察體積 |
-| 生產有 Nginx / CDN | **優先邊緣壓縮**；應用層不要再掛，防雙重壓縮 |
-| 邊緣暫時壓不了 | 再考慮應用內 `compress()`，並關掉閘道器上的同類模組 |
+| 環境               | 建議                                              |
+| ------------------ | ------------------------------------------------- |
+| 本地直連 Node      | 可掛 `compress()` 觀察體積                        |
+| 生產有 Nginx / CDN | **優先邊緣壓縮**；應用層不要再掛，防雙重壓縮      |
+| 邊緣暫時壓不了     | 再考慮應用內 `compress()`，並關掉閘道器上的同類模組 |
 
 ::: tip
 Nginx 常見寫法是 `gzip on;`（以及按需的 Brotli 模組）。應用與閘道器**二選一**即可。

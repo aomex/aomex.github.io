@@ -2,11 +2,11 @@
 outline: deep
 ---
 
-# CSRF 防御
+# CSRF 対策
 
-ブラウザは同サイト Cookie を自動で付ける。攻撃者のページがあなたの API へ POST を誘導すると、**HttpOnly のログイン Cookie も付いてしまう**——これがクロスサイトリクエストフォージェリ（CSRF）だ。`@aomex/csrf` は**二重送信 Cookie** を使う：サーバーが読み取り可能な `csrfToken` Cookie を発行し、フロントが同じ値をリクエストヘッダーに載せる。一致したときだけ書き込み系を通す。
+ブラウザは同一サイト Cookie を自動で送る。攻撃者のページがあなたの API へ POST を誘導すると、**HttpOnly のログイン Cookie も付く**——これがクロスサイトリクエストフォージェリ。`@aomex/csrf` は**二重送信 Cookie**：サーバーが読める `csrfToken` Cookie を発行し、フロントが同じ値をリクエストヘッダに載せる。一致するときだけ書き込みを通す。
 
-[Session](/ja/plugins/auth-session-strategy) とほぼ常にセット。Bearer ヘッダーだけでログインし Cookie に依存しないなら、通常 CSRF は不要。
+[Session](/ja/plugins/auth-session-strategy) とほぼ常にセット。Bearer ヘッダだけで Cookie ログインに依存しないなら、通常 CSRF は不要。
 
 ```bash
 pnpm add @aomex/csrf
@@ -14,7 +14,7 @@ pnpm add @aomex/csrf
 
 ## routers の前に載せる
 
-引数なし `csrf()` で足りる：GET/HEAD/OPTIONS/QUERY は Cookie の発行・継続だけで、ヘッダーは検証しない。POST などの書き込みメソッドは Cookie と `x-csrf-token` が一致しないと **403**。
+引数なし `csrf()` で足りる。GET/HEAD/OPTIONS/QUERY は Cookie の発行または維持のみでヘッダは検証しない。POST など書き込みは Cookie と `x-csrf-token` の一致を要求。不一致は **403**。
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -26,7 +26,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:5]
+  mount: [
+    // [!code focus:5]
     cors({ origin: 'https://app.example.com', credentials: true }),
     csrf(), // [!code highlight]
     routers('./src/routers'),
@@ -35,26 +36,24 @@ const app = new WebApp({
 ```
 
 ::: warning
-必ず routers **の前**に置く。検証失敗がエラーミドルウェア経由になるとき、csrf が後ろだと、いま発行した `Set-Cookie` がブラウザに届かず、フロントがずっと token を持てない。
+routers の**前**が必須。検証失敗がエラーミドルウェアを通るとき、csrf が後ろだと直前に発行した `Set-Cookie` がブラウザに届かず、フロントがずっと token 不足になる。
 :::
 
-ミドルウェアは ctx に `csrfToken`（現在の token 文字列）を載せる。Cookie は**強制**で `httpOnly: false`（二重送信では JS から読む必要がある）。それ以外（`sameSite` / `path` / `maxAge`）は設定可。デフォルトは `setCookie` と同様（`SameSite=Strict` 含む）。
+ミドルウェアは ctx に `csrfToken`（現在の token 文字列）を載せる。Cookie は **`httpOnly: false` を強制**（二重送信で JS が読む必要がある）。他属性（`sameSite` / `path` / `maxAge`）は設定可。既定は `setCookie` と同様（`SameSite=Strict` 含む）。
 
-クロスオリジンでログイン Cookie も載せるなら、CORS で `credentials: true` と**明示**の `origin`、さらに `allowHeaders` で `x-csrf-token` を通す。 [CORS](/ja/plugins/cors) と [Session](/ja/plugins/auth-session-strategy) を参照。
+クロスオリジンでログイン Cookie も載せるなら CORS は `credentials: true` と**明示** `origin`、`allowHeaders` で `x-csrf-token` を許可。[CORS](/ja/plugins/cors) と [Session](/ja/plugins/auth-session-strategy) を参照。
 
-## フロントの付け方
+## フロントでの載せ方
 
-1. 先に任意の GET（またはページを開く）。応答に `Set-Cookie: csrfToken=...` が付く
+1. 任意の GET（またはページ表示）で、応答に `Set-Cookie: csrfToken=...`
 2. `document.cookie`（または cookie ユーティリティ）で値を読む
-3. 書き込みリクエストに `x-csrf-token: <同じ値>` と、`credentials: 'include'`（ログイン Cookie も使う場合）
+3. 書き込みリクエストに `x-csrf-token: <同じ値>` と、ログイン Cookie が要るなら `credentials: 'include'`
 
 ```typescript
 function readCsrfToken() {
-  const row = document.cookie
-    .split('; ')
-    .find((line) => {
-      return line.startsWith('csrfToken=');
-    });
+  const row = document.cookie.split('; ').find((line) => {
+    return line.startsWith('csrfToken=');
+  });
   return row?.slice('csrfToken='.length);
 }
 
@@ -69,11 +68,11 @@ await fetch('/api/orders', {
 });
 ```
 
-Cookie なしのまま最初から POST すると **403** だが、応答には新しい `Set-Cookie` が付くことがある。フロントが読み取ってからリトライすればよい。
+初回から Cookie 無しで POST すると **403** だが、応答に新しい `Set-Cookie` が付くことがある。読んでから再送すればよい。
 
 ## フロントの約束に合わせる
 
-フロントが `x-xsrf-token` を使う、または Cookie 名が `csrfToken` でないときは、コンストラクタ引数で揃える。`httpOnly` は引き続き強制でオフ。
+フロントが `x-xsrf-token` を使う、Cookie 名が `csrfToken` でないときはコンストラクタ引数で揃える。`httpOnly` は依然強制オフ。
 
 ```typescript
 csrf({
@@ -82,24 +81,43 @@ csrf({
 });
 ```
 
-`sameSite` / `path` / `secure` / `maxAge` は業務の Cookie 方針に合わせる。クロスサイトのフロントでは `sameSite` を `lax` にすることが多い。
+`sameSite` / `path` / `secure` / `maxAge` は業務 Cookie 方針に合わせる。クロスサイトフロントでは `sameSite` を `lax` にすることが多い。
 
-## webhook とヘルスチェックを通す
+## webhook とヘルスチェックを除外
 
-サードパーティコールバックや LB のプローブにはブラウザ Cookie がなく、二重送信も不要。`ignore` でパス単位にスキップする。CSRF を全体で切らない。
+第三者コールバックやロードバランサのプローブにはブラウザ Cookie が無く、二重送信も不要。`ignore` でパス単位にスキップ。CSRF を全体で切らない。
 
 ```typescript
 csrf({
-  ignore: (ctx) => { // [!code focus:3]
+  ignore: (ctx) => {
+    // [!code focus:3]
     return ctx.request.pathname.startsWith('/webhooks/');
   },
 });
 ```
 
-ヘッダーと Cookie だけを見て** body は読まない**。`body()` 解析と干渉しない。デフォルトで検証しないメソッドは GET / HEAD / OPTIONS / QUERY。`ignoreMethods` を変えるのは稀。
+ヘッダと Cookie だけ読み、**body は読まない**。`body()` 解析と干渉しない。
+
+既定で CSRF を検証しないメソッドは GET / HEAD / OPTIONS / QUERY。**PUT も「安全メソッド」扱い**（Cookie だけ発行・維持、ヘッダ不要）にしたい、逆に GET でもヘッダを要求したいときは **`ignoreMethods`** で一覧を上書き（渡すと既定は足されない）：
+
+```typescript
+// PUT もヘッダ検証なし（Cookie は発行／維持）
+csrf({
+  ignoreMethods: ['GET', 'HEAD', 'OPTIONS', 'QUERY', 'PUT'], // [!code highlight]
+});
+```
+
+```typescript
+// GET でも Cookie とヘッダ一致を要求（テストや特殊ゲートウェイ）；空配列 = 全メソッド検証
+csrf({
+  ignoreMethods: [], // [!code highlight]
+});
+```
+
+ほとんどのサイトは既定のまま。webhook の除外は上の `ignore` を使い、書き込みメソッドをまとめて `ignoreMethods` に入れない。
 
 ## 関連
 
 - [Session 戦略](/ja/plugins/auth-session-strategy)
 - [クロスオリジン CORS](/ja/plugins/cors)
-- [セキュリティヘッダー Helmet](/ja/plugins/helmet)
+- [Helmet](/ja/plugins/helmet)

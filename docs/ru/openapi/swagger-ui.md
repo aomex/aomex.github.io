@@ -4,19 +4,19 @@ outline: deep
 
 # Swagger UI
 
-Повесь локально или во внутренней сети документацию API: **открыл — можно дергать**. Нужен OpenAPI Document (файл openapi.json на диске или `generateOpenapi` в рантайме). Для длинного чтения — [Redoc UI](/ru/openapi/redoc-ui); более современная проба — [Scalar UI](/ru/openapi/scalar-ui). Несколько UI можно держать вместе — **префиксы не должны пересекаться**.
+Повесьте на локалку или внутреннюю сеть документацию, которую **можно сразу дернуть**. Нужен OpenAPI Document (файл `openapi.json` или `generateOpenapi` в рантайме). Для длинных текстов — [Redoc UI](/ru/openapi/redoc-ui); современный try-out — [Scalar UI](/ru/openapi/scalar-ui). Несколько UI рядом — **разные префиксы**.
 
-Сначала [официальное демо](https://petstore.swagger.io/). Откуда контракт: [Генерация OpenAPI](/ru/openapi/).
+Демо: [официальный Petstore](https://petstore.swagger.io/). Откуда контракт: [генерация OpenAPI](/ru/openapi/).
 
 ```bash
 pnpm add @aomex/swagger-ui
 ```
 
-В `WebApp.mount` повесь `swaggerUI` — в разработке открывают `/swagger` (или ваш prefix) и смотрят спецификацию с Try it out.
+В `WebApp.mount` добавьте `swaggerUI` — разработчики открывают `/swagger` (или ваш prefix) и жмут Try it out.
 
-## Файл на диске или динамический generateOpenapi
+## Файл с диска или динамический `generateOpenapi`
 
-**CI уже выгрузил** (частый случай):
+**Уже на диске из CI** (частый случай):
 
 ```typescript
 import { swaggerUI } from '@aomex/swagger-ui';
@@ -27,9 +27,9 @@ mount: [
 ],
 ```
 
-В браузере: `/swagger` (или `/swagger/index.html`), JSON спецификации обычно по тому же префиксу — `openapi.json`.
+В браузере: `/swagger` (или `/swagger/index.html`), JSON спецификации обычно на том же префиксе — `openapi.json`.
 
-**В ногу с боевыми роутами** (без статического файла):
+**В ногу с прод-маршрутами** (без статического файла в репо):
 
 ```typescript
 import { swaggerUI } from '@aomex/swagger-ui';
@@ -43,6 +43,7 @@ mount: [ // [!code focus:12]
       return generateOpenapi({
         routers: './src/routers',
         app,
+        docs: { openapi: '3.2.1' },
       });
     },
   }),
@@ -50,20 +51,20 @@ mount: [ // [!code focus:12]
 ],
 ```
 
-`swaggerUI` в mount — обычное Web-middleware, вывод типов для бизнес-роутов не ломает. `openapi` — **строка-путь** или **функция с `Promise<Document>`**; в функции передайте в `generateOpenapi` **тот же** `WebApp` (`app`), иначе security / envelope в доке разойдутся с продом.
+`swaggerUI` в `mount` — обычный Web-middleware, вывод типов по бизнес-маршрутам не ломает. `openapi` — строка-путь или функция с `Promise<Document>`; в функции передавайте **тот же** `WebApp` (`app`), иначе security / envelope в документе разойдутся с продом.
 
-`enable` как функция получает контекст запроса — удобно для внутреннего порога; boolean-возврат можно проверить типами.
+`enable` как функция получает контекст запроса для внутреннего порога — boolean ловит проверка типов.
 
-## uriPrefix и enable в проде
+## `uriPrefix` и `enable` в проде
 
-| Опция / запись | Когда использовать |
+| Опция / запись | Когда |
 | --- | --- |
-| `openapi: './openapi.json'` | После CI `pnpm aomex openapi` |
+| `openapi: './openapi.json'` | После `pnpm aomex openapi` в CI |
 | `openapi: () => generateOpenapi(...)` | Не коммитить контракт; тот же `app` |
-| `uriPrefix` | Вместо `/swagger` по умолчанию; лучше **случайная строка**, чтобы снизить риск сканирования |
-| `enable` | Выкл. доку в публичном интернете или token / whitelist IP |
+| `uriPrefix` | Вместо `/swagger`; лучше со **случайной строкой** |
+| `enable` | Закрыть доку в публичной сети, token / IP |
 
-`/swagger`, `/redoc`, `/scalar` по умолчанию легко угадать. В шаблоне часто пишут префикс вроде `/swagger-7c3e9a1f02b48d6e` — по типовым путям страницу не найти. Случайная строка **не заменяет** auth, только усложняет обнаружение; снаружи всё равно нужны `enable`, внутренняя сеть или шлюз.
+`/swagger`, `/redoc`, `/scalar` слишком предсказуемы. В шаблоне часто `/swagger-7c3e9a1f02b48d6e` — сканеры типовых путей не найдут страницу. Случайный префикс **не заменяет auth** — в проде добавьте `enable`, внутреннюю сеть или шлюз.
 
 ```typescript
 swaggerUI({
@@ -72,7 +73,18 @@ swaggerUI({
 });
 ```
 
-В проде — барьер доступа:
+Полностью выключить Swagger (тип требует функцию, не `enable: false`):
+
+```typescript
+swaggerUI({
+  openapi: './openapi.json',
+  enable: () => {
+    return false;
+  },
+});
+```
+
+Порог в проде:
 
 ```typescript
 swaggerUI({
@@ -87,18 +99,18 @@ swaggerUI({
 });
 ```
 
-Где вешать: до или после `routers` обычно работает, но **не пересекайте префикс с API**; вместе с `redocUI` / `scalarUI` у каждого свой `uriPrefix` (лучше со случайной строкой).
+Место в `mount`: до или после `routers` — обычно без разницы, но **не пересекайте префикс с API**; с `redocUI` / `scalarUI` у каждого свой `uriPrefix` (желательно со случайной строкой).
 
 ::: warning
-Публичный Swagger без защиты — карта API и Try it out для всех; случайный префикс + `enable` / изоляция сети вместе.
+Открытый Swagger в интернете = карта API и Try it out даром; случайный префикс + `enable` / изоляция сети.
 :::
 
-Если в динамическом `openapi: () => generateOpenapi(...)` забыли продовый `app`, на странице может быть «без auth» и не та обёртка, а при интеграции — 401. В статическом режиме без обновления файла после правок кода UI показывает старый контракт.
+Если в `openapi: () => generateOpenapi(...)` передан не тот `app`, на странице «без auth» и без envelope, а в бою 401. В статическом режиме правите код, но не файл — UI показывает старый контракт.
 
-Сравнение с Redoc / Scalar, совместная работа и сценарии — [Какой docs UI выбрать](/ru/openapi/choose-ui).
+Сравнение с Redoc / Scalar: [как выбрать UI документации](/ru/openapi/choose-ui).
 
-## Связанное
+## См. также
 
-- [Какой docs UI выбрать](/ru/openapi/choose-ui)
+- [Как выбрать UI документации](/ru/openapi/choose-ui)
 - [Scalar UI](/ru/openapi/scalar-ui) · [Redoc UI](/ru/openapi/redoc-ui)
 - [Генерация OpenAPI](/ru/openapi/)

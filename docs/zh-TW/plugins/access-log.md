@@ -59,7 +59,17 @@ httpAccessLog({
 });
 ```
 
-傳空 `transports` 或 `disabled: true` 相當於關掉訪問日誌。生產有 Nginx 時，**優先**閘道器的 `access_log`；只有要自定義 token、或前面沒有反代時，再開應用層落盤 / 推採集，並與業務日誌分流。
+前面已有 Nginx 或只想臨時關掉應用層訪問日誌時，不要仍掛著預設控制台輸出——用下面兩種方式之一即可（中介軟體會直接 `next()`，不打任何行）：
+
+```typescript
+httpAccessLog({ transports: [] });
+```
+
+```typescript
+httpAccessLog({ disabled: true });
+```
+
+生產有 Nginx 時，**優先**閘道器的 `access_log`；只有要自定義 token、或前面沒有反代時，再開應用層落盤 / 推採集，並與業務日誌分流。
 
 ## 拼上 userId
 

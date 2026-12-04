@@ -90,7 +90,7 @@ ctx.auth.bearer // { token: string; data: T }
 
 T 是 onLoaded 在成功時返回的物件形狀。authorize('bearer', n) 裡 n 的型別跟著你的 onAuthorize 走。
 
-onAuthorize 可以寫實例方法（用 this.getIdentity()），也可以寫成柯里化——二選一，型別會跟著策略定義走：
+onAuthorize 可以寫例項方法（用 this.getIdentity()），也可以寫成柯里化——二選一，型別會跟著策略定義走：
 
 ```typescript
 onAuthorize: (minRole: number) => {
@@ -115,6 +115,30 @@ new AuthBearerStrategy({
     { type: 'header', key: 'authorization' },
     { type: 'query', key: 'access_token' },
   ],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+無法帶 `Authorization` 頭、但瀏覽器能寫 cookie 時（注意 HttpOnly / Secure），可從 cookie 讀 token：
+
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'cookie', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+少數場景會把 token 放在 JSON body（例如老式客戶端）；對應路由需先掛 `body()`，且 key 與欄位名一致：
+
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'body', key: 'access_token' }],
   onLoaded: async (token) => {
     const session = await cache.getSession(token);
     return session || false;

@@ -42,7 +42,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:8]
+  mount: [
+    // [!code focus:8]
     cors({
       origin: 'https://app.example.com',
       credentials: true,
@@ -115,9 +116,47 @@ const auth = new Auth({
 });
 ```
 
-生产或多实例请换成挂了 Redis 等外置适配器的同一份 `Caching`，见 [缓存](/zh/core/cache)。Cookie 默认名 `sessionId`；`setCookie` 默认 `httpOnly: true`、`sameSite: Strict`（跨站前端要改成 `'none'` 并开 `secure`）。`cookie.name` / `path` / `domain` 与前端域名对齐即可。
+生产或多实例请换成挂了 Redis 等外置适配器的同一份 `Caching`，见 [缓存](/zh/core/cache)。
 
-活跃用户少被迫下线时，开 `sliding`：每次认证成功续期 TTL + Cookie。自定义缓存键前缀用 `generateCacheKey`（默认 `auth:session:${sessionId}`）。需要 `authorize(角色)` 时再写 `onAuthorize`。
+Cookie 默认名 **`sessionId`**；`setCookie` 默认 `httpOnly: true`、`sameSite: 'strict'`。跨站前端（另一域名的 SPA）要改成 `'none'` 并开 `secure`，同时把 `name` / `path` / `domain` 和前端能读到的域对齐：
+
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: {
+    // [!code focus:7]
+    maxAge: 7 * 24 * 3600,
+    name: 'sid',
+    path: '/',
+    domain: '.example.com',
+    sameSite: 'none',
+    secure: true,
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
+
+活跃用户少被迫下线时，开 **`sliding`**：每次认证成功会续期缓存 TTL 并重写 Cookie。多套业务共用一个 Redis、怕键撞车时，用 **`generateCacheKey`** 换前缀（默认 `auth:session:${sessionId}`）：
+
+```typescript
+new AuthSessionStrategy({
+  store: cache,
+  cookie: { maxAge: 7 * 24 * 3600 },
+  sliding: true, // [!code highlight]
+  generateCacheKey: (sessionId) => {
+    return `shop:session:${sessionId}`;
+  },
+  onLoaded: async (data: { userId: number }) => {
+    const user = await findActiveUser(data.userId);
+    return user ?? false;
+  },
+});
+```
+
+需要 `authorize(角色)` 时再写 `onAuthorize`（见上一份完整策略示例）。
 
 ## 登录、鉴权、退出
 
@@ -128,7 +167,8 @@ const session = auth.strategy('session');
 
 export const publicRouter = new Router({ prefix: '/api' });
 
-publicRouter.post('/login', { // [!code focus:12]
+publicRouter.post('/login', {
+  // [!code focus:12]
   mount: [body({ email: rule.email(), password: rule.string() })],
   action: async (ctx) => {
     const user = await verifyPassword(ctx.body);
@@ -163,7 +203,7 @@ privateRouter.get('/me', {
 认证成功后：
 
 ```typescript
-ctx.auth.session // { sessionId: string; data: Loaded }
+ctx.auth.session; // { sessionId: string; data: Loaded }
 ```
 
 `data` 是 `onLoaded` 的返回值。`logout` 删缓存并清 Cookie；`touch` 只续期不改存储内容。提权或敏感操作后再轮换 id 时，调用 `regenerateSessionId(ctx)`（也可顺带传入新的 Stored）。
@@ -174,12 +214,12 @@ ctx.auth.session // { sessionId: string; data: Loaded }
 
 ## 与 Bearer / JWT 怎么选
 
-| | Session | Bearer / JWT |
-| --- | --- | --- |
-| 凭证放哪 | HttpOnly Cookie | 头 / 本地存储 |
-| 跨域 | 要 CORS credentials + 常要 CSRF | 一般只带 `Authorization` |
-| 吊销 | 删缓存即可 | Bearer 删会话；JWT 靠短 TTL / 黑名单 |
-| 典型客户端 | 浏览器 SPA / 管理台 | App、开放平台、服务间 |
+|            | Session                         | Bearer / JWT                         |
+| ---------- | ------------------------------- | ------------------------------------ |
+| 凭证放哪   | HttpOnly Cookie                 | 头 / 本地存储                        |
+| 跨域       | 要 CORS credentials + 常要 CSRF | 一般只带 `Authorization`             |
+| 吊销       | 删缓存即可                      | Bearer 删会话；JWT 靠短 TTL / 黑名单 |
+| 典型客户端 | 浏览器 SPA / 管理台             | App、开放平台、服务间                |
 
 同站管理台优先 Session；开放 API 优先 Bearer 或 JWT。总入口见 [身份认证](/zh/plugins/auth)。
 

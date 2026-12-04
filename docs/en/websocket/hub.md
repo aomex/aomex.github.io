@@ -2,34 +2,34 @@
 outline: deep
 ---
 
-# Multi-node Hub
+# Multi-instance Hub
 
-The Hub remembers “who is in which room” and “how to fan out a broadcast.” The default memory Hub only knows connections in **this Node process**—plenty for local development.
+Hub tracks **who is in which room** and **how to fan out broadcasts**. The default in-memory Hub only sees connections on **this Node process**—fine for local dev.
 
-When must you switch to a Redis Hub?
+When do you need Redis Hub?
 
-- Production runs multiple Web replicas; users may land on different machines
+- Multiple Web replicas in production; users may hit different machines
 - Console (or another process) must `ws.room(...).send` to browsers still connected on Web workers
 
-Transport (ws / Socket.IO) and Hub **each own their job**: change the client protocol without changing Hub; scale out by changing Hub only.
+Transport (ws / Socket.IO) and Hub are **separate**: changing client protocol does not require changing Hub; going multi-instance means changing Hub only.
 
-Delivery is still best-effort: a successful Redis `PUBLISH` does not mean every machine finished fan-out, let alone that the browser already rendered.
+Delivery remains best-effort: Redis `PUBLISH` succeeding does not mean every machine finished fan-out, let alone every browser rendered the message.
 
-## Default is fine: MemoryHub
+## Default: MemoryHub
 
-Omit `hub` and you get the in-memory implementation. Keep it for single-node and local integration—the entry page’s `new WebsocketApp({ ... })` already runs this way.
+Omit `hub` to use memory. Single machine / local pairing stays this way—the entry doc’s `new WebsocketApp({ ... })` already does.
 
-Remember the limit: `room().send` in process A **does not** reach connections in process B. If Web and Console are two processes, Console sends never reach the browser.
+Limitation: `room().send` in process A does **not** reach connections on process B. Web and Console as separate processes—Console sends never reach browsers without a shared Hub.
 
-## Multi-node: RedisHub
+## Production: RedisHub
 
 ```bash
 pnpm add @aomex/websocket-redis-hub
 ```
 
-Each machine still tracks “which connections are local and which rooms they joined”; cross-machine broadcast uses Redis Pub/Sub. When a room has no local members, the process unsubscribes from that channel to avoid empty subscriptions.
+Each machine still tracks local connections and room membership; cross-machine broadcast uses Redis Pub/Sub. When a room has no local members, it unsubscribes to avoid idle subscriptions.
 
-`host` / `port` / password and friends match ordinary ioredis config. When several projects share one Redis, change `channel` (Pub/Sub prefix, default `aomex:websocket:hub`) to a non-colliding name. `fanoutBatchSize` is how many local connections to fan out per batch—usually leave it alone.
+`host` / `port` / password match usual ioredis setup. Shared Redis across projects: change `channel` (Pub/Sub prefix, default `aomex:websocket:hub`). `fanoutBatchSize` is local fan-out batch size—usually leave default.
 
 ```typescript
 import { WebsocketApp, channels } from '@aomex/websocket';
@@ -41,9 +41,11 @@ export const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   transport: new WsTransport(),
-  hub: new RedisHub({ // [!code focus:5]
+  hub: new RedisHub({ // [!code focus:8]
     host: '127.0.0.1',
     port: 6379,
+    password: process.env.REDIS_PASSWORD,
+    db: 2,
     channel: 'aomex:websocket:hub',
     fanoutBatchSize: 512,
   }),
@@ -51,28 +53,28 @@ export const ws = new WebsocketApp({
 });
 ```
 
-Actual channels are `{prefix}:a` (everyone) and `{prefix}:r:{roomName}`. **Every process that must interoperate** (each Web replica, any Console that pushes) needs the same Redis and the same `channel` prefix.
+Actual channels are `{prefix}:a` (everyone) and `{prefix}:r:{room}`. **Every process that must interoperate** (Web replicas, Console that pushes) needs the same Redis and `channel` prefix.
 
 ::: warning
-Even with Socket.IO transport, do **not** also mount Socket.IO’s official Redis adapter. Rooms and broadcasts only honour aomex’s `hub`—stacking both is a landmine.
+With Socket.IO transport, **do not** also mount Socket.IO’s official Redis adapter. Rooms and broadcast use aomex `hub` only—two systems is trouble.
 :::
 
-## Console push across processes
+## Console cross-process push
 
-Same pattern as the entry page: export `ws` from one file; the Web process `attach`s; Console **only imports, never attaches**. Both construct with the same `RedisHub` config:
+Same pattern as the entry doc: `ws` in its own module; Web `attach`; Console **import only, never attach**. Both construct with the same `RedisHub` config:
 
 ```typescript
-// inside a Console command
+// In a Console command
 import { ws } from '@/ws';
 
 await ws.room(`order:${orderId}`).send('order.updated', order);
-await ws.all.send('system.notice', { text: 'Maintenance tonight at 23:00' });
+await ws.all.send('system.notice', { text: 'Maintenance at 23:00 tonight' });
 ```
 
-Sends wait until the Hub is ready. Clients offline at that moment miss the message—next page load catches up over HTTP.
+Sends wait until Hub is ready. Clients offline at send time miss the message—on next page load, reconcile state over HTTP.
 
-## Next
+## Next steps
 
 - [App entry](/en/websocket/) — attach and push patterns
 - [Transport](/en/websocket/transport)
-- [Multi-process and scale-out](/en/advanced/cluster)
+- [Clustering and scale](/en/advanced/cluster)

@@ -4,7 +4,7 @@ outline: deep
 
 # CORS
 
-Let browser frontends call your API legally: in development, different ports need to pass preflight; in production, tighten which origins are allowed, and add credentials when cookies are required.
+Lets browser frontends call your API legally: dev with split ports needs preflight; production tightens allowed origins; Cookie login needs credentials.
 
 ```bash
 pnpm add @aomex/cors
@@ -12,7 +12,7 @@ pnpm add @aomex/cors
 
 ## Mount before routers
 
-`cors()` writes Access-Control-* response headers in the middleware phase so the browser can read cross-origin response bodies. It must sit **before** `routers`, so every response (including 4xx/5xx) carries the headers—otherwise preflight passes, but when the business returns an error the frontend can’t read the error body.
+`cors()` sets Access-Control-* at middleware time so browsers may read cross-origin bodies. Mount **before** `routers` so all responses (including 4xx/5xx) get headers—otherwise preflight passes but error bodies are unreadable.
 
 ```typescript
 import { cors } from '@aomex/cors';
@@ -21,9 +21,10 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -31,22 +32,22 @@ const app = new WebApp({
 ```
 
 ::: warning
-If CORS is mounted **after** routers, 404 and validation 400 responses may lack the headers, and the browser’s “CORS” error can hide the real cause.
+CORS **after** routers—404/400 may lack headers; browser shows “CORS” and hides the real error.
 :::
 
-When local frontend and backend use different ports and **don’t send cookies**, no-arg `cors()` reflects the Origin request header and is usually enough. Once you need cookies across origins ([Session](/en/plugins/auth-session-strategy)), you must set origin explicitly—see the next section.
+Local split ports **without cookies**: parameterless `cors()` reflects `Origin`—usually enough. Cross-origin **cookies** ([Session](/en/plugins/auth-session-strategy)) require explicit `origin`—next section.
 
-cors() returns a normal WebMiddleware and doesn’t attach new fields on ctx; write business actions as usual—cross-origin is solved by response headers. On success in the browser you’ll see Access-Control-Allow-Origin; with cookies you also need Access-Control-Allow-Credentials: true, and you **must not** use origin: '*'.
+`cors()` is plain WebMiddleware—no new ctx fields. Success shows `Access-Control-Allow-Origin`; cookies need `Access-Control-Allow-Credentials: true` and **not** `origin: '*'`.
 
-## Cookie login: explicit origin required
+## Cookie login: explicit origin
 
-When `credentials: true` (or a function returns `true`):
+With `credentials: true` (or function returning `true`):
 
-- You **must** configure `origin` explicitly (a concrete domain, an allowlist array, or a function that returns a concrete origin)
-- You **must not** rely on no-arg cors()’s default reflection—missing config throws at create time or on the request
-- You **must not** use `origin: '*'` (browsers reject that combination anyway)
+- **Must** set `origin` (domain, allowlist array, or function returning a concrete origin)
+- **Must NOT** rely on default reflection from parameterless `cors()`—misconfig throws at create or request time
+- **MUST NOT** use `origin: '*'` (browsers reject with credentials)
 
-If the frontend also sends `Authorization` or `x-csrf-token`, allow them with `allowHeaders`; to let frontend scripts read custom headers like `X-Request-Id`, use `exposeHeaders`.
+Frontend using `Authorization`, `x-csrf-token`: `allowHeaders`; expose custom headers via `exposeHeaders`.
 
 ```typescript
 cors({
@@ -58,20 +59,17 @@ cors({
 ```
 
 ::: warning
-Turning on credentials without writing origin, or setting it to `*`, prevents the app from starting or throws on the first request—this intentionally blocks the dangerous default of “reflect any Origin + Cookie”.
+Credentials without `origin`, or `origin: '*'`, fails at startup or first request—blocks dangerous “reflect any Origin + Cookie” defaults.
 :::
 
-Session also needs [CSRF](/en/plugins/csrf), and the frontend `fetch` must use `credentials: 'include'`. Full chain: [Session strategy](/en/plugins/auth-session-strategy).
+Session also needs [CSRF](/en/plugins/csrf) and `fetch` with `credentials: 'include'`. Full chain: [Session strategy](/en/plugins/auth-session-strategy).
 
-## Allowlist for multiple frontends
+## Multiple frontend origins
 
-When the app and admin console use different domains, `origin` can be an array; only hits are echoed back—misses mean CORS is not enabled for that request.
+App + admin on different hosts—`origin` as array; only listed origins get echoed.
 
 ```typescript
-const allowlist = [
-  'https://app.example.com',
-  'https://admin.example.com',
-];
+const allowlist = ['https://app.example.com', 'https://admin.example.com'];
 
 cors({
   origin: allowlist, // [!code highlight]
@@ -80,7 +78,7 @@ cors({
 });
 ```
 
-You can also use a function that returns a concrete origin per request (echo only on allowlist hit; return `undefined` on miss to disable CORS):
+Function form returns origin when allowlisted; `undefined` disables CORS for that request:
 
 ```typescript
 cors({
@@ -95,20 +93,65 @@ cors({
 });
 ```
 
-Preflight cache defaults to about one hour (`maxAge: 3600`); for local debugging set `-1` so every OPTIONS is hit again. Tighten with `allowMethods` when you only want GET/POST. `secureContext` / `privateNetworkAccess` are only needed when isolated pages / public sites call an intranet API (Chrome PNA).
+## Preflight cache and methods
 
-| Environment | Recommendation |
-| --- | --- |
-| Local (no cookies) | No-arg `cors()` |
-| Local (Session) | `origin: 'http://localhost:5173'` + `credentials: true` |
-| Production | Explicit domains or allowlist; never use default reflection with credentials |
+**`maxAge`**: `Access-Control-Max-Age` in **seconds**, default `3600`. After local CORS edits, OPTIONS may look stale—`-1` disables preflight cache:
 
-If you only update the Web API origin and forget the docs site / Swagger / admin origins, preflight fails on those domains.
+```typescript
+cors({
+  origin: 'http://localhost:5173',
+  credentials: true,
+  maxAge: -1, // [!code highlight]
+});
+```
+
+Longer cache in production:
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  credentials: true,
+  maxAge: 86_400, // [!code highlight]
+});
+```
+
+Tighten **`allowMethods`** (default includes GET/HEAD/QUERY/PUT/POST/DELETE/PATCH). Array or comma string:
+
+```typescript
+cors({
+  origin: allowlist,
+  credentials: true,
+  allowMethods: ['GET', 'POST', 'OPTIONS'], // [!code highlight]
+  allowHeaders: ['Content-Type', 'x-csrf-token'],
+});
+```
+
+## Isolation and Private Network Access
+
+**`secureContext`** adds COOP/COEP for cross-origin isolated pages (e.g. SharedArrayBuffer). **`privateNetworkAccess`** for Chrome PNA when public sites hit LAN APIs. Ordinary APIs need neither.
+
+```typescript
+cors({
+  // [!code focus:5]
+  origin: 'https://app.example.com',
+  credentials: true,
+  secureContext: true,
+  privateNetworkAccess: true,
+});
+```
+
+| Environment | Suggestion |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| Local (no cookies) | Parameterless `cors()` |
+| Local (Session) | `origin: 'http://localhost:5173'` + `credentials: true`; `maxAge: -1` while tuning |
+| Production | Explicit domains; never default reflection with credentials |
+
+Forgetting doc sites / Swagger / admin origins breaks preflight on those hosts.
 
 ## Next steps
 
-- Full cookie-login chain: [Session strategy](/en/plugins/auth-session-strategy)
-- Protect write requests from forgery: [CSRF](/en/plugins/csrf)
-- Mount order and the onion model: [Middleware](/en/core/middleware)
-- Security response headers (often next to CORS): [Helmet](/en/plugins/helmet)
-- Site-wide observability: [HTTP access log](/en/plugins/access-log)
+- Cookie login: [Session strategy](/en/plugins/auth-session-strategy)
+- CSRF: [CSRF](/en/plugins/csrf)
+- Mount order: [Middleware](/en/core/middleware)
+- Security headers: [Helmet](/en/plugins/helmet)
+- Observability: [HTTP access log](/en/plugins/access-log)

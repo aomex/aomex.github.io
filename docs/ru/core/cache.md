@@ -1,10 +1,10 @@
 # Кэш
 
-В корне композиции — один общий **`Caching`**: выберите адаптер memory / file / Redis и передайте **тот же экземпляр** в бизнес-код и плагины auth / abuse / OAuth (в конфиге часто `store`). Прогоните цепочку login **session** (token → данные пользователя): выдача, чтение при auth, удаление при выходе.
+В корне композиции создайте один общий **`Caching`**: выберите адаптер memory / file / Redis и передайте **тот же экземпляр** в бизнес-код и плагины auth / abuse / OAuth (в конфиге часто `store`). Прогоните цепочку login **session** (token → данные пользователя): выдача, чтение при auth, удаление при выходе.
 
-Имя класса оставьте `Caching`, не `Cache` — чтобы не столкнуться с глобальным `Cache` DOM / Web Cache API. Переменную экземпляра зовите `cache`. Первое чтение/запись — ленивое подключение; при остановке — отключение через внутренний `registerLifecycle`.
+Имя класса оставьте `Caching`, не `Cache` — чтобы не пересечься с глобальным `Cache` DOM / Web Cache API. Экземпляр назовите `cache`. Первое чтение/запись — ленивое подключение; при остановке — отключение через внутренний `registerLifecycle`.
 
-`src/cache.ts` **экспортирует только** `cache` и `remember`; сессии и префиксы ключей — в своих Service, импорт `cache` отсюда.
+`src/cache.ts` **экспортирует только** `cache` и `remember`; сессии login, префиксы ключей и т.п. — в своих Service, отсюда `import { cache }`.
 
 ```typescript
 // src/cache.ts
@@ -33,7 +33,7 @@ new OAuth2Client({ store: cache, /* … */ });
 
 ## Чтение и запись session
 
-После login сохраните «token → пользователь» в кэше; в `onLoaded` auth прочитайте; при logout — `delete`. Имя ключа — префикс `CacheKey` с версией: при смене структуры сессии в релизе меняете одно место и инвалидируете пачку. Методы — в User / Auth Service:
+После login сохраните «token → пользователь» в кэше; в `onLoaded` auth прочитайте; при logout — `delete`. Ключ — префикс `CacheKey` с версией: при смене структуры сессии в релизе меняете одно место и инвалидируете пачку. Методы — в User / Auth Service:
 
 ```typescript
 // src/services/user.service.ts
@@ -65,20 +65,20 @@ export default class UserService extends Service {
 Со стороны бизнеса (login / auth / logout):
 
 ```typescript
-// 登录成功后写入
+// после успешного login
 const token = auth.strategy('bearer').signature('sha256', user.id);
 await services.user.setLoginToken(token, {
   userId: user.id,
   role: user.role,
 }); // [!code highlight]
 
-// 鉴权 onLoaded 里读取
+// чтение в onLoaded при auth
 const session = await services.user.getLoginToken(token);
 if (!session) {
   return false;
 }
 
-// 退出登录删掉
+// удаление при logout
 await services.user.deleteLoginToken(token);
 ```
 
@@ -86,7 +86,7 @@ await services.user.deleteLoginToken(token);
 
 Адаптер решает, где лежат данные: **memory** — без зависимостей, в процессе, пропадает при рестарте (локально и в тестах); **Redis** — общий session и счётчики rate limit при нескольких инстансах; **file** — лёгкая персистенция на одной машине. В бизнес-коде обычно меняют только адаптер при создании, API чтения/записи то же.
 
-Локально и в тестах — `@aomex/cache/memory`:
+Локально и в тестах — `@aomex/cache/memory`, без зависимостей, данные пропадают при рестарте:
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -95,7 +95,7 @@ import { CacheMemoryAdapter } from '@aomex/cache/memory';
 export const cache = new Caching(new CacheMemoryAdapter());
 ```
 
-Прод или несколько инстансов — `@aomex/cache-redis-adapter` (`ioredis` в пакете):
+Production или несколько инстансов — `@aomex/cache-redis-adapter` (`ioredis` уже в пакете):
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -106,18 +106,30 @@ export const cache = new Caching(
 );
 ```
 
-На одной машине с диском — `@aomex/cache/file`.
+На одной машине с диском — `@aomex/cache/file`: в конструкторе путь к файлу SQLite; `timeout` — миллисекунды ожидания блокировки (при нескольких процессах на один файл увеличьте):
+
+```typescript
+import { Caching } from '@aomex/cache';
+import { CacheFileAdapter } from '@aomex/cache/file';
+
+export const cache = new Caching(
+  new CacheFileAdapter({
+    filename: '.cache/app.sqlite',
+    timeout: 30_000,
+  }),
+);
+```
 
 ## Как собирать ключ: CacheKey
 
-`cache.key(...)` (или статический `CacheKey.key(...)`) возвращает **`CacheKey`**, не строку: части склеиваются `:`, дальше `.key` / `.keyHash` / `.toHash()`. `cache.get` / `set` принимают его без `String(...)`.
+`cache.key(...)` (или статический `CacheKey.key(...)`) возвращает **`CacheKey`**, не строку: части склеиваются через `:`, дальше `.key` / `.keyHash` / `.toHash()`. `cache.get` / `set` принимают его без `String(...)`.
 
 ```typescript
 cache.key('user', 1); // user:1
-cache.key('user').key(1); // 同上
-cache.key('user').keyHash(1); // user:<md5('1')>，前缀可读
+cache.key('user').key(1); // то же
+cache.key('user').keyHash(1); // user:<md5('1')>, префикс читаемый
 cache.key('user', 1).toHash(); // <md5('user:1')>
-cache.keyHash('user', 1); // 同上，整键哈希
+cache.keyHash('user', 1); // то же, хеш всего ключа
 ```
 
 | Запись | Что получаете |
@@ -144,7 +156,7 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 - **number** — миллисекунды (как раньше)
 - **string** — число + единица, пробел опционален: `'30m'`, `'1 hour'`, `'7 days'`
 
-Единицы: `ms` / `s` (`sec` / `second`) / `m` (`min` / `minute`) / `h` (`hr` / `hour`) / `d` (`day`) / `w` (`week`) / `month` / `y` (`year`). `month` = 30 дней, `year` = 365. Или `import { parseDuration } from '@aomex/common'` где нужно ms.
+Единицы: `ms` / `s` (`sec` / `second`) / `m` (`min` / `minute`) / `h` (`hr` / `hour`) / `d` (`day`) / `w` (`week`) / `month` / `y` (`year`). `month` = 30 дней, `year` = 365. Или `import { parseDuration } from '@aomex/common'` где нужно перевести строку в миллисекунды.
 
 ```typescript
 await cache.set(key, session, '7 days');
@@ -159,14 +171,14 @@ await cache.expire(key, '1 hour');
 ```typescript
 const key = loginTokenKey.key(token);
 if (await cache.exists(key)) {
-  // 会话还在，再决定要不要 get 详情
+  // сессия ещё есть, решайте, нужен ли get с деталями
 }
 ```
 
 Отличие от `get`: промах — `null` и полная десериализация; `exists` спрашивает адаптер «ключ ещё жив?». Маркеры, удержание lock, разведка перед тяжёлым `get`.
 
 ::: tip
-Между exists и get ключ могут удалить или изменить — не как строгое транзакционное условие. Lock и идемпотентность — `setNX` ниже; одноразовое потребление — `getAndDelete`.
+Между `exists` и `get` ключ могут удалить или изменить — не как строгое транзакционное условие. Lock и идемпотентность — `setNX` ниже; одноразовое потребление — `getAndDelete`.
 :::
 
 ## getAndDelete: прочитал и удалил
@@ -180,9 +192,9 @@ const ticket = await cache.getAndDelete<{ userId: number }>(
   cache.key('email-verify', code),
 );
 if (!ticket) {
-  ctx.throw(400, '验证码无效或已使用');
+  ctx.throw(400, 'Код недействителен или уже использован');
 }
-// ticket.userId 可用；键已不在缓存里
+// ticket.userId доступен; ключа в кэше уже нет
 ```
 
 В отличие от `get` затем `delete`: между шагами ключ ещё читается; `getAndDelete` — один проход в адаптере. Второй аргумент — default при промахе (тип как у `get`).
@@ -191,7 +203,7 @@ if (!ticket) {
 
 `setNX` пишет, если ключа нет — распределённый lock, идемпотентность «обработать один раз». TTL должен перекрывать худшее время задачи, иначе после истечения lock возьмёт другой worker. `increment` / `expire` — ошибки OTP, счётчики в фиксированном окне.
 
-Lock / идемпотентность (TTL > худшего времени):
+Lock / идемпотентность (TTL больше худшего времени задачи):
 
 ```typescript
 const ok = await cache.setNX(lockKey, '1', '30 seconds');
@@ -200,7 +212,7 @@ if (!ok) {
 }
 ```
 
-Ошибки OTP: `increment`, при первом (или без TTL) — `expire` на окно — как привычка Redis `INCR`. В memory-адаптере incr/decr **сохраняют TTL**, сброс срока от смены числа нет.
+Ошибки ввода кода: сначала `increment`, при первом срабатывании (или если TTL ещё не задан) — `expire` на окно — как привычка Redis `INCR`. В memory-адаптере incr/decr **сохраняют TTL**, сброс срока от смены числа нет.
 
 ```typescript
 const key = cache.key('otp-fail', phone);
@@ -211,6 +223,13 @@ if (n === 1 || (await cache.ttl(key)) === -1) {
 if (n > 5) {
   ctx.throw(429);
 }
+```
+
+Когда после окна нужно уменьшить счётчик (например дневная квота восстанавливается постепенно) — `decrement`; семантика симметрична `increment`, memory-адаптер сохраняет TTL:
+
+```typescript
+const quotaKey = cache.key('daily-quota', userId);
+await cache.decrement(quotaKey);
 ```
 
 ## singleFlight: при параллели считать один раз
@@ -284,7 +303,7 @@ class ReportService extends Service {
 | --- | --- |
 | `@remember('1 minute')` / `@remember(60_000)` | только TTL; ключ по умолчанию |
 | `duration` | обязателен в объектной форме; как долго хранить |
-| `key: 'строка'` | один ключ на весь метод (без аргументов, глобальный результат) |
+| `key: 'строка'` | один ключ на весь метод (без аргументов, глобальный результат); **только обычная строка**, не экземпляр `CacheKey` |
 | `key: (...args) => string` | ключ из аргументов; `this` — экземпляр сервиса |
 | `defaultValue` | если метод вернул `null`, наружу это значение (по умолчанию `null`) |
 
@@ -301,6 +320,17 @@ class ReportService extends Service {
 На один ключ параллельно: первый ставит placeholder через `setNX` и гоняет метод (~30s, продление при работе); остальные ждут снятия placeholder и читают кэш (или `defaultValue`). Это против cache stampede, не семантика распределённого lock — не универсальная блокировка. «Только общий расчёт в этой волне, без долгого кэша» — `singleFlight` выше.
 
 Если метод вернул `null`, **`null` в кэш не пишется** (чтобы не зацементировать «нет»); снаружи — `defaultValue`. Кэшировать явное «ничего» — свой ключ или ручной `cache.set`.
+
+Для безаргументного синглтона (конфиг, фичефлаги) удобен фиксированный ключ:
+
+```typescript
+class ConfigService extends Service {
+  @remember({ key: 'app:public-config', duration: '5 minutes' })
+  async loadPublicConfig() {
+    return fetchPublicConfigFromDb();
+  }
+}
+```
 
 ### Несколько кэшей
 

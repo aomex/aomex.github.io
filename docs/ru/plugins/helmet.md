@@ -2,11 +2,11 @@
 outline: deep
 ---
 
-# Helmet (безопасные заголовки)
+# Безопасные заголовки Helmet
 
-Добавляет разумный набор HTTP security headers для ответов в браузер (clickjacking, MIME-sniffing и т.д.) и снижает типичные риски фронта. Чистый JSON API — по желанию; при H5, админке, док-сайте обычно вешают по умолчанию, CSP сужают под реальные ресурсы.
+Для ответов браузеру — набор разумных HTTP security-заголовков (clickjacking, MIME-sniffing и т.д.). Чистый JSON API — по желанию; для H5, админки и док-сайта обычно вешают по умолчанию и ужесточают CSP под реальные ресурсы.
 
-Основано на [helmet](https://github.com/helmetjs/helmet); опции совпадают с HelmetOptions, детали — в [документации helmet](https://helmetjs.github.io/).
+Основано на [helmet](https://github.com/helmetjs/helmet); опции совпадают с HelmetOptions, подробности в [документации helmet](https://helmetjs.github.io/).
 
 ```bash
 pnpm add @aomex/helmet
@@ -14,7 +14,7 @@ pnpm add @aomex/helmet
 
 ## Полный набор по умолчанию в WebApp
 
-Без аргументов `helmet()` добавляет дефолтный набор браузерных заголовков upstream. При HTML, док-сайте, админке — в `WebApp.mount`. Только JSON API можно пропустить.
+Без аргументов `helmet()` добавляет набор заголовков upstream; для HTML, док-сайта и админки часто в `WebApp.mount`; только JSON API можно не подключать.
 
 ```typescript
 import { helmet } from '@aomex/helmet';
@@ -25,26 +25,28 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     helmet(), // [!code highlight]
     routers('./src/routers'),
   ],
 });
 ```
 
-С [CORS](/ru/plugins/cors) — оба перед routers. Заголовки можно и на reverse proxy; в приложении проще переключать по среде.
+Вместе с [CORS](/ru/plugins/cors) оба — **до** routers; заголовки можно и на прокси, в приложении проще переключать по окружению.
 
-Обычный WebMiddleware, бизнес-поля ctx не трогает. В DevTools → Network → заголовки ответа: X-Content-Type-Options, X-Frame-Options и др. (набор зависит от дефолтов helmet и вложенных настроек).
+Обычный WebMiddleware, без полей на ctx. В DevTools → Network в ответе будут `X-Content-Type-Options`, `X-Frame-Options` и др. (набор зависит от defaults и поднастроек).
 
-## CSP и ветвление по среде
+## CSP и ветвление по окружению
 
-При фронтовых страницах ужесточайте `contentSecurityPolicy` поверх безаргументного набора: allowlist CDN/скриптов. Не заводятся inline в Swagger/ReDoc — временно `contentSecurityPolicy: false` в dev или на doc-роутах.
+С фронтенд-страницами ужесточите `contentSecurityPolicy` поверх дефолтов: whitelist CDN и скриптов. Если Swagger / ReDoc не стартуют из‑за inline, в dev или на маршрутах документации временно `contentSecurityPolicy: false`.
 
-Прод, ужесточённый CSP (скелет, под свои ресурсы):
+CSP в проде (скелет, подставьте свои ресурсы):
 
 ```typescript
 helmet({
-  contentSecurityPolicy: { // [!code highlight]
+  contentSecurityPolicy: {
+    // [!code highlight]
     directives: {
       defaultSrc: ["'self'"],
       imgSrc: ["'self'", 'data:', 'https:'],
@@ -54,7 +56,7 @@ helmet({
 });
 ```
 
-Локально меньше трения, в проде жёстче — часто так:
+Меньше трения локально, жёстче на проде:
 
 ```typescript
 const security =
@@ -65,17 +67,33 @@ const security =
 mount: [security, cors(), routers('./src/routers')];
 ```
 
-| Среда | Рекомендация |
-| --- | --- |
-| Прод (админка / H5) | Включить, CSP сверить со списком ресурсов фронта |
-| Прод (только JSON, без HTML) | Опционально; если шлюз уже ставит заголовки — можно не дублировать |
-| Локально | Для док-сайта / Swagger допустимо `contentSecurityPolicy: false` |
+| Среда                     | Рекомендация                                               |
+| ------------------------ | ---------------------------------------------------------- |
+| Прод (админка / H5)      | Включить, CSP по списку ресурсов фронта                    |
+| Прод (только JSON)       | По желанию; если заголовки на шлюзе — можно не дублировать |
+| Локально                 | Для док-сайта / Swagger — `contentSecurityPolicy: false`   |
 
-Скопировали строгий шаблон и забыли CDN/скрипты — белый экран и CSP в консоли. Ослабили CSP «для удобства» в проде — расширили inline, против цели ужесточения. Helmet **не заменяет** [CORS](/ru/plugins/cors).
+Строгий CSP из шаблона без CDN/скриптов — белый экран и ошибки CSP в консоли. Отключить CSP в проде ради удобства расширяет поверхность inline. Helmet **не заменяет** [CORS](/ru/plugins/cors).
+
+## Другие заголовки
+
+Опции `helmet()` как у [helmet](https://helmetjs.github.io/). Для чистого JSON API можно отключить cross-origin isolation или ужесточить Referrer без смены CSP:
+
+```typescript
+helmet({
+  // [!code focus:6]
+  crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: false,
+  referrerPolicy: { policy: 'no-referrer' },
+  xFrameOptions: { action: 'deny' },
+});
+```
+
+Любой подпункт можно передать `false` и выключить целиком. Проверьте заголовки в Network.
 
 ## Дальше
 
 - Кросс-домен: [CORS](/ru/plugins/cors)
-- CSRF при cookie-входе: [CSRF](/ru/plugins/csrf)
-- UI API-доков: [Swagger UI](/ru/openapi/swagger-ui), [Redoc UI](/ru/openapi/redoc-ui)
-- Где вешать middleware: [middleware](/ru/core/middleware)
+- CSRF при cookie-логине: [CSRF](/ru/plugins/csrf)
+- UI OpenAPI: [Swagger UI](/ru/openapi/swagger-ui), [Redoc UI](/ru/openapi/redoc-ui)
+- Где вешать middleware: [Middleware](/ru/core/middleware)

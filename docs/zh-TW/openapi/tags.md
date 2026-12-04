@@ -91,6 +91,35 @@ await generateOpenapi({
 
 某條路由不進契約時設 `docs: { showInOpenapi: false }`（例如自建 `/openapi.json`）。它的 tags 不會出現在 used 列表裡，也就不會因它多出一個空分組。
 
+```typescript
+import { generateOpenapi } from '@aomex/openapi-generator';
+import { Router } from '@aomex/web';
+import { app } from '@/web';
+
+export const router = new Router();
+
+router.get('/openapi.json', {
+  docs: {
+    showInOpenapi: false,
+    summary: 'OpenAPI 规范（仅供内部）',
+    tags: ['Meta'],
+  },
+  action: async (ctx) => {
+    const document = await generateOpenapi({
+      routers: './src/routers',
+      app,
+      docs: {
+        openapi: '3.2.1',
+        info: { title: 'My API', version: '1.0.0' },
+      },
+    });
+    ctx.send(document);
+  },
+});
+```
+
+即便 Router 上打了 `tags: ['Meta']`，這條路由也不會出現在契約裡，更不會單獨多出一個 **Meta** 分組。
+
 ## 下一步
 
 - [Markdown 文案](/zh-TW/openapi/markdown)：`info` / 路由 `description` 怎麼寫長文

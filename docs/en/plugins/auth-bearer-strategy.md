@@ -4,13 +4,13 @@ outline: deep
 
 # Bearer strategy
 
-The most common frontend pattern is `Authorization: Bearer <token>`. The server exchanges an opaque token for a user object; failure → **401**. For local signature checks with fewer DB hits, see [JWT strategy](/en/plugins/auth-jwt-strategy)—but revocation and permission changes usually need extra work.
+The common frontend pattern: `Authorization: Bearer <token>`. Server exchanges opaque token for user object; failure → **401**. Local verify without DB: [JWT strategy](/en/plugins/auth-jwt-strategy)—revocation and permission changes need extra work.
 
-Configure AuthBearerStrategy: pull the token from the request, map it to a business identity in `onLoaded`; compare roles in `onAuthorize` when needed; read `ctx.auth.bearer.data` in business code, not the raw token string.
+Configure `AuthBearerStrategy`: extract token, map in `onLoaded`; roles in `onAuthorize`; business reads `ctx.auth.bearer.data`, not the raw token string.
 
 ## Install
 
-Bearer ships with the `@aomex/auth` main package—import from the subpath.
+Bearer ships with `@aomex/auth` main package—subpath import.
 
 ```bash
 pnpm add @aomex/auth
@@ -62,7 +62,7 @@ router.delete('/posts/:id', {
 });
 ```
 
-Issue a token in the login route (do **not** mount authenticate):
+Issue token on login (no `authenticate` on that route):
 
 ```typescript
 router.post('/login', { // [!code focus:13]
@@ -80,17 +80,17 @@ router.post('/login', { // [!code focus:13]
 });
 ```
 
-`signature` produces an **opaque** random string (you can mix in a business key for domain isolation)—**not** a JWT. Do not mount authenticate on the login route itself.
+`signature` is an **opaque** random string (optional domain salt)—**not** JWT. Do not mount `authenticate` on login.
 
-After successful auth:
+After auth:
 
 ```typescript
 ctx.auth.bearer // { token: string; data: T }
 ```
 
-`T` is the object shape `onLoaded` returns on success. The type of `n` in `authorize('bearer', n)` follows your `onAuthorize`.
+`T` is the successful `onLoaded` return shape. `authorize('bearer', n)` follows your `onAuthorize`.
 
-`onAuthorize` can be an instance method (use `this.getIdentity()`) or curried—pick one; types follow the strategy definition:
+`onAuthorize` as instance method (`this.getIdentity()`) or curried—pick one; types follow the strategy.
 
 ```typescript
 onAuthorize: (minRole: number) => {
@@ -100,14 +100,14 @@ onAuthorize: (minRole: number) => {
 },
 ```
 
-## Loading the token from multiple sources
+## Multiple token sources
 
-`onLoaded` is required: look up Redis/DB to turn the token into a user; return `false` when missing → **401**. By default only `Authorization` Bearer is read (preferred in production); for embeds that cannot send headers, add query / cookie / body—query and body often leak into access logs and Referer, so avoid them when you can. When you only need a logged-in state and not role gates, `onAuthorize` can be omitted.
+`onLoaded` required: load from Redis/DB; `false` → **401**. Default reads `Authorization` Bearer (preferred); embed pages may add query / cookie / body—query and body leak to logs and Referer—avoid when possible. Omit `onAuthorize` when you only need login.
 
-Common `tokenLoaders` shapes:
+`tokenLoaders` shapes:
 
-- `{ type: 'header', key: 'authorization' }` — only the two-part `Bearer <token>` form; bare tokens do not belong here
-- `{ type: 'body' | 'query' | 'cookie', key: 'access_token' }` — fallback when headers are unavailable
+- `{ type: 'header', key: 'authorization' }` — `Bearer <token>` two-part only
+- `{ type: 'body' | 'query' | 'cookie', key: 'access_token' }` — when headers are impossible
 
 ```typescript
 new AuthBearerStrategy({
@@ -122,12 +122,36 @@ new AuthBearerStrategy({
 });
 ```
 
-When generating OpenAPI, pass the same `WebApp` that mounts `auth.authenticate('bearer')` to `generateOpenapi({ app })` so the Bearer security scheme appears in the docs. See [Authentication](/en/plugins/auth) for the overview.
+Cookie when browsers cannot send `Authorization` (mind HttpOnly / Secure):
 
-`onLoaded` returning `false` means unauthenticated—do not substitute a business exception unless you need a custom error code. Self-contained JWTs belong on [JWT strategy](/en/plugins/auth-jwt-strategy); do not verify a JWT as an opaque Bearer string.
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'cookie', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+JSON body token (legacy clients)—route needs `body()` first, key matches field name:
+
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'body', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+For OpenAPI, pass the same `WebApp` with `auth.authenticate('bearer')` to `generateOpenapi({ app })`. Entry: [Auth](/en/plugins/auth).
+
+`onLoaded` `false` means unauthenticated—do not substitute business errors unless you want custom codes. Self-contained JWT: [JWT strategy](/en/plugins/auth-jwt-strategy)—do not verify JWT as opaque Bearer.
 
 ## Related
 
-- [Authentication](/en/plugins/auth)
+- [Auth](/en/plugins/auth)
 - [JWT strategy](/en/plugins/auth-jwt-strategy)
 - [Generate OpenAPI](/en/openapi/)

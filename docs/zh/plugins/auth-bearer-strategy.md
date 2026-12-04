@@ -122,6 +122,30 @@ new AuthBearerStrategy({
 });
 ```
 
+无法带 `Authorization` 头、但浏览器能写 cookie 时（注意 HttpOnly / Secure），可从 cookie 读 token：
+
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'cookie', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
+少数场景会把 token 放在 JSON body（例如老式客户端）；对应路由需先挂 `body()`，且 key 与字段名一致：
+
+```typescript
+new AuthBearerStrategy({
+  tokenLoaders: [{ type: 'body', key: 'access_token' }],
+  onLoaded: async (token) => {
+    const session = await cache.getSession(token);
+    return session || false;
+  },
+});
+```
+
 生成 OpenAPI 时，把挂了 `auth.authenticate('bearer')` 的同一份 `WebApp` 传给 `generateOpenapi({ app })`，Bearer 安全方案才会出现在文档里。总入口见 [身份认证](/zh/plugins/auth)。
 
 onLoaded 返回 false 即未登录，别用业务异常代替，除非你要自定义错误码。自包含 JWT 走 [JWT 策略](/zh/plugins/auth-jwt-strategy)，别把 JWT 当不透明 Bearer 串验。

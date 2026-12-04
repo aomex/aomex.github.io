@@ -73,6 +73,17 @@ swaggerUI({
 });
 ```
 
+只想整站关掉 Swagger（类型上 `enable` 必须是函数，不能写 `enable: false`）：
+
+```typescript
+swaggerUI({
+  openapi: './openapi.json',
+  enable: () => {
+    return false;
+  },
+});
+```
+
 生产再加访问门槛：
 
 ```typescript

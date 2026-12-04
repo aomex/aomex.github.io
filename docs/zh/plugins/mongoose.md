@@ -19,8 +19,7 @@ import { rule } from '@aomex/common';
 import { defineMongooseModel } from '@aomex/mongoose';
 
 export const User = defineMongooseModel('users', {
-  // [!code highlight]
-  schemas: {
+  schemas: { // [!code focus:8]
     name: rule.string(),
     email: rule.email(),
     profile: {
@@ -28,9 +27,14 @@ export const User = defineMongooseModel('users', {
     },
   },
   timestamps: true,
+  versionKey: false,
   indexes: [{ fields: { email: 1 }, unique: true }],
 });
 ```
+
+不想去掉乐观锁字段、但要改列名时，把 `versionKey` 写成字符串（例如 `'version'`），会映射到 Mongoose 的 `__v` 语义。
+
+关闭 `versionKey` 后文档里不再有 `__v`；若保持默认，查询结果里仍可能带着它——对外 JSON 前建议用下面的 `formatMongoResult` 整理。
 
 Mongo 专用规则要先加载包注册（路径按你项目入口调整）：
 
@@ -63,7 +67,40 @@ router.post('/users', {
 });
 ```
 
-defineMongooseModel 返回标准 Mongoose Model，并带上**输入/输出**相关推断——创建、查询时悬停文档字段，往往能和 rule 链对齐。schemas 里嵌套裸对象会自动收成对象校验，写法与路由 body({ ... }) 同款。rule.mongoObjectId() 等要在 **import '@aomex/mongoose' 之后** 才出现在 rule 上；否则类型和运行时都对不上（忘记 side-effect import 时注册不到）。另有 formatMongoResult：查询结果整理成更 JSON 友好的形态（如 _id、Decimal），按包导出与类型提示使用。
+defineMongooseModel 返回标准 Mongoose Model，并带上**输入/输出**相关推断——创建、查询时悬停文档字段，往往能和 rule 链对齐。schemas 里嵌套裸对象会自动收成对象校验，写法与路由 body({ ... }) 同款。rule.mongoObjectId() 等要在 **import '@aomex/mongoose' 之后** 才出现在 rule 上；否则类型和运行时都对不上（忘记 side-effect import 时注册不到）。
+
+### 用 `formatMongoResult` 出参
+
+`formatMongoResult` 把 `find` / `findOne` 的文档或 lean 对象收成更适合 `ctx.send` 的 JSON：`ObjectId`、`Decimal128` 变成字符串，去掉 `__v`；默认把 `_id` 改成 `id`。第二个参数传 `true` 时，还会去掉 `id` 以及 `createdAt` / `updatedAt`（及下划线命名）——适合只返回业务字段的列表接口。
+
+```typescript
+import { Router } from '@aomex/web';
+import { formatMongoResult } from '@aomex/mongoose';
+import { User } from '@/models/user';
+
+export const router = new Router();
+
+router.get('/users/:id', {
+  action: async (ctx) => {
+    const doc = await User.findById(ctx.params.id);
+    if (!doc) {
+      return ctx.throw(404, '用户不存在');
+    }
+    const row = formatMongoResult(doc); // [!code highlight]
+    ctx.send(row);
+  },
+});
+
+router.get('/users', {
+  action: async (ctx) => {
+    const list = await User.find().limit(20).lean();
+    const rows = formatMongoResult(list, true); // [!code highlight]
+    ctx.send({ items: rows });
+  },
+});
+```
+
+返回里仍有敏感或仅 DB 字段时，继续用 `response({ content })` 或显式 pick，不要指望 `formatMongoResult` 替你裁剪业务 DTO。
 
 ## 模型字段与对外 DTO
 

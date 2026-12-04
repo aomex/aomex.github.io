@@ -4,22 +4,22 @@ outline: deep
 
 # トランスポート層
 
-トランスポートが答えるのは一つ：**クライアントがどのプロトコルで接続し、フレームがどう見えるか**。ルームやマシン間ブロードキャストは [Hub](/ja/websocket/hub) の管轄。Channel の業務ができたあと、差し替えは通常 `new WebsocketApp({ transport })` の一行。
+トランスポート層が答えるのは一点だけ：**クライアントはどのプロトコルで接続し、フレームはどんな形か**。ルームやマシンをまたぐブロードキャストは管りません——それは [Hub](/ja/websocket/hub) の仕事です。業務 Channel を書いたあと、トランスポートを変えるのは多くの場合 `new WebsocketApp({ transport })` の一行だけです。
 
-今は二つの実装。入門は標準 WebSocket でよい。
+いまは二つの実装があり、最初は標準 WebSocket で十分です。
 
-| 重視する点 | 選択 |
+| 重視すること | 選ぶもの |
 | --- | --- |
-| ブラウザ原生 `WebSocket`、ゲートウェイは upgrade 転送のみ、プロトコルはシンプルに | `@aomex/websocket-ws-transport` |
-| フロントが Socket.IO、自動再接続 / ロングポーリング降格が必要 | `@aomex/websocket-socket-io-transport` |
+| ブラウザネイティブ `WebSocket`、ゲートウェイは upgrade を転送だけ、プロトコルはできるだけシンプル | `@aomex/websocket-ws-transport` |
+| フロントがすでに Socket.IO、または自動再接続 / ロングポーリング降级が欲しい | `@aomex/websocket-socket-io-transport` |
 
-## 標準 WebSocket（まず通す）
+## 標準 WebSocket（まずはこちらで通す）
 
 ```bash
 pnpm add @aomex/websocket-ws-transport
 ```
 
-`path`、単フレームサイズ、`verify` は `WebsocketApp` 側。**`WsTransport` に二重設定しない**。コンストラクタ引数は主に底層 `ws` への透過。ハートビートは `heartbeatInterval`（デフォルト 30 秒；`0` でオフ、単体テスト向け）：
+`path`、フレーム最大サイズ、`verify` は `WebsocketApp` 側で設定し、**`WsTransport` には書きません**。コンストラクタ引数は主に下層 `ws` ライブラリへのパススルー；ハートビートを変えるときは `heartbeatInterval`（デフォルト 30 秒；`0` でオフ、単体テストでよく使います）：
 
 ```typescript
 import { WebsocketApp, channels } from '@aomex/websocket';
@@ -30,15 +30,16 @@ const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   path: '/ws',
-  transport: new WsTransport({ // [!code focus:4]
+  transport: new WsTransport({ // [!code focus:5]
     perMessageDeflate: false,
+    clientTracking: true,
     heartbeatInterval: 30_000,
   }),
   mount: [channels('./src/channels')],
 });
 ```
 
-ブラウザは原生 `WebSocket`、フレームは JSON：
+ブラウザはネイティブ `WebSocket`、フレームは JSON です：
 
 ```typescript
 const socket = new WebSocket('ws://localhost:3000/ws');
@@ -52,26 +53,27 @@ socket.onmessage = (ev) => {
 socket.send(JSON.stringify({ event: 'ping', data: {} }));
 ```
 
-## Socket.IO へ差し替え
+## Socket.IO に差し替え
 
-フロントが既に `socket.io-client`、または劣悪なネットワークで降格が要るとき。**ルームは引き続き aomex の Hub**。`@socket.io/redis-adapter` は**掛けない**——二重ブロードキャストで地獄。
+フロントが `socket.io-client` に依存している、あるいは不安定な回線での降级が必要なときだけ差し替えます。**ルームは引き続き aomex の Hub**——`@socket.io/redis-adapter` は掛けないでください。二重ブロードキャストになり、調査がつらくなります。
 
 ```bash
 pnpm add @aomex/websocket-socket-io-transport
 ```
 
-`path`、最大バッファはアプリが注入。namespace、ack、`volatile` は意図的に非公開——送信は Channel / `ws.room` の `send` に統一。CORS や ping 間隔はコンストラクタで：
+こちらも `path`、最大バッファはアプリ注入です。フレームワークは namespace、ack、`volatile` を意図的に出しません——送出は Channel / `ws.room` の `send` に統一し、二つの頭の使い方を避けます。CORS や ping 間隔はコンストラクタで：
 
 ```typescript
 import { SocketIoTransport } from '@aomex/websocket-socket-io-transport';
 
-transport: new SocketIoTransport({ // [!code focus:3]
+transport: new SocketIoTransport({ // [!code focus:4]
   cors: { origin: '*' },
   pingInterval: 25_000,
+  pingTimeout: 20_000,
 }),
 ```
 
-ブラウザは Socket.IO クライアント必須（原生 `WebSocket` では接続不可）：
+ブラウザは Socket.IO クライアント必須（ネイティブ `WebSocket` では繋がりません）：
 
 ```typescript
 import { io } from 'socket.io-client';
@@ -85,10 +87,10 @@ socket.on('echo', (data) => {
 
 ## シャットダウン時
 
-`ws.attach(app, server)` 時に WebApp にシャットダウンフック登録：シグナルで接続を切り、トランスポートを片付けるが、渡した `http.Server` 自体は**閉じない**（Server は WebApp が閉じる）。通常トランスポート用に `process.on('SIGTERM')` を重ね書きしない。
+`ws.attach(app, server)` 時点で WebApp のシャットダウンフックに登録済みです：シグナル後に接続を切り、トランスポートを片付けますが、渡した `http.Server` 自体は閉じません（Server は WebApp が閉じます）。トランスポート用に `process.on('SIGTERM')` をもう一遍書く必要は通常ありません。
 
 ## 次のステップ
 
-- [マルチインスタンス Hub](/ja/websocket/hub) — レプリカや Console からも push
-- [アプリ入口](/ja/websocket/)
-- [イベントルート](/ja/websocket/channel)
+- [マルチノード Hub](/ja/websocket/hub) —— レプリカや Console からもプッシュ
+- [アプリケーション入口](/ja/websocket/)
+- [イベントルーティング](/ja/websocket/channel)

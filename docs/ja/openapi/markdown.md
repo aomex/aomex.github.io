@@ -2,15 +2,15 @@
 outline: deep
 ---
 
-# Markdown 記述
+# Markdown 文案
 
-OpenAPI の多くの **description** フィールドは **CommonMark** としてレンダリングされる（Swagger UI / Redoc ともに解析）。aomex は独自構文を持たない：文字列に Markdown を書けば、Document に載ったあとドキュメントサイトで表示される。
+OpenAPI の多くの **description** フィールドは **CommonMark** でレンダリングされます（Swagger UI / Redoc とも）。aomex は独自構文を増やしません——文字列に Markdown を書き、Document に入れたあとドキュメントサイトが表示します。
 
-向いている内容：API の背景、認証の説明、ページングの約束、エラーコード表。`summary` は**1 行の短いタイトル**のままがよい——サイドバーや一覧は主にこちらを見る。
+向いている内容：API の背景、認証の説明、ページングの約束、エラーコード表。`summary` は**一行の短いタイトル**のままがよい——サイドバーと一覧は主にこれを見ます。
 
 ## generateOpenapi で書く
 
-サイト全体の説明は `docs.info.description`；グループ説明は `docs.tags[].description`（ルート上の tag 名と対応。詳しくは [タグ](/ja/openapi/tags)）。
+サイト全体の説明は `docs.info.description`；グループ説明は `docs.tags[].description`（ルートの tag 名と対応。 [Tags グループ分け](/ja/openapi/tags) 参照）。
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
@@ -20,6 +20,7 @@ await generateOpenapi({
   routers: './src/routers',
   app,
   docs: { // [!code focus:18]
+    openapi: '3.2.1',
     info: {
       title: 'My API',
       version: '1.0.0',
@@ -48,15 +49,32 @@ await generateOpenapi({
 });
 ```
 
-テンプレート文字列の改行は Document に入る。表・見出し・太字・インラインコードは Redoc の方が Swagger より読みやすいことが多い。リンクは通常の Markdown リンクでよい。
+テンプレート文字列の改行は Document に入ります。表・見出し・太字・行内コードは Redoc のほうが Swagger より読みやすいことが多いです。リンクは普通の Markdown リンクで構いません。
 
 ::: tip
-Console 落盤（`openapi()` / `pnpm aomex openapi`）も同じ `docs` を受け取る。フィールドはここと同じで、結果だけファイルになる。
+Console 落盤（`openapi()` / `pnpm aomex openapi`）も同じ `docs` フィールドを受け取り、違いは結果をファイルに書くことだけです。
 :::
 
 ## ルートで書く
 
-1 操作の長い説明はメソッド級 `docs.description`；`summary` は一覧用の短い文。Router 級では `deprecated` なども書け、メソッド級と浅いマージする。
+単一 operation の長い説明はメソッド級 `docs.description`；一覧用の短句は `summary`。Router 級でも `deprecated` などが書け、メソッド級と浅いマージです。ファイルごと廃止するときは `new Router` に一度付ければ、そのファイルの全 operation が UI で取り消し線になります：
+
+```typescript
+export const router = new Router({
+  prefix: '/legacy',
+  docs: {
+    tags: ['Legacy'],
+    deprecated: true,
+  },
+});
+
+router.get('/ping', {
+  docs: { summary: '旧版心跳（请改用 /v2/ping）' },
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
 
 ```typescript
 import { response, Router } from '@aomex/web';
@@ -95,7 +113,7 @@ GET /users/42
 });
 ```
 
-`response({ description })` や、バリデータの `rule.*.docs({ description })` にも短い Markdown が書ける（パラメータ説明で複雑な表は控えめに。サイドバーのスペースが限られる）。
+`response({ description })` や検証子の `rule.*.docs({ description })` にも短い Markdown が書けます（パラメータ説明に複雑な表は避け、サイドバー幅に注意）。
 
 ```typescript
 query({
@@ -109,16 +127,16 @@ query({
 
 | 場面 | 推奨 |
 | --- | --- |
-| サイドバー見出し | `summary` を使い、改行を入れない |
-| 操作説明 / リクエスト例 | `docs.description` |
+| サイドバータイトル | `summary` を使い、改行を入れない |
+| 操作説明 / サンプルリクエスト | `docs.description` |
 | サイト全体の約束 | `generateOpenapi` → `docs.info.description` |
 | グループの導入 | `docs.tags[].description` |
-| コードフェンス | テンプレート文字列内に \`\`\`；外側の TypeScript fence と衝突する場合はインデントコードブロックにする |
+| コードフェンス | テンプレート文字列内に \`\`\`；外側 TS fence と衝突するならインデントコードブロック |
 
-文案を変えたら `generateOpenapi` を再実行するか、動的 Swagger / Redoc を更新しないとレンダリング結果は変わらない。静的 `openapi.json` モードでは [OpenAPI を生成](/ja/openapi/) の手順で再出力する。
+文案を変えたら `generateOpenapi` を再実行するか、動的 Swagger / Redoc を再読込しないとレンダ結果は変わりません。静的 `openapi.json` 運用では [OpenAPI の生成](/ja/openapi/) もう一度走らせてください。
 
 ## 次のステップ
 
-- [タグ](/ja/openapi/tags)：名前の出どころ、上書きの仕方
-- [OpenAPI を生成](/ja/openapi/)：ルート走査と `app` の渡し方
+- [Tags グループ分け](/ja/openapi/tags)：名前の出所と上書き
+- [OpenAPI の生成](/ja/openapi/)：ルートスキャンと `app`
 - [Swagger UI](/ja/openapi/swagger-ui) · [Redoc UI](/ja/openapi/redoc-ui)：Markdown のプレビュー

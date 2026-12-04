@@ -4,9 +4,9 @@ outline: deep
 
 # Mongoose
 
-A common pain in MongoDB projects: **one validation set for HTTP input, another hand-written Mongoose Schema**—change a field and both drift. `defineMongooseModel` builds a Mongoose Schema from the same `rule` chains as routes, and extends ObjectId / Decimal128 validation—this page ties model definition, HTTP wiring, and type expectations together.
+Mongo projects often duplicate validation: HTTP rules vs hand-written Mongoose schemas. `defineMongooseModel` builds Mongoose Schema from the same `rule` chains as routes, with ObjectId / Decimal128 helpers—this page ties model, HTTP, and types together.
 
-Complex indexes, Mongoose middleware, and fields that exist only in the DB still need to be filled in on the model or route `response`; anything the bridge package does not cover goes back to Mongoose.
+Indexes, middleware, DB-only fields still belong in the model or route `response`; the bridge does not replace all of Mongoose.
 
 ## defineMongooseModel
 
@@ -18,8 +18,8 @@ pnpm add @aomex/mongoose mongoose
 import { rule } from '@aomex/common';
 import { defineMongooseModel } from '@aomex/mongoose';
 
-export const User = defineMongooseModel('users', { // [!code highlight]
-  schemas: {
+export const User = defineMongooseModel('users', {
+  schemas: { // [!code focus:8]
     name: rule.string(),
     email: rule.email(),
     profile: {
@@ -27,11 +27,16 @@ export const User = defineMongooseModel('users', { // [!code highlight]
     },
   },
   timestamps: true,
+  versionKey: false,
   indexes: [{ fields: { email: 1 }, unique: true }],
 });
 ```
 
-Mongo-specific rules need a side-effect import first (adjust the path for your project entry):
+Keep optimistic lock but rename column: `versionKey: 'version'` maps `__v` semantics.
+
+With `versionKey: false`, no `__v`; with default, strip in JSON via `formatMongoResult` below.
+
+Register Mongo rules (adjust import path):
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -41,12 +46,12 @@ rule.mongoObjectId();
 rule.mongoDecimal128();
 ```
 
-Typical layering (this package is **not** middleware):
+Typical layout (not middleware):
 
-1. models/user.ts — defineMongooseModel
-2. schemas/user.schema.ts — shared input / output schemas
-3. routers/user.ts — body / response reference the schema or field table
-4. web.ts — normal WebApp + routers
+1. `models/user.ts` — `defineMongooseModel`
+2. `schemas/user.schema.ts` — shared in/out
+3. `routers/user.ts` — `body` / `response`
+4. `web.ts` — `WebApp` + routers
 
 ```typescript
 import { body, response } from '@aomex/web';
@@ -54,7 +59,7 @@ import { userBodySchema } from '@/schemas/user.schema';
 
 router.post('/users', {
   mount: [body(userBodySchema)], // [!code highlight]
-  response: { content: { /* public DTO—do not leak DB-only fields by default */ } },
+  response: { content: {/* public DTO—hide DB-only fields */} },
   action: async (ctx) => {
     await User.create(ctx.body);
     ctx.send({ ok: true });
@@ -62,18 +67,51 @@ router.post('/users', {
 });
 ```
 
-`defineMongooseModel` returns a standard Mongoose Model with **input/output** inference—hovering document fields on create/query often lines up with the `rule` chain. Nested bare objects in `schemas` are folded into object validators automatically, same style as route `body({ ... })`. `rule.mongoObjectId()` and similar only appear on `rule` **after** `import '@aomex/mongoose'`; otherwise types and runtime diverge (forgetting the side-effect import skips registration). There is also `formatMongoResult`: reshape query results into a more JSON-friendly form (e.g. `_id`, Decimal)—use the package export and type hints.
+Returns a standard Mongoose Model with input/output inference aligned to rules. Nested plain objects become object validators like route `body({ ... })`. Import `@aomex/mongoose` **before** `rule.mongoObjectId()` or types/runtime miss registration.
 
-## Model fields vs public DTOs
+### Output with `formatMongoResult`
 
-Fields in `schemas` become Validators (nested bare objects fold into object validators). `indexes`, `timestamps`, `versionKey`, and other SchemaOptions pass through to Mongoose—unique compound indexes, pre hooks, and anything validators cannot cover stay on the model layer.
+`formatMongoResult` shapes `find` / `findOne` docs or lean rows for `ctx.send`: `ObjectId` / `Decimal128` → strings, drops `__v`; default renames `_id` → `id`. Second arg `true` also drops `id` and timestamp fields—good for list APIs.
 
-Do not `ctx.send` a raw Mongoose document: sensitive or DB-only fields leak. Use `response({ content })` on the route or an explicit pick into a DTO.
+```typescript
+import { Router } from '@aomex/web';
+import { formatMongoResult } from '@aomex/mongoose';
+import { User } from '@/models/user';
 
-Unlike [Prisma](/en/plugins/prisma): this is Mongoose + Mongo, no `prisma generate` artifacts. Defining only the model while routes still hand-write another shape means field changes still hit two places—defeating the shared-`rule` goal.
+export const router = new Router();
+
+router.get('/users/:id', {
+  action: async (ctx) => {
+    const doc = await User.findById(ctx.params.id);
+    if (!doc) {
+      return ctx.throw(404, 'User not found');
+    }
+    const row = formatMongoResult(doc); // [!code highlight]
+    ctx.send(row);
+  },
+});
+
+router.get('/users', {
+  action: async (ctx) => {
+    const list = await User.find().limit(20).lean();
+    const rows = formatMongoResult(list, true); // [!code highlight]
+    ctx.send({ items: rows });
+  },
+});
+```
+
+Sensitive fields still need `response({ content })` or explicit pick—not a business DTO by itself.
+
+## Model fields vs public DTO
+
+`schemas` → Validator; nested objects auto-wrap. `indexes`, `timestamps`, `versionKey`, other `SchemaOptions` pass through.
+
+Do not `ctx.send` raw documents—use `response({ content })` or pick.
+
+Unlike [Prisma](/en/plugins/prisma)—no `prisma generate`. Model-only + hand-written route shapes defeat shared `rule`.
 
 ## Related
 
-- How custom Mongo rules are built: [Custom validators](/en/advanced/validator) (same pattern as mongoObjectId)
-- HTTP input: [Request body](/en/web/body)
-- Validator list: [builtins](/en/validators/builtins)
+- Custom Mongo rules: [Custom validator](/en/advanced/validator)
+- HTTP body: [Request body](/en/web/body)
+- Builtins: [builtins](/en/validators/builtins)

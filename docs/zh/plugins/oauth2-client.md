@@ -191,13 +191,130 @@ onProfile: async ({ token, oidc, ctx }) => {
 登录后业务自己存 `refresh_token`；过期前在 Service 里对 `this.oauth` 调 `refresh`。可选 `scope`（只能缩小，不能扩大）。退出或废票时调 `revoke`（需配置 `revocationEndpoint`；OIDC 未手写时会尝试 discovery 的 `revocation_endpoint`；纯 OAuth2 常需手写该 URL）。
 
 ```typescript
-const tokens = await this.oauth.refresh(storedRefreshToken);
+// 刷新时缩小 scope（只能减不能增）
+const tokens = await this.oauth.refresh(storedRefreshToken, {
+  scope: ['profile'],
+});
 await this.oauth.revoke(tokens.access_token, {
   tokenTypeHint: 'access_token',
 });
 ```
 
-构造时还会常动这几项：`redirectUri` 可写固定字符串，或 `(ctx) => string` 按请求 origin 拼（多域名）；`clientSecret` 也可是 `() => string | Promise<string>`（如 Apple 动态 JWT）；`pkce` 默认 `true`（S256），极少数旧端点才关；换票凭证默认放 body，Spotify 等要用 `tokenAuth: 'basic'`；`stateTtl` 默认 `'10 minutes'`；额外授权 query 用 `authorizationParams`（不覆盖必要字段）。
+## 构造时常改选项
+
+下面几项都在 `new OAuth2Client({ ... })`（或预设子类）里配。`redirectUri` 可以是固定字符串，也可以是 `(ctx) => string`，多域名时按 `ctx.request.origin` 拼回调最省事。
+
+### Spotify 一类：Basic 换票 + 授权 query
+
+Spotify 换票要求 `Authorization: Basic …`，要把 `tokenAuth` 设为 `'basic'`。`pkce` 默认 `true`（S256）；对方不支持 PKCE 时再显式 `pkce: false`。`stateTtl` 控制 state 在 `store` 里的存活时间，默认 `'10 minutes'`；登录流程慢的可加长，例如 `'15 minutes'`。`authorizationParams` 会原样附加到授权 URL 的 query，**不能**覆盖 `client_id`、`redirect_uri`、`response_type`、`state` 等必要字段。
+
+```typescript
+import { Service } from '@aomex/common';
+import type { WebContext } from '@aomex/web';
+import { OAuth2Client } from '@aomex/oauth2-client';
+import { cache } from '@/cache';
+
+export default class SpotifyService extends Service {
+  protected readonly oauth = new OAuth2Client({ // [!code focus:16]
+    authorizationEndpoint: 'https://accounts.spotify.com/authorize',
+    tokenEndpoint: 'https://accounts.spotify.com/api/token',
+    clientId: process.env.SPOTIFY_CLIENT_ID!,
+    clientSecret: process.env.SPOTIFY_CLIENT_SECRET!,
+    redirectUri: (ctx) => {
+      return `${ctx.request.origin}/oauth/spotify/callback`;
+    },
+    scopes: ['user-read-email', 'user-read-private'],
+    store: cache,
+    tokenAuth: 'basic',
+    stateTtl: '15 minutes',
+    authorizationParams: {
+      show_dialog: 'true',
+    },
+    onProfile: async ({ token }) => {
+      const res = await fetch('https://api.spotify.com/v1/me', {
+        headers: { Authorization: `Bearer ${token.access_token}` },
+      });
+      return res.json();
+    },
+  });
+
+  oauthRedirect(ctx: WebContext) {
+    return this.oauth.redirect(ctx);
+  }
+
+  oauthCallback(ctx: WebContext) {
+    return this.oauth.callback(ctx);
+  }
+}
+```
+
+### 动态 `clientSecret`
+
+`clientSecret` 除了静态字符串，还可以写成异步工厂 `() => string | Promise<string>`——Sign in with Apple 等需要按时签发 JWT 当密钥时用这个形态：
+
+```typescript
+protected readonly oauth = new OAuth2Client({
+  authorizationEndpoint: 'https://appleid.apple.com/auth/authorize',
+  tokenEndpoint: 'https://appleid.apple.com/auth/token',
+  clientId: process.env.APPLE_CLIENT_ID!,
+  clientSecret: async () => {
+    return signAppleClientSecret();
+  },
+  redirectUri: 'https://app.example.com/oauth/apple/callback',
+  scopes: ['name', 'email'],
+  store: cache,
+  onProfile: async ({ token }) => {
+    /* … */
+    return {};
+  },
+});
+```
+
+### 纯 OAuth2：手写吊销端点
+
+没有 OIDC discovery 时，`revoke` 不会自动找到吊销 URL，要在构造参数里写 `revocationEndpoint`（RFC 7009）：
+
+```typescript
+protected readonly oauth = new OAuth2Client({ // [!code focus:11]
+  authorizationEndpoint: 'https://idp.example.com/oauth/authorize',
+  tokenEndpoint: 'https://idp.example.com/oauth/token',
+  revocationEndpoint: 'https://idp.example.com/oauth/revoke',
+  clientId: process.env.IDP_CLIENT_ID!,
+  clientSecret: process.env.IDP_CLIENT_SECRET!,
+  redirectUri: (ctx) => {
+    return `${ctx.request.origin}/oauth/callback`;
+  },
+  scopes: ['profile'],
+  store: cache,
+  onProfile: async ({ token, ctx }) => {
+    const res = await fetch('https://idp.example.com/userinfo', {
+      headers: { Authorization: `Bearer ${token.access_token}` },
+    });
+    return res.json();
+  },
+});
+```
+
+### 覆盖 OIDC discovery
+
+默认只写 `oidc.issuer` 就会拉 `/.well-known/openid-configuration`。自建 IdP、测试环境或 discovery 与真实验签不一致时，可用 `jwksUri`、`expectedIssuer` 覆盖：
+
+```typescript
+protected readonly oauth = new OAuth2Client({ // [!code focus:10]
+  clientId: process.env.OIDC_CLIENT_ID!,
+  clientSecret: process.env.OIDC_CLIENT_SECRET!,
+  redirectUri: (ctx) => {
+    return `${ctx.request.origin}/oauth/callback`;
+  },
+  scopes: ['openid', 'email'],
+  store: cache,
+  oidc: {
+    issuer: 'https://accounts.example.com',
+    jwksUri: 'https://accounts.example.com/.well-known/jwks.json',
+    expectedIssuer: 'https://accounts.example.com/',
+  },
+});
+```
 
 ::: warning
 `callback` 只接受授权码流（`code` + `state`）。回调里若带隐式 / 混合流的 `id_token` 或 `token` query，会清掉 state 并抛错。用户取消授权时授权服务器常带 `error`（如 `access_denied`），校验并消费 state 后抛错——路由里自行决定提示文案。Apple 等厂商可能是 **POST form_post**，以对应预设 README 为准。

@@ -106,7 +106,14 @@ const document = await generateOpenapi({
   app, // [!code highlight]
   docs: {
     openapi: '3.2.1',
-    info: { title: 'My API', version: '1.0.0' },
+    info: {
+      title: 'My API',
+      version: '1.0.0',
+      description: '对外 HTTP API；鉴权与分页约定见各 tag 说明。',
+      termsOfService: 'https://example.com/terms',
+      contact: { name: 'API 支持', email: 'api@example.com' },
+      license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
+    },
   },
   fix: (doc) => {
     doc.servers = [{ url: 'https://api.example.com' }];
@@ -139,6 +146,24 @@ response({
   contentType: 'text/csv', // [!code highlight]
   content: rule.string(),
   description: '导出 CSV',
+});
+```
+
+要给对接方固定示例值、或文档里标响应头时，在同一 `response()` 里写 `example` / `headers`（不影响运行时，只进 OpenAPI）：
+
+```typescript
+import { rule } from '@aomex/common';
+import { response } from '@aomex/web';
+
+response({
+  statusCode: 200,
+  description: '创建成功，Location 指向详情',
+  content: { id: rule.int(), name: rule.string() },
+  headers: {
+    Location: rule.string(),
+    'X-Request-Id': rule.string(),
+  },
+  example: { id: 42, name: 'Ada' },
 });
 ```
 
@@ -194,7 +219,10 @@ router.get('/openapi.json', {
       // [!code highlight]
       routers: './src/routers',
       app,
-      docs: { openapi: '3.2.1' },
+      docs: {
+        openapi: '3.2.1',
+        info: { title: 'My API', version: '1.0.0' },
+      },
     });
     ctx.send(document);
   },
@@ -277,7 +305,7 @@ openapi({
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | CI 每次构建归档契约     | `openapi()` + `pnpm aomex openapi`                                                                                                                                                   |
 | 改完路由本地更新文件    | 同上，手动跑一遍                                                                                                                                                                     |
-| 运行时按请求吐最新 JSON | Web 路由调 `generateOpenapi({ routers, app })`                                                                                                                                       |
+| 运行时按请求吐最新 JSON | Web 路由调 `generateOpenapi({ routers, app, docs: { openapi, info } })`（`docs.openapi` 必填）                                                                                         |
 | 开发期点开试调          | 先看 [怎么选文档 UI](/zh/openapi/choose-ui)，再挂 [Swagger](/zh/openapi/swagger-ui) / [Redoc](/zh/openapi/redoc-ui) / [Scalar](/zh/openapi/scalar-ui) 读落盘或动态 `generateOpenapi` |
 
 落盘和运行时动态吐 `/openapi.json` 不是一回事：高频在线扫描费 CPU，生产文档站多数用落盘 + 静态或 UI 插件读文件。

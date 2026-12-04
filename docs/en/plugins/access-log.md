@@ -4,9 +4,9 @@ outline: deep
 
 # Access log
 
-Want to see “who hit which HTTP route and how long it took” inside the app? Use `httpAccessLog()` from `@aomex/access-log`. One line when the request finishes.
+Want “who hit which route and how long” inside the app? Use `httpAccessLog()` from `@aomex/access-log`. One line when the request finishes.
 
-**Prefer Nginx `access_log` in production** (or the gateway’s built-in log). This package fits local development, no reverse proxy, and cases where the line must include **userId / tenant / traceId**—fields you only have after entering Node.
+**Prefer Nginx `access_log` in production** (or the gateway’s built-in log). This package fits local development, no reverse proxy, and lines that must include **userId / tenant / traceId**—only available inside Node.
 
 ```bash
 pnpm add @aomex/access-log
@@ -14,7 +14,7 @@ pnpm add @aomex/access-log
 
 ## Mount before routers
 
-Put `httpAccessLog()` **before** `routers`. After the onion finishes, one line is written; 404 and validation 400 still count. Mount too late and duration / early exits will not match the “full site audit” you want.
+Put `httpAccessLog()` **before** `routers`. After the full onion, one line is written; 404 and validation 400 still count. Mount too late and duration / early exits will not match a full-site audit.
 
 ```typescript
 import { httpAccessLog } from '@aomex/access-log';
@@ -32,15 +32,15 @@ const app = new WebApp({
 });
 ```
 
-With no options, lines go to the console in a combined-ish style: ip, method, url, statusCode, duration, contentLength. Mount it for local direct access; add [Response time](/en/plugins/response-time) when you chase slow routes.
+With no options, default console output is combined-ish: ip, method, url, statusCode, duration, contentLength. Mount for local direct access; add [Response time](/en/plugins/response-time) when chasing slow routes.
 
 ::: warning
-Mounted **after** routers, full-chain duration and early-exit 404s may not match a “full site audit.”
+Mounted **after** routers, full-chain duration and early-exit 404s may not match a full-site audit.
 :::
 
-## Format and write to a file
+## Format and file transport
 
-To align field order with ELK / Loki, or write to a file, use `format` + `transports`. Prefer composing `format` from `HttpAccessLogToken` instead of hand-typed placeholders that are easy to mistype.
+Align field order with ELK / Loki or write to disk with `format` + `transports`. Prefer `HttpAccessLogToken` in `format` over hand-typed placeholders.
 
 ```typescript
 import { HttpAccessLogToken, httpAccessLog } from '@aomex/access-log';
@@ -59,11 +59,21 @@ httpAccessLog({
 });
 ```
 
-Empty `transports` or `disabled: true` turns access logging off. With Nginx in production, **prefer** the gateway `access_log`; only open app-layer disk / collectors when you need custom tokens or there is no reverse proxy—and keep them separate from business logs.
+When Nginx already logs or you want app access log off—either pattern skips all lines (`next()` only):
+
+```typescript
+httpAccessLog({ transports: [] });
+```
+
+```typescript
+httpAccessLog({ disabled: true });
+```
+
+With Nginx in production, **prefer** gateway `access_log`; enable app-layer file / collector only for custom tokens or no reverse proxy—and separate from business logs.
 
 ## Add userId
 
-The line is written **after** `await next()`, so `ctx.auth` hung by inner auth is usually readable. Use `customTokens` to inject business fields into `format`; the callback receives the full `WebContext`.
+The line is written **after** `await next()`, so inner auth often populated `ctx.auth`. Use `customTokens` in `format`; callbacks receive full `WebContext`.
 
 ```typescript
 httpAccessLog({
@@ -76,12 +86,12 @@ httpAccessLog({
 });
 ```
 
-Often paired with [Response time](/en/plugins/response-time): `X-Response-Time` for clients / gateways, duration in the log for collectors.
+Often paired with [Response time](/en/plugins/response-time): `X-Response-Time` for clients/gateway, duration in logs for analytics.
 
-Access logs are for traffic and latency—**not** the only audit for sensitive actions. Orders and permission changes still belong in business logs or an audit table.
+Access logs show traffic and latency—**not** the sole audit for sensitive actions (orders, permission changes)—use business logs or audit tables.
 
-## Next
+## Next steps
 
 - Response header timing: [Response time](/en/plugins/response-time)
-- WebSocket connection / message access logs: [Access log (WebSocket)](/en/websocket/access-log)
-- Levelled sinks / requestId: [Logger](/en/core/logger)
+- WebSocket access log: [Access log (WebSocket)](/en/websocket/access-log)
+- Levels / requestId: [Logger](/en/core/logger)

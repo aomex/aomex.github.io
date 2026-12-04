@@ -4,19 +4,19 @@ outline: deep
 
 # Kafka
 
-This page walks you through a full loop: order placed → publish → a billing process consumes and handles it. Producers and consumers share one topic contract. The Web process only `produce`s; a Console command `consume`s. The producer connects on first send; the consumer joins a group only when you start consuming; shutdown disconnects for you.
+This page runs the full loop: order succeeds → publish → billing process consumes. One topic contract shared both sides; Web only `produce`s; Console `consume`s. Producer connects on first send; consumer joins a group when you start consuming; framework disconnects on shutdown.
 
-Install the package. You’ll also need the project’s [Logger](/en/core/logger) and [Services](/en/core/service) (`combineServices`).
+Install the package—you also need [Logger](/en/core/logger) and [Service layer](/en/core/service) (`combineServices`).
 
 ```bash
 pnpm add @aomex/kafka
 ```
 
-Have Kafka listening locally (for example `127.0.0.1:9092`). Production usually pre-creates topics; locally you can turn on `allowAutoTopicCreation` in the service options.
+Run Kafka locally (e.g. `127.0.0.1:9092`). Production usually pre-creates topics; locally enable `allowAutoTopicCreation` in service options if you want auto-create.
 
 ## Register the Kafka service first
 
-`createKafkaService` returns a zero-arg class for `combineServices`. You need brokers, a `clientId` (shows up in broker logs so you can tell apps apart), and the **same** `logger` instance as WebApp / ConsoleApp (import from `@/services/logger.service`—see [Logging](/en/core/logger)). Consumer `ctx.logger` is that instance:
+`createKafkaService` returns a zero-arg class for `combineServices`. Required: brokers, `clientId` (shows in broker logs), and the **same** `logger` as WebApp / ConsoleApp (`@/services/logger.service`, [Logger](/en/core/logger))—consumer `ctx.logger` is it:
 
 ```typescript
 // src/services/kafka.service.ts
@@ -40,11 +40,11 @@ export const services = await combineServices({
 });
 ```
 
-Use `() => import(...)` for lazy loading: the module loads and `onInit` runs only on the first `await services.kafka`. The producer connects on the first `produce`; the consumer joins a group only on `consume`—a Web-only, produce-only process never joins a group, and cold start stays lighter.
+`() => import(...)` lazy-loads: first `await services.kafka` loads module and runs `onInit`. Producer connects on first `produce`; consumer joins on `consume`—Web-only producers never join a group, lighter cold start.
 
-## Then declare the topic contract
+## Declare the topic contract
 
-With the service in place, add the field list that producers and consumers share—otherwise one side sends `amount` as a number and the other reads a string. One file per topic under `src/topics/`, ending in `.topic.ts`:
+Shared field table for produce and consume—or one side sends `amount` and the other treats it as string. One file per topic under `src/topics/`, suffix `.topic.ts`:
 
 ```typescript
 // src/topics/order-created.topic.ts
@@ -57,11 +57,11 @@ export const orderCreatedTopic = defineKafkaTopic('order.created', { // [!code f
 });
 ```
 
-Topic names may only use letters, digits, `.`, `_`, `-`, at most 249 characters, and not `.` / `..`. Payloads default to JSON—don’t put `Date`, `bigint`, or `Buffer` in the rule; the type system rejects them. Never `new KafkaTopic`; always `defineKafkaTopic`.
+Topic names: letters, digits, `.`, `_`, `-` only; max 249 chars; not `.` / `..`. JSON payloads by default—no `Date` / `bigint` / `Buffer` in rules. Always `defineKafkaTopic`, never `new KafkaTopic`.
 
-## Produce from a route
+## Produce from routes
 
-After a successful order, call `services.kafka.produce`. `value` must match the topic rule; TypeScript catches bad fields. By then `ctx.body` is already validated, so you can pass it through:
+On order success call `services.kafka.produce`. `value` must match topic rules; `ctx.body` is already validated:
 
 ```typescript
 // src/routers/order.router.ts
@@ -94,15 +94,49 @@ router.post('/orders', {
 });
 ```
 
-`partitionKey` is optional: same key → same partition, so one order’s messages stay ordered. Put tracing metadata outside the business JSON in `headers` (string keys and values); the consumer reads it from `ctx.meta.headers`.
+Optional `partitionKey`: same key → same partition, per-order ordering.
 
-Use `produceMany` for a batch (grouped by topic); an empty array returns immediately. Both APIs return broker receipts; with `acks: 0` the array is empty.
+### Message headers
 
-Start Web and `POST /orders` once—this only checks that publish works. Without a consumer yet, messages wait on the topic for the next step.
+Tracing ID, schema version—use `headers` (string map), not business JSON; consumer reads `ctx.meta.headers`. Headers count toward `maxMessageBytes`.
 
-## Register how to handle them
+```typescript
+await services.kafka.produce({ // [!code focus:9]
+  topic: orderCreatedTopic,
+  value: { orderId, amount },
+  partitionKey: orderId,
+  headers: {
+    'trace-id': ctx.request.headers['x-request-id'] ?? crypto.randomUUID(),
+    'schema-version': '1',
+  },
+});
+```
 
-Same shape as routing: `new KafkaConsumer({ groupId })`, then `on(topic, { action })`. Prefer `src/consumers/` and import topics from the `.topic.ts` files above:
+### Multiple records
+
+Same request, multiple messages—`produceMany` (grouped by topic); empty array returns immediately. Returns broker ack list.
+
+```typescript
+await services.kafka.produceMany([ // [!code focus:12]
+  {
+    topic: orderCreatedTopic,
+    value: { orderId: 'a1', amount: 99 },
+    partitionKey: 'a1',
+  },
+  {
+    topic: orderCreatedTopic,
+    value: { orderId: 'b2', amount: 120 },
+    partitionKey: 'b2',
+    headers: { 'batch-id': '2024-12-01' },
+  },
+]);
+```
+
+Start Web, `POST /orders` once—publish only. Without consumers, messages wait on the topic.
+
+## Register handlers
+
+Mirror routes: `new KafkaConsumer({ groupId })`, then `on(topic, { action })`. Prefer `src/consumers/`, import from `.topic.ts`:
 
 ```typescript
 // src/consumers/order-created.consumer.ts
@@ -112,27 +146,47 @@ import { orderCreatedTopic } from '@/topics/order-created.topic';
 export const consumer = new KafkaConsumer({ groupId: 'billing' }); // [!code focus:9]
 consumer.on(orderCreatedTopic, {
   action: async (ctx) => {
-    // ctx.value.orderId / amount are validated types
+    // ctx.value.orderId / amount validated
     ctx.logger.info(`book ${ctx.value.orderId} ${ctx.value.amount}`);
   },
 });
 ```
 
-Consumers with the same `groupId` share partitions. `ctx.value` is already validated; `ctx.logger` is the instance you passed to `createKafkaService`.
+Same `groupId` shares partitions. `ctx.value` validated; `ctx.logger` is your service logger.
 
-`ctx.meta` collects the Kafka position and metadata for this message: `topic` is its topic name, `partitionId` its partition number, `offset` its position within that partition (a string, to avoid losing precision for large integers), `timestamp` the broker-provided timestamp in milliseconds (a string), `partitionKey` the key used when producing the message (`null` if none was set), and `headers` the message headers (an empty object when absent; if a header has multiple values, only the last is kept). For example, read a producer-supplied trace ID with `ctx.meta.headers['trace-id']`.
+`ctx.meta`: `topic`, `partitionId`, `offset` (string), `timestamp` (ms string), `partitionKey` (or `null`), `headers` (empty object if none; duplicate header names keep last). Trace: `ctx.meta.headers['trace-id']`.
 
-`ctx.recordKey` is a stable identifier on the top-level `ctx`, formatted as `groupId:topic:partitionId:offset` (for example, `billing:order.created:0:9`). The group ID, topic, and offset are URL-encoded, so separators inside those values do not make the segments ambiguous. Retrying the same record in the same consumer group yields the same key, making it useful for log correlation or idempotent deduplication. It is not a business order ID or a `partitionKey`; a different consumer group gets a different `recordKey`.
+`ctx.recordKey`: `groupId:topic:partitionId:offset` (e.g. `billing:order.created:0:9`)—encoded segments, stable for retries/idempotency logs—not business id or `partitionKey`; different groups get different keys.
 
-Topic names can’t repeat on one instance. To skip a topic in some environments, set `disabled: true` on `on`.
+No duplicate topic names on one instance. Skip a topic with `disabled: true` on `on`:
+
+```typescript
+import { orderCreatedTopic } from '@/topics/order-created.topic';
+import { orderShippedTopic } from '@/topics/order-shipped.topic';
+
+export const consumer = new KafkaConsumer({ groupId: 'billing' });
+
+consumer.on(orderCreatedTopic, {
+  action: async (ctx) => {
+    ctx.logger.info(`book ${ctx.value.orderId}`);
+  },
+});
+
+consumer.on(orderShippedTopic, {
+  disabled: process.env.NODE_ENV === 'test', // [!code highlight]
+  action: async (ctx) => {
+    ctx.logger.info(`ship ${ctx.value.orderId}`);
+  },
+});
+```
 
 ::: warning
-`consume` runs until shutdown or failure—**do not** call it from an HTTP action; the request will hang. Put it in a Console command next.
+`consume` runs until shutdown or failure—**never** in HTTP actions; requests hang. Use Console next.
 :::
 
-## Run it from a Console command
+## Run via Console command
 
-Add a command and hand the consumers directory to `consume`. Exported `KafkaConsumer` instances in that directory are merged; they must share one `groupId` for a single `consume` call:
+Command passes consumer directory to `consume`. Exported `KafkaConsumer`s merge; one `groupId` per `consume` call:
 
 ```typescript
 // src/commanders/kafka.commander.ts
@@ -149,27 +203,38 @@ commander.create('consume', { // [!code focus:6]
 });
 ```
 
-Make sure ConsoleApp mount already has `commanders('./src/commanders')` (scaffolds usually do), then:
+Ensure `commanders('./src/commanders')` on ConsoleApp, then:
 
 ```bash
 aomex kafka:consume
 ```
 
-In another terminal `POST /orders` again—you should see the billing process log the booking line. The next offset commits only after the handler returns (at-least-once). If `action` throws, nothing is committed and the `consume` Promise rejects—exit as a failure, fix, and restart so you don’t silently skip ahead.
+Another terminal `POST /orders`—billing logs booking. Offset commits after handler returns (at-least-once); throw → no commit, `consume` rejects—exit failed, fix, restart.
 
-With no committed offset, the default is **latest** (only messages after start). To backfill:
+No committed offset: default **latest**. Backfill:
 
 ```typescript
 await services.kafka.consume('./src/consumers', { fromBeginning: true });
 ```
 
-Existing commits still resume from the committed position. You can also pass one instance or an array instead of a directory.
+Committed offsets ignore `fromBeginning`. Pass single `KafkaConsumer` or array—same `groupId` in array:
 
-That’s the minimum working path. The rest is only when you need it.
+```typescript
+import { consumer as billingConsumer } from '@/consumers/order-created.consumer';
+import { consumer as notifyConsumer } from '@/consumers/notify.consumer';
+
+commander.create('consume-inline', {
+  action: async () => {
+    await services.kafka.consume([billingConsumer, notifyConsumer]); // [!code highlight]
+  },
+});
+```
+
+Minimum path done. Below is optional depth.
 
 ## Shared logic across topics
 
-When several topics need tracing before business code, use `middleware.kafka` (or `middleware.mixin`). `mount` on `createKafkaService`, `KafkaConsumer`, and per-topic `on` accepts **only** those two—not Web or Console middleware. Order: service → consumer group → topic.
+Several topics need tracing before business code—`middleware.kafka` or `middleware.mixin`. `createKafkaService`, `KafkaConsumer`, per-topic `on` `mount` accept **only these**—not Web/Console middleware. Order: service → group → topic.
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -193,11 +258,11 @@ consumer.on(orderCreatedTopic, {
 });
 ```
 
-Always `await next()` or `action` never runs. One instance can’t `consume` in parallel; create another service for a second group. More on middleware: [Middleware](/en/core/middleware).
+`await next()` or `action` never runs. One parallel `consume` per instance—second group needs another `createKafkaService`. More: [Middleware](/en/core/middleware).
 
-## Connect to production
+## Production cluster
 
-Plain local brokers need no extra options. For TLS / credentials, add them on the factory (certs and keys: PEM string, Buffer, or arrays; `aws` SASL is unsupported):
+Plain local brokers need nothing extra. TLS / SASL on the factory (certs PEM string, Buffer, or arrays; `aws` mechanism unsupported):
 
 ```typescript
 import { logger } from '@/services/logger.service';
@@ -215,13 +280,49 @@ export default createKafkaService({
 });
 ```
 
-Other knobs live in the same place when you need them: `allowAutoTopicCreation` (handy locally), `sessionTimeout` / `heartbeatInterval` (`DurationInput` like `'30s'`; heartbeat must be less than session timeout), `maxMessageBytes` (default 1 MiB; oversize is rejected on send and consume). Idempotent producers are on by default, which requires `acks: -1`; if you set `acks` to `1` or `0`, turn `idempotent` off too.
+JSON default. Site-wide codec: `encode` / `decode` pair; `encode` still limited by `maxMessageBytes`.
 
-Payloads default to JSON. Swap formats site-wide with `encode` / `decode`; `encode` output still counts toward `maxMessageBytes`.
+### Producer and consumer timeouts / size
+
+Same factory level as `brokers` / `clientId` / `logger`:
+
+| Option | Purpose | Default / notes |
+| --- | --- | --- |
+| `allowAutoTopicCreation` | Broker auto-creates topics | Default `false`; local `true` ok |
+| `sessionTimeout` | Consumer group session | Default `'30s'`, `DurationInput` |
+| `heartbeatInterval` | In-flight heartbeat | Default `min(3s, sessionTimeout/3)`; must be **less than** session timeout |
+| `maxMessageBytes` | Value + key + headers cap | Default 1 MiB; oversize rejected |
+| `idempotent` + `acks` | Idempotent producer | Default `idempotent: true`, `acks: -1`; `acks` `1`/`0` requires `idempotent: false` |
+
+```typescript
+export default createKafkaService({ // [!code focus:11]
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  allowAutoTopicCreation: true,
+  sessionTimeout: '45s',
+  heartbeatInterval: '10s',
+  maxMessageBytes: 2 * 1024 * 1024,
+  idempotent: true,
+  acks: -1,
+});
+```
+
+Leader-only ack without replicas—disable idempotency or validation throws:
+
+```typescript
+export default createKafkaService({
+  brokers: ['kafka.example.com:9092'],
+  clientId: 'shop-fast-ack',
+  logger,
+  idempotent: false,
+  acks: 1,
+});
+```
 
 ## Next steps
 
-- Wiring services into the app: [Services](/en/core/service)
-- Console commands: [Commander](/en/console/commander)
-- Shared Logger: [Logging](/en/core/logger)
-- Topic field validation: [Validators](/en/validators/)
+- Wire services: [Service layer](/en/core/service)
+- Console commands: [Command routing](/en/console/commander)
+- Logger: [Logger](/en/core/logger)
+- Topic validation: [Validators](/en/validators/)

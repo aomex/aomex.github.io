@@ -118,7 +118,7 @@ function ensureReady() {
 }
 ```
 
-Разовое подключение (скрипт старта, top-level модуля) — `await registerLifecycle({ … })`. Возвращаемая функция **снимает регистрацию** досрочно (после shutdown/отмены — no-op). При сбое `onInit` в очередь destroy не попадаете. Rate limit и плагины используют те же хуки — обычно не дублируйте с бизнес-стороны.
+Разовое подключение (скрипт старта, top-level модуля) — `await registerLifecycle({ … })`. Возвращается **Promise завершения `onInit`**; при ошибке `onInit` промис отклоняется и **`onDestroy` не регистрируется**. `onDestroy` вызывается только при shutdown `WebApp` / `ConsoleApp` — отдельного API «снять регистрацию» нет. Если `onInit` упал и нужно повторить, сбросьте защёлку через `ready ??= registerLifecycle(…).catch(…)` и подключайтесь снова. Rate limit и плагины используют те же хуки — обычно не дублируйте с бизнес-стороны.
 
 Классы уже в `combineServices` живут на `onInit` / `onDestroy` без лишнего `registerLifecycle`.
 

@@ -32,12 +32,12 @@ Beyond `Number.MAX_SAFE_INTEGER` use [bigint](./bigint); for money or rates use 
 import { rule } from '@aomex/common';
 
 rule.int().min(1).default(1);
-rule.int().min(0, false); // must be > 0
+rule.int().min(0, false); // must be > 0; 0 itself fails
 ```
 
 ### max(n, inclusive?: boolean)
 
-**When to use:** `pageSize` cap, batch ID limits.
+**When to use:** cap `pageSize`, limit batch ID count.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -45,11 +45,11 @@ import { rule } from '@aomex/common';
 rule.int().min(1).max(100).default(20);
 ```
 
-Same semantics as [`number.min` / `number.max`](./number), plus integer requirement.
+Same semantics as [`number.min` / `number.max`](./number); this rule additionally requires integers.
 
 ### strict(is?: boolean)
 
-**When to use:** JSON body already has `number`; **usually avoid on query** or `'1'` fails.
+**When to use:** pure JSON body already has numbers; **usually leave off for query** or `'1'` strings fail.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -59,7 +59,7 @@ rule.int().strict();
 ```
 
 ::: warning
-Turning on `strict()` for pagination query is a common footgun—string page numbers stop working.
+Turning on `strict()` for pagination query is a common foot-gun—string page numbers will not pass.
 :::
 
-For shared chains see [Common chains](../chain); [number](./number) for decimals, [bigint](./bigint) for huge ints, [decimal](./decimal) for money.
+For shared chaining see [Common chains](../chain); [number](./number) (decimals), [bigint](./bigint) (very large integers), [decimal](./decimal) (money).

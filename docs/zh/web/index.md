@@ -366,13 +366,13 @@ const app = new WebApp({
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   envelope: {
-    // [!code focus:8]
+    // [!code focus:9]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    // description: '统一业务外壳',
+    description: '统一业务外壳：success 表示成败，statusCode 为应用层状态码，data 为载荷',
   },
   mount: [
     formatError({

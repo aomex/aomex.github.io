@@ -94,9 +94,43 @@ router.post('/orders', {
 });
 ```
 
-`partitionKey` は省略できます。同じキーは同じパーティションに送られるため、同じ注文のメッセージ順を保てます。業務データの JSON と分けてトレース情報を渡すには `headers` を使います（キーと値は文字列）。Consumer 側では `ctx.meta.headers` から読み取れます。
+`partitionKey` は省略可：同じキーは同一パーティションへ、同じ注文のメッセージ順を保てます。
 
-複数のメッセージをまとめて送るには `produceMany` を使います（トピックごとにまとめて送信します）。空の配列を渡すとすぐに戻ります。どちらの API も broker の送信結果を返しますが、`acks: 0` の場合、結果の配列は空です。
+### メッセージヘッダーを付ける
+
+トレース ID やスキーマバージョンなどのメタデータは業務 JSON に詰めず、`headers`（文字列キー値）で別送します。消費側は `ctx.meta.headers` を読みます。header も `maxMessageBytes` に含まれます。
+
+```typescript
+await services.kafka.produce({ // [!code focus:9]
+  topic: orderCreatedTopic,
+  value: { orderId, amount },
+  partitionKey: orderId,
+  headers: {
+    'trace-id': ctx.request.headers['x-request-id'] ?? crypto.randomUUID(),
+    'schema-version': '1',
+  },
+});
+```
+
+### 一度に複数件送る
+
+同一リクエストで複数メッセージを落とすときは `produceMany` で一括送信（トピックごとにまとめます）。空配列なら即 return。戻り値は broker 応答のリストです。
+
+```typescript
+await services.kafka.produceMany([ // [!code focus:12]
+  {
+    topic: orderCreatedTopic,
+    value: { orderId: 'a1', amount: 99 },
+    partitionKey: 'a1',
+  },
+  {
+    topic: orderCreatedTopic,
+    value: { orderId: 'b2', amount: 120 },
+    partitionKey: 'b2',
+    headers: { 'batch-id': '2024-12-01' },
+  },
+]);
+```
 
 Web を起動して `POST /orders` を一度実行します。この段階では送信できることだけを確認します。まだ Consumer がない場合、メッセージは次の手順までトピックに保持されます。
 
@@ -125,6 +159,26 @@ consumer.on(orderCreatedTopic, {
 `ctx.recordKey` は `ctx` のトップレベルにある安定したレコード識別子で、形式は `groupId:topic:partitionId:offset` です（例：`billing:order.created:0:9`）。groupId、topic、offset は URL エンコードされるため、値にコロンなどが含まれても各部分を区別できます。同じ Consumer グループで同じレコードを再処理する場合も値は変わらず、ログの照合や冪等な重複排除に利用できます。業務上の注文 ID や `partitionKey` とは異なり、Consumer グループが異なると `recordKey` も異なります。
 
 同じインスタンスでトピック名を重複させることはできません。特定の環境でトピックを一時的に処理しない場合は、`on` に `disabled: true` を設定します。
+
+```typescript
+import { orderCreatedTopic } from '@/topics/order-created.topic';
+import { orderShippedTopic } from '@/topics/order-shipped.topic';
+
+export const consumer = new KafkaConsumer({ groupId: 'billing' });
+
+consumer.on(orderCreatedTopic, {
+  action: async (ctx) => {
+    ctx.logger.info(`請求処理 ${ctx.value.orderId}`);
+  },
+});
+
+consumer.on(orderShippedTopic, {
+  disabled: process.env.NODE_ENV === 'test', // [!code highlight]
+  action: async (ctx) => {
+    ctx.logger.info(`発送 ${ctx.value.orderId}`);
+  },
+});
+```
 
 ::: warning
 `consume` は、プロセスの終了または処理失敗まで実行され続けます。**HTTP action から呼び出さないでください**。リクエストが返らなくなります。次の手順で Console コマンドから実行します。
@@ -163,9 +217,20 @@ aomex kafka:consume
 await services.kafka.consume('./src/consumers', { fromBeginning: true });
 ```
 
-すでにオフセットがコミットされている場合は、`fromBeginning` の設定にかかわらずその位置から再開します。ディレクトリの代わりに、Consumer インスタンスを1つ、または配列で渡すこともできます。
+すでにオフセットがコミットされている場合は、`fromBeginning` の設定にかかわらずその位置から再開します。ディレクトリの代わりに、**単一**の `KafkaConsumer` か**インスタンス配列**も渡せます——配列内はすべて同じ `groupId` である必要があります：
 
-ここまでで、最小限の一連の処理が動作します。以下は必要になったときに追加してください。
+```typescript
+import { consumer as billingConsumer } from '@/consumers/order-created.consumer';
+import { consumer as notifyConsumer } from '@/consumers/notify.consumer';
+
+commander.create('consume-inline', {
+  action: async () => {
+    await services.kafka.consume([billingConsumer, notifyConsumer]); // [!code highlight]
+  },
+});
+```
+
+ここまでで最小の利用可能チェーンが通ります。以下は実際に必要になったときに足してください。
 
 ## 複数のトピックでロジックを共有する
 
@@ -215,9 +280,45 @@ export default createKafkaService({
 });
 ```
 
-必要に応じて、ほかの設定も同じ場所に追加できます。`allowAutoTopicCreation` はローカルで便利です。`sessionTimeout` / `heartbeatInterval` には `'30s'` のような `DurationInput` を指定でき、heartbeat は session timeout より短くする必要があります。`maxMessageBytes` の既定値は 1 MiB で、上限を超えるメッセージは送信時と受信時の両方で拒否されます。冪等 Producer は既定で有効で、その場合 `acks: -1` が必要です。`acks` を `1` または `0` に変更する場合は、`idempotent` も無効にしてください。
+メッセージは既定で JSON です。アプリ全体でエンコードを変えるときだけ `encode` / `decode` のペアを渡し、`encode` の結果も `maxMessageBytes` の制限を受けます。
 
-メッセージは既定で JSON です。アプリケーション全体で形式を変更するには `encode` / `decode` を指定します。`encode` の出力も `maxMessageBytes` の制限対象です。
+### プロデューサー・コンシューマーのタイムアウトとサイズ
+
+これらは `createKafkaService` ファクトリに、`brokers` / `clientId` / `logger` と同じ階層で書きます：
+
+| オプション | 役割 | デフォルト / 注意 |
+| --- | --- | --- |
+| `allowAutoTopicCreation` | broker の自動トピック作成を許可 | 既定 `false`；ローカルは `true` 可 |
+| `sessionTimeout` | コンシューマーグループのセッションタイムアウト | 既定 `'30s'`、`DurationInput` 可 |
+| `heartbeatInterval` | 処理中のライブラリ内ハートビート間隔 | 未設定時 `min(3s, sessionTimeout/3)`；**セッションより短く** |
+| `maxMessageBytes` | 1 メッセージ（値+キー+header）の上限バイト | 既定 1 MiB、超えると送受信とも拒否 |
+| `idempotent` + `acks` | 冪等プロデューサー | 既定 `idempotent: true` かつ `acks: -1`；`acks` が `1`/`0` なら `idempotent: false` 必須 |
+
+```typescript
+export default createKafkaService({ // [!code focus:11]
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  allowAutoTopicCreation: true,
+  sessionTimeout: '45s',
+  heartbeatInterval: '10s',
+  maxMessageBytes: 2 * 1024 * 1024,
+  idempotent: true,
+  acks: -1,
+});
+```
+
+leader だけ待ち replica は待たない（`acks: 1`）にするなら、冪等も同時にオフにしないと検証段階で例外になります：
+
+```typescript
+export default createKafkaService({
+  brokers: ['kafka.example.com:9092'],
+  clientId: 'shop-fast-ack',
+  logger,
+  idempotent: false,
+  acks: 1,
+});
+```
 
 ## 次のステップ
 

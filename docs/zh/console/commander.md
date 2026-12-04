@@ -77,7 +77,23 @@ commander.create(commandName | string[], {
 
 ## docs 与 disabled
 
-docs 进 --help 摘要；与 options 的 docs 互补。旧脚本名与新文档名并存时用 commandName 数组（flush / clear）。
+`docs.summary` 进 `--help` 列表标题；长说明写在 `docs.description`（可换行），与 [选项](/zh/console/options) 上的字段说明互补。旧脚本名与新文档名并存时用 `create` 的第一个参数数组（`flush` / `clear`）。
+
+```typescript
+commander.create('report:monthly', {
+  docs: {
+    summary: '生成上月报表',
+    description: `
+从数仓拉取上月汇总并写入 exports/。
+
+不加 options 时处理全部租户；加 --tenant 只跑一家。
+`,
+  },
+  action: async (ctx) => {
+    await buildMonthlyReport();
+  },
+});
+```
 
 特性开关：
 

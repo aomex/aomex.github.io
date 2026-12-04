@@ -4,13 +4,13 @@ outline: deep
 
 # API Key strategy
 
-Give scripts, partners, or internal services a “bring a key and call” path. AuthApiKeyStrategy reads a **bare** secret from a header (or query/cookie you configure) and maps it to an application identity—**not** the two-part Bearer form. For end-user login, use [Bearer](/en/plugins/auth-bearer-strategy) or [JWT](/en/plugins/auth-jwt-strategy).
+Scripts, partners, or internal services get a “bring the key, call the API” path. `AuthApiKeyStrategy` reads a **raw** key from headers (or configured query/cookie)—**not** two-part Bearer. End-user browser login: [Bearer](/en/plugins/auth-bearer-strategy) or [JWT](/en/plugins/auth-jwt-strategy).
 
-Validate `x-api-key` (or a custom header); after success, business code uses `ctx.auth.apiKey`. An open platform can split from the user-login domain with two Router prefixes.
+Validate `x-api-key` (or custom header); after success use `ctx.auth.apiKey`. Open platforms often use a separate Router prefix from user login.
 
 ## Install
 
-Shares the `@aomex/auth` main package with Bearer.
+Shares `@aomex/auth` with Bearer.
 
 ```bash
 pnpm add @aomex/auth
@@ -20,7 +20,7 @@ pnpm add @aomex/auth
 import { AuthApiKeyStrategy } from '@aomex/auth/api-key';
 ```
 
-## Open-platform Router
+## Open platform Router
 
 ```typescript
 import { Auth } from '@aomex/auth';
@@ -53,7 +53,7 @@ openApi.get('/usage', {
 });
 ```
 
-To coexist with user Bearer, keep strategy names separate and mount them on different Routers.
+Alongside user Bearer, use separate strategy names on separate Routers.
 
 After success:
 
@@ -61,13 +61,13 @@ After success:
 ctx.auth.apiKey // { key: string; data: T }
 ```
 
-Extra argument types for `authorize('apiKey', …)` come from your `onAuthorize`, same as Bearer. Without `onAuthorize`, you usually only check “is there a valid key”.
+Extra args to `authorize('apiKey', …)` follow your `onAuthorize` like Bearer. Without `onAuthorize`, you usually only check a valid key.
 
-## Multiple key sources and rate-limit dimension
+## Multiple key sources and rate-limit dimensions
 
-`onLoaded` is required: validate the key and return an application identity. By default only the `x-api-key` header is accepted; write `keyLoaders` when you want ordered tries across header / query / cookie. Add `onAuthorize` when you also gate by scope or plan.
+`onLoaded` is required: verify key and return app identity. Default header only: `x-api-key`; use `keyLoaders` for header / query / cookie order. Add `onAuthorize` for scopes or plans.
 
-Supported loaders: header (bare header value; key name matched lowercased), query (use carefully—easy to log), cookie. **Reading the key from the body is not supported**, so secrets do not land in request-body logs. Prefer header in production.
+Loaders: `header` (raw header value, lowercase key name), `query` (careful—logs), `cookie`. **No body loader**—keys must not land in body logs. Prefer header in production.
 
 ```typescript
 new AuthApiKeyStrategy({
@@ -81,10 +81,41 @@ new AuthApiKeyStrategy({
 });
 ```
 
+When issuing a new client, `signature()` on the strategy instance generates an opaque key (hash algorithm + business id for isolation), then store hashed:
 
-`signature()` can generate a random key string (when issuing a new client), similar to the Bearer strategy.
+```typescript
+router.post('/open/clients', {
+  action: async (ctx) => {
+    const app = await createAppRecord(ctx.body);
+    const rawKey = auth.strategy('apiKey').signature('sha256', app.id);
+    await storeApiKeyHash(app.id, rawKey);
+    ctx.send({ appId: app.id, apiKey: rawKey });
+  },
+});
+```
 
-Paired with [@aomex/rate-limit](/en/plugins/rate-limit), you can quota by key—usually ensure auth finished before rate limiting, or read the key from the header yourself:
+Scope checks via `onAuthorize`—instance method or curried like Bearer:
+
+```typescript
+new AuthApiKeyStrategy({
+  onLoaded: async (key) => {
+    return lookup(key);
+  },
+  onAuthorize(requiredScope: string) {
+    const identity = this.getIdentity();
+    return identity.scopes.includes(requiredScope);
+  },
+});
+
+openApi.delete('/resources/:id', {
+  mount: [auth.authenticate('apiKey').authorize('write')],
+  action: async (ctx) => {
+    ctx.send(204, null);
+  },
+});
+```
+
+With [@aomex/rate-limit](/en/plugins/rate-limit), quota dimension by key—authenticate first or read header yourself:
 
 ```typescript
 rateLimit({
@@ -94,16 +125,16 @@ rateLimit({
 });
 ```
 
-OpenAPI injects an apiKey scheme; `in` / `name` usually come from the **first** keyLoader.
+OpenAPI injects apiKey scheme; `in` / `name` usually from the **first** keyLoader.
 
 ::: warning
-A leaked key is leaked authority: store hashes, support rotation, and do not leave plaintext sitting in the DB for long. An API Key is not a substitute for end-user login—consumer products still use Bearer/JWT.
+Leaked key = leaked access: store hashes, support rotation, not long-lived plaintext. API Key is not a consumer login replacement—products use Bearer/JWT.
 :::
 
-Do not mix user sessions and API Keys on the same route group: a dedicated open-platform prefix plus `authenticate('apiKey')` stays clearer.
+Do not mix user session and API Key on the same route group—open prefix + `authenticate('apiKey')` is clearer.
 
 ## Related
 
-- [Authentication](/en/plugins/auth)
+- [Auth](/en/plugins/auth)
 - [Bearer strategy](/en/plugins/auth-bearer-strategy)
 - [Rate limit](/en/plugins/rate-limit)

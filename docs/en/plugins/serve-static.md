@@ -2,17 +2,17 @@
 outline: deep
 ---
 
-# Static files
+# Serve static
 
-Map a directory on disk (frontend dist, public, download packages) to HTTP file responses; on miss, `next()` hands off to later APIs. Serve only the `root` you choose—do not point at the project root or `node_modules`.
+Map disk directories (frontend `dist`, `public`, downloads) to HTTP file responses; on miss, `next()` to API. Only serve intended `root`—not project root or `node_modules`.
 
 ```bash
 pnpm add @aomex/serve-static
 ```
 
-## Before routers
+## Before API routes
 
-Static middleware usually sits **before** business routes (try the file first, then hit the API). `root` is required and should point at frontend build output or a download directory.
+Usually **before** business routers—try file first. `root` is required.
 
 ```typescript
 import { serveStatic } from '@aomex/serve-static';
@@ -23,43 +23,80 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     serveStatic({ root: './public' }), // [!code highlight]
     routers('./src/routers'),
   ],
 });
 ```
 
-Plain WebMiddleware. On a hit it sends the file; on a miss it continues. Path traversal, `..`, NUL, dotfiles, and similar are rejected (checks live inside the package). Directory requests fall back to `index.html` by default (change with `indexFile`). When the build already emits sidecar `.br` / `.gz` files, `useCompressedFile` prefers them by default (you can turn that off).
+Plain WebMiddleware—serves on hit, passes through on miss. Path traversal, `..`, NUL, dotfiles rejected in-package.
 
 ::: warning
-`root: '.'` or a directory that contains `node_modules` risks path leaks—misconfiguration has shown up in production.
+`root: '.'` or paths covering `node_modules` risk leaks—seen misconfigured in production.
 :::
 
-## Hashed chunks: long cache
+Directory requests default to **`index.html`**. Change **`indexFile`** or `false` for no index:
 
-JS/CSS chunks with a content hash can use a long `cacheControl`; entry files such as `index.html` should not be equally `immutable`, or users keep an old shell after you ship.
+```typescript
+serveStatic({
+  root: './public',
+  indexFile: 'app.html', // [!code highlight]
+});
+```
+
+```typescript
+serveStatic({
+  root: './downloads',
+  indexFile: false, // [!code highlight]
+});
+```
+
+Build pipeline may emit sidecar `.br` / `.gz`—**`useCompressedFile`** default `true` serves them when `Accept-Encoding` matches. Disable when edge compresses or files absent:
 
 ```typescript
 serveStatic({
   root: './dist',
-  cacheControl: { // [!code highlight]
+  useCompressedFile: false, // [!code highlight]
+});
+```
+
+## Long cache for hashed chunks
+
+Hashed JS/CSS can use long `cacheControl`; `index.html` should not use `immutable` or users keep old shells.
+
+```typescript
+serveStatic({
+  root: './dist',
+  cacheControl: {
+    // [!code highlight]
     maxAge: 86_400_000,
     immutable: true,
   },
 });
 ```
 
-Default `maxAge: 0`. Prefer short cache or `noCache` for HTML.
-
-## URL prefix vs disk path
-
-When CDN / gateway maps `/assets/...` to `./dist`, use `formatPath` to strip the prefix before looking up the file:
+Default `maxAge: 0`. Revalidate HTML entries with **`noCache`**:
 
 ```typescript
 serveStatic({
   root: './dist',
-  formatPath: (pathname) => { // [!code highlight]
+  cacheControl: {
+    noCache: true, // [!code highlight]
+  },
+});
+```
+
+## URL prefix vs disk path
+
+Gateway exposes `/assets/...` to `./dist`—`formatPath` strips prefix:
+
+```typescript
+serveStatic({
+  root: './dist',
+  formatPath: (pathname) => {
+    // [!code highlight]
     const trimmed = pathname.replace(/^\/assets/, '');
     return trimmed || '/';
   },
@@ -68,7 +105,7 @@ serveStatic({
 
 ## API + SPA fallback
 
-Deep-link refresh cannot rely on static middleware alone: after routers, fall back to `index.html` for misses. `send` and `serveStatic` are exported from the same package.
+Deep links need `index.html` after routers miss—`send` exported from same package:
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -80,7 +117,8 @@ mount: [
   middleware.web(async (ctx) => {
     const ok = await send(ctx, {
       root: './dist',
-      formatPath: () => { // [!code highlight]
+      formatPath: () => {
+        // [!code highlight]
         return '/index.html';
       },
     });
@@ -91,13 +129,13 @@ mount: [
 ];
 ```
 
-| Environment | Recommendation |
-| --- | --- |
-| Production | Heavy traffic often hands static to CDN/Nginx; Node still fits fallback or intranet |
-| Local | Point `serveStatic` at Vite build output |
+| Environment | Suggestion |
+| ---- | ----------------------------------------------------- |
+| Production | CDN/Nginx for volume; Node for fallback or intranet |
+| Local | `serveStatic` to Vite `dist` |
 
 ## Next steps
 
-- Conditional caching: [ETag](/en/plugins/etag)
-- Transfer compression: [Compress](/en/plugins/compress)
-- Assembling the Web entry: [App entry](/en/web/)
+- Conditional cache: [ETag](/en/plugins/etag)
+- Compression: [Compress](/en/plugins/compress)
+- Web entry: [App entry](/en/web/)
