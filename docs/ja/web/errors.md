@@ -111,7 +111,7 @@ ctx.throw(500, 'payment gateway timeout', { expose: true });
 
 `expose: true` のときレスポンス body に `message` が出る——SQL や内部パスを入れない。業務で誤ってヘッダや body を書いたあと throw する場合は `formatError` に任せて丸ごと置き換え、action でエラー JSON を半分だけ組み立てない。
 
-action／ミドルウェアで捕まえられない例外はフレームワークが `app.emit('error', err, ctx)` する。既定では `expose` に応じて `logger.error` するか決まっている。このイベントの購読は Sentry などサイドチャネル向け。**`app.on('error')` でレスポンス body を変えない**——タイミングが遅く、既に書き出した応答と衝突しやすい。[アプリ入口 · app.on('error')](/ja/web/#apponerror) 参照。
+action／ミドルウェアで捕まえられない例外は、フレームワークが `app.emit('error', err, ctx)` し、既定で `expose` に応じて [logger](/ja/core/logger) に出す——日常はログ出口で足り、報告のためだけに `error` を購読する必要はない。**`app.on('error')` でレスポンス body を変えない**——タイミングが遅く、既に書き出した応答と衝突しやすい。[アプリ入口 · app.on('error')](/ja/web/#apponerror) 参照。
 
 成功体と失敗体をさらに `{ success, data, statusCode }` で包み、外側 HTTP を 200 固定にするなら [レスポンスのエンベロープ](/ja/web/envelope)（`formatError` と併用が多い）。
 

@@ -11,7 +11,7 @@ import { rule } from '@aomex/common';
 import { formatError, routers, WebApp } from '@aomex/web';
 
 new WebApp({
-  // services / logger / language / proxyIP —— 見 [應用入口](/zh-TW/web/)
+  // services / logger / language / proxyIP —— 见 [应用入口](/zh/web/)
   mount: [
     formatError({
       // [!code focus:13]
@@ -111,7 +111,7 @@ ctx.throw(500, 'payment gateway timeout', { expose: true });
 
 `expose: true` 時響應體會展示 message——別把 SQL、內部路徑寫進去。業務裡若已誤寫過頭或 body 再 throw，交給 formatError 整份替換即可，別在 action 裡拼一半錯誤 JSON。
 
-action / 中介軟體裡沒接住的異常，框架會 `app.emit('error', err, ctx)`。預設已按 `expose` 決定要不要打 `logger.error`；你再監聽適合接 Sentry 等旁路。**別在 `app.on('error')` 裡改響應體**——時機晚，容易和已寫出的響應打架。見 [應用入口 · app.on('error')](/zh-TW/web/#apponerror)。
+action / 中介軟體裡沒接住的異常，框架會 `app.emit('error', err, ctx)`，並預設按 `expose` 打到 [logger](/zh-TW/core/logger)——日常靠日誌出口即可，不必為了上報再聽 `error`。**別在 `app.on('error')` 裡改響應體**——時機晚，容易和已寫出的響應打架。見 [應用入口 · app.on('error')](/zh-TW/web/#apponerror)。
 
 若還要把成功體和錯誤體再包進同一層 `{ success, data, statusCode }`、外層 HTTP 固定 200，見 [響應體套殼](/zh-TW/web/envelope)（常與 formatError 一起配）。
 

@@ -4,7 +4,7 @@ outline: deep
 
 # OpenAPI を生成
 
-ルートで**契約を宣言**し、走査して OpenAPI 3.0 にする。メモリ上でスクリプトや Swagger 用に使うか、Console 経由で**ファイルに落とし** CI や SDK 向けにする。生成パイプラインは `@aomex/openapi-generator`。Swagger / Redoc はその JSON の読み方のひとつに過ぎない。
+ルートで**契約を宣言**し、走査して OpenAPI 3.2 にする。メモリ上でスクリプトや Swagger 用に使うか、Console 経由で**ファイルに落とし** CI や SDK 向けにする。生成パイプラインは `@aomex/openapi-generator`。Swagger / Redoc はその JSON の読み方のひとつに過ぎない。
 
 `query` / `body` / `response` を載せないルートは、ドキュメント上の対応セクションも空になる。実行時は動くが、契約は欠ける。send / throw の型狭めは [制約付きレスポンス](/ja/web/response) を参照。
 
@@ -21,7 +21,7 @@ pnpm add @aomex/openapi-generator
 グループの付け方や、既定のファイル名 tag の上書きは [タグ](/ja/openapi/tags) を参照。`info.description` やルートの長い説明の Markdown は [Markdown 記述](/ja/openapi/markdown) を参照。
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
@@ -31,22 +31,24 @@ export const router = new Router({
 });
 
 router.get('/', {
-  docs: { summary: '用户列表' },
+  docs: { summary: 'ユーザー一覧' },
   mount: [query({ page: rule.int().min(1).default(1) })],
   action: async (ctx) => {
     ctx.send([]);
   },
 });
 
-router.get('/:id', { // [!code focus:14]
-  docs: { summary: '用户详情' },
+router.get('/:id', {
+  // [!code focus:14]
+  docs: { summary: 'ユーザー詳細' },
   mount: [
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
-      description: '找到用户',
+      description: 'ユーザーが見つかった',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: '不存在' }),
+    response({ statusCode: 404, description: '存在しない' }),
   ],
   action: async (ctx) => {
     // …
@@ -84,7 +86,8 @@ export const app = new WebApp({
   ],
 });
 
-if (import.meta.main) { // [!code focus:6]
+if (import.meta.main) {
+  // [!code focus:6]
   app.on('exit', (code) => {
     process.exit(code);
   });
@@ -97,11 +100,20 @@ import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
 import { app } from '@/web';
 
-const document = await generateOpenapi({ // [!code focus:11]
+const document = await generateOpenapi({
+  // [!code focus:11]
   routers: './src/routers',
   app, // [!code highlight]
   docs: {
-    info: { title: 'My API', version: '1.0.0' },
+    openapi: '3.2.1',
+    info: {
+      title: 'My API',
+      version: '1.0.0',
+      description: '外部向け HTTP API；認証とページングの取り決めは各 tag の説明を参照。',
+      termsOfService: 'https://example.com/terms',
+      contact: { name: 'API サポート', email: 'api@example.com' },
+      license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
+    },
   },
   fix: (doc) => {
     doc.servers = [{ url: 'https://api.example.com' }];
@@ -133,7 +145,7 @@ response({
   statusCode: 200,
   contentType: 'text/csv', // [!code highlight]
   content: rule.string(),
-  description: '导出 CSV',
+  description: 'CSV をエクスポート',
 });
 ```
 
@@ -145,7 +157,7 @@ import { response } from '@aomex/web';
 
 response({
   statusCode: 200,
-  description: '创建成功，Location 指向详情',
+  description: '作成成功。Location は詳細を指す',
   content: { id: rule.int(), name: rule.string() },
   headers: {
     Location: rule.string(),
@@ -160,15 +172,17 @@ response({
 ```typescript
 import { middleware } from '@aomex/common';
 
-export const openapiBinaryFile = middleware.web({ // [!code focus:18]
+export const openapiBinaryFile = middleware.web({
+  // [!code focus:18]
   fn: async (_ctx, next) => {
     return next();
   },
   openapi: {
-    onMethod(methodItem) { // [!code highlight]
+    onMethod(methodItem) {
+      // [!code highlight]
       methodItem.responses ||= {};
       methodItem.responses['200'] = {
-        description: '文件流',
+        description: 'ファイルストリーム',
         content: {
           'application/octet-stream': {
             schema: { type: 'string', format: 'binary' },
@@ -190,6 +204,8 @@ export const openapiBinaryFile = middleware.web({ // [!code focus:18]
 | `app` | 本番と同じ `WebApp` インスタンス（mount・envelope を含む） |
 | `docs` | 必須；`openapi` で版を選び、`info` にタイトル・バージョン・説明など |
 | `fix` | `servers`、連絡先、ベンダー拡張。単一レスポンスはルートの `response()` を優先 |
+
+導出版は `docs.openapi` で決まる。推奨は `3.2.1`。ツール互換に合わせて `3.2.0`、`3.1.2`、`3.1.1`、`3.1.0` も選べる。生成器は主なドキュメント構造を保ち、必要なら対象の 3.1 版へダウングレードする。`docs.openapi` の省略は型チェックを通らない。
 
 実行時に動的に仕様を返す（自前の `/openapi.json`）：
 
@@ -234,11 +250,13 @@ new ConsoleApp({
   logger,
   language: 'zh-CN',
   mount: [
-    openapi({ // [!code focus:18]
+    openapi({
+      // [!code focus:18]
       routers: './src/routers',
       app, // [!code highlight]
       saveToFile: 'openapi.json',
       docs: {
+        openapi: '3.2.1',
         info: {
           title: 'My API',
           version: '1.0.0',
@@ -256,7 +274,7 @@ new ConsoleApp({
 
 ```bash
 pnpm aomex openapi
-# or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
+# または：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
 ```
 
 成功すると、カレントディレクトリ（または設定したパス）に契約ファイルができる。`routers` / `app` / `docs` / `fix` の意味は `generateOpenapi` と同じ。追加されるのは `saveToFile`（既定は `openapi.json`）。
@@ -277,6 +295,7 @@ openapi({
   app,
   saveToFile: 'artifacts/openapi.json', // [!code highlight]
   docs: {
+    openapi: '3.2.1',
     info: { title: 'My API', version: '1.0.0' },
   },
 });
@@ -286,7 +305,7 @@ openapi({
 | --- | --- |
 | CI で毎ビルド契約を保管 | `openapi()` + `pnpm aomex openapi` |
 | ルート変更後にローカルでファイル更新 | 同上を手動実行 |
-| 実行時に最新 JSON をリクエストごとに返す | Web ルートから `generateOpenapi({ routers, app })` |
+| 実行時に最新 JSON をリクエストごとに返す | Web ルートから `generateOpenapi({ routers, app, docs: { openapi, info } })`（`docs.openapi` 必須） |
 | 開発中にブラウザで試す | まず [ドキュメント UI の選び方](/ja/openapi/choose-ui) を読み、[Swagger](/ja/openapi/swagger-ui) / [Redoc](/ja/openapi/redoc-ui) / [Scalar](/ja/openapi/scalar-ui) で落としファイルまたは動的 `generateOpenapi` を読み込む |
 
 落としと実行時の動的 `/openapi.json` は別物。高頻度のオンライン走査は CPU を食う。本番のドキュメントサイトは多く、落とし＋静的配信か UI プラグインがファイルを読む形になる。

@@ -25,7 +25,7 @@ export default class UserService extends Service {
 }
 ```
 
-用工廠 + combineServices 註冊；**需要程序一起來就連上的服務**寫進 eager（如 Prisma / 外部 SDK）：
+用工廠 + combineServices 註冊；**需要程序一起來就就緒的業務 Service**寫進 eager。Prisma 客戶端另見下方 `registerLifecycle`，不要放進這隻袋：
 
 ```typescript
 // src/services/index.ts
@@ -84,10 +84,10 @@ user: async () => FakeUserService,
 
 ## eager
 
-預設服務是**懶載入**的：第一次 `await services.xxx` 才例項化、跑 `onInit`。`eager` 裡列出的名字會在 `combineServices` 返回前就建好——適合「程序一起來就要連上」的業務服務（例如 Prisma）。
+預設服務是**懶載入**的：第一次 `await services.xxx` 才例項化、跑 `onInit`。`eager` 裡列出的名字會在 `combineServices` 返回前就建好——適合「程序一起來就要就緒」的業務 Service。Prisma 客戶端**不進**這隻袋，用下方的 `registerLifecycle`（腳手架是 `import { prisma } from '@/services/prisma.service'`）。
 
 ```typescript
-{ eager: ['user', 'prisma'] },
+{ eager: ['user'] },
 ```
 
 本地試跑、極簡 CLI 可以不寫 eager。若在 A 的 `onInit` 裡要 `await services.user.xxx`，而 user 沒進 eager，初始化會拖到第一次業務呼叫，啟動階段容易踩時序坑。

@@ -8,7 +8,7 @@ outline: deep
 
 ## 怎麼寫出響應
 
-省略狀態碼時，`ctx.send` 預設 **200**；201、204 等要顯式寫第一位引數。業務拒絕走 `ctx.throw`（只用 **4xx / 5xx**），別 `throw new Error`——公開的 4xx 不會當 5xx 刷髒日誌。跳轉用 `ctx.redirect`：永久 **301**，臨時常用 **302**（省略狀態碼時預設 302）。
+省略狀態碼時，`ctx.send` 預設 **200**；201、204 等要顯式寫第一位引數。業務拒絕走 `ctx.throw`（只用 **4xx / 5xx**），別 `throw new Error`——公開的 4xx 不會當 5xx 刷髒日誌。`if (!user) { … }` 之後還要用 `user` 時寫 `return ctx.throw(...)`，型別才能收窄；只 throw 不 return，後面仍可能被當成空值。跳轉用 `ctx.redirect`：永久 **301**，臨時常用 **302**（省略狀態碼時預設 302）。
 
 ```typescript
 router.get('/ping', {
@@ -48,10 +48,10 @@ router.get('/users/:id', {
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      ctx.throw(404); // [!code highlight]
+      return ctx.throw(404); // [!code highlight]
     }
     if (!canView(ctx, user)) {
-      ctx.throw(403, { code: 'FORBIDDEN' });
+      return ctx.throw(403, { code: 'FORBIDDEN' });
     }
     ctx.send(user);
   },

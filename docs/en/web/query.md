@@ -51,7 +51,7 @@ export const listQuerySchema = schema({
 ```
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { query, Router } from '@aomex/web';
 import { listQuerySchema } from '@/schemas/list-query.schema';
 

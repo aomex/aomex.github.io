@@ -24,10 +24,6 @@ const app = new WebApp({
   mount: [routers('./src/routers')], // [!code highlight]
 });
 
-app.on('exit', (code) => {
-  process.exit(code);
-});
-
 app.listen(3000, () => {
   console.log('HTTP server started');
 });
@@ -68,7 +64,7 @@ const app = new WebApp({
 });
 ```
 
-Подключение к транспортам — ленивое при первой записи; при остановке App уничтожается через внутренний жизненный цикл. Непойманные исключения по умолчанию тоже идут в этот logger (см. [app.on('error')](#apponerror) ниже). Кэш — [`Caching`](/ru/core/cache).
+Подключение к транспортам — ленивое при первой записи; при остановке App уничтожается через внутренний жизненный цикл. Непойманные исключения **по умолчанию** тоже пишутся в этот logger (обычно **не** нужно слушать [app.on('error')](#apponerror) только ради логов). Кэш — [`Caching`](/ru/core/cache).
 
 ## language
 
@@ -247,7 +243,7 @@ const app = new WebApp({
 
 ## shutdown
 
-На `SIGTERM` / `SIGINT` (например `docker stop`, Ctrl+C, rolling в K8s) WebApp делает **graceful shutdown**: хуки `onShutdown` параллельно с `server.close()` → по таймауту принудительный разрыв → уничтожение зарегистрированных мешков `combineServices` и `registerLifecycle` → событие **`exit`**. Фреймворк **не** вызывает `process.exit` — слушайте `exit` и выходите сами; незакрытые хендлы держат процесс живым, чтобы проявились ошибки жизненного цикла.
+На `SIGTERM` / `SIGINT` (например `docker stop`, Ctrl+C, rolling в K8s) WebApp делает **graceful shutdown**: хуки `onShutdown` параллельно с `server.close()` → по таймауту принудительный разрыв → уничтожение зарегистрированных мешков `combineServices` и `registerLifecycle` → событие **`exit`**. Когда ресурсы освобождены чисто, процесс должен **выйти сам**; **по возможности не** форсируй выход через `process.exit` в [app.on('exit')](#apponexit) — зависание значит, что какая-то логика ещё не закончилась.
 
 | Свойство  | Обяз. | Назначение                                                            | По умолчанию |
 | --------- | ----- | --------------------------------------------------------------------- | ------------ |
@@ -264,17 +260,9 @@ const app = new WebApp({
     timeout: 10_000, // [!code highlight]
   },
 });
-
-app.on('exit', (code) => {
-  // [!code highlight]
-  // code: 0 при чистом завершении; 1 если onShutdown или destroy сервисов failed
-  process.exit(code);
-});
 ```
 
-Во время shutdown новые запросы не принимаются — балансировщик сначала снимает инстанс, потом шлёт сигнал. С [clusterListen](/ru/advanced/cluster#clusterlisten) **каждый worker** слушает `exit` и вызывает `process.exit`; primary координирует workers после своего сигнала.
-
-При подключённом WebSocket `WebsocketApp.attach` регистрирует хук shutdown и параллельно с `server.close` сливает соединения — отдельно вешать сигналы не нужно.
+Во время shutdown новые запросы не принимаются — балансировщик сначала снимает инстанс, потом шлёт сигнал. При подключённом WebSocket `WebsocketApp.attach` регистрирует хук shutdown и параллельно с `server.close` сливает соединения — отдельно вешать сигналы не нужно.
 
 ## body
 
@@ -366,13 +354,14 @@ const app = new WebApp({
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   envelope: {
-    // [!code focus:8]
+    // [!code focus:9]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    // description: 'Unified business envelope',
+    description:
+      'Единая бизнес-оболочка: success — успех/ошибка, statusCode — прикладной код, data — полезная нагрузка',
   },
   mount: [
     formatError({
@@ -428,24 +417,38 @@ app
 
 ## app.on('error')
 
-Непойманные в action / middleware исключения — `emit('error', err, ctx)`. Аргументы колбэка:
+Непойманные в action / middleware исключения — фреймворк делает `emit('error', err, ctx)` и **по умолчанию** решает по `expose`, писать ли `logger.error` (публичные 4xx с `expose: true` не засоряют лог). Повседневная наблюдаемость — через переданный [logger](/ru/core/logger) и его транспорты (консоль, файл, SentryTransport и т.д.): **не** нужно слушать `error` ещё раз только ради отчётов.
+
+Аргументы колбэка:
 
 | Параметр | Смысл                                                           |
 | -------- | --------------------------------------------------------------- |
 | `err`    | непойманный `HttpError` (`statusCode`, `expose`, `code` и т.д.) |
-| `ctx`    | контекст запроса (path, headers, services — для Sentry и т.п.)  |
+| `ctx`    | контекст текущего запроса (path, headers и т.п.)                |
 
-По умолчанию `logger.error` зависит от `expose` (публичные 4xx с `expose: true` не засоряют лог); дополнительная подписка — Sentry, чат-алерты.
-
-```typescript
-app.on('error', (err, ctx) => {
-  // побочный канал; не меняй тело ответа здесь
-  void reportToSentry(err, ctx);
-});
-```
+Когда слушать: нужны **побочные эффекты вне логов** (метрики по пути, счётчики circuit breaker). На большинстве entry можно не писать; если слушаешь — не дублируй «логирование ошибок» вручную и тем более не меняй тело ответа.
 
 ::: warning
 **Не меняй тело ответа здесь** — обычно уже поздно, легко конфликтовать с отправленным ответом. Единый JSON ошибок — [formatError](/ru/web/errors); одна оболочка success/ошибка с внешним HTTP 200 — [обёртка ответа](/ru/web/envelope).
+:::
+
+## app.on('exit')
+
+После завершения shutdown фреймворк делает `emit('exit', code)`, но **не** вызывает за тебя `process.exit`. Когда цикл событий пуст (соединения, таймеры, `onDestroy` / `registerLifecycle` убраны), процесс **выйдет сам** — это нормальный путь.
+
+Если всё же повесил слушатель, он уместен только в редких сценариях «нужно принудительно завершить процесс с кодом выхода»; не складывай бизнес-очистку в колбэк — очистка должна быть в Service `onDestroy` / `registerLifecycle`.
+
+```typescript
+app.on('exit', (code) => {
+  // code: 0 при чистом завершении; 1 если onShutdown или destroy сервисов failed
+  process.exit(code);
+});
+```
+
+С [clusterListen](/ru/advanced/cluster#clusterlisten) соглашения по выходу workers — на той странице.
+
+::: warning
+**По возможности не** слушай `exit` и не форсируй `process.exit`. Если после Ctrl+C / `SIGTERM` процесс висит, значит ещё не закончилась логика или хендлы (незакрытый DB / Redis, живой `setInterval`, не дождались `onDestroy` сервиса). Сначала разбери жизненный цикл, а не маскируй это `process.exit`.
 :::
 
 ## Дальше

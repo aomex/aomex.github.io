@@ -88,7 +88,7 @@ pnpm create aomex -- \
 
 ## インターフェースを 1 本いじる
 
-脚手架にはすでに `src/routers/` があります。新ファイルで `export const router = new Router()`、`routers('./src/routers')` がスキャンします。検証してから action へ：
+スキャフォールドにはすでに `src/routers/` があります。新ファイルは `*.router.ts` にし、`export const router = new Router()` とすれば `routers('./src/routers')` がスキャンします。検証してから action へ：
 
 ```typescript
 // src/routers/hello.router.ts
@@ -111,7 +111,7 @@ router.get('/hello', {
 
 ## コマンドを 1 本試す
 
-Console と Web は **同じ** services / schemas を共有します。`src/commanders/` を編集するか、脚手架付属をそのまま実行：
+Console と Web は **同じ** services / schemas を共有します。`src/commanders/` を編集するか、スキャフォールド付属をそのまま実行：
 
 ```bash
 pnpm aomex hello

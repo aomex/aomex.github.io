@@ -111,7 +111,7 @@ ctx.throw(500, 'payment gateway timeout', { expose: true });
 
 При `expose: true` в ответ попадёт message — не клади SQL и внутренние пути. Если в action уже успели записать заголовки или body и потом throw — пусть formatError заменит целиком, не собирай половину JSON ошибки вручную.
 
-Непойманные в action / middleware исключения — `app.emit('error', err, ctx)`. По умолчанию `logger.error` зависит от `expose`; подписка уместна для Sentry и т.п. **Не меняй тело ответа в `app.on('error')`** — поздно, конфликт с уже отправленным. См. [вход приложения · app.on('error')](/ru/web/#apponerror).
+Непойманные в action / middleware исключения — фреймворк делает `app.emit('error', err, ctx)` и по умолчанию пишет в [logger](/ru/core/logger) по `expose`; повседневная наблюдаемость — через выходы логов, **не** нужно слушать `error` ещё раз только ради отчётов. **Не меняй тело ответа в `app.on('error')`** — поздно, конфликт с уже отправленным. См. [вход приложения · app.on('error')](/ru/web/#apponerror).
 
 Если успех и ошибку нужно обернуть в `{ success, data, statusCode }` с внешним HTTP 200 — [обёртка ответа](/ru/web/envelope) (часто вместе с formatError).
 

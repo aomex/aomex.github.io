@@ -21,7 +21,7 @@ Contracts come from declarations on routes: `query` / `body` / `params` define i
 For how to group operations, default filename tags, and overrides, see [Tags](/en/openapi/tags); for Markdown in `info.description` and route-level long descriptions, see [Markdown copy](/en/openapi/markdown).
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 

@@ -24,7 +24,7 @@ router.get('/users/:id', {
     const { id } = ctx.params;
     const user = await findUser(id);
     if (!user) {
-      ctx.throw(404, 'user not found');
+      return ctx.throw(404, 'user not found');
     }
     ctx.send(user);
   },

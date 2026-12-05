@@ -4,10 +4,10 @@ outline: deep
 
 # 介面路由
 
-在 `src/routers` 裡按領域拆檔案，每個檔案匯出一個 Router，用 get / post 註冊 action；在 WebApp 的 mount 裡用 `routers('./src/routers')` 一次性掛上。
+在 `src/routers` 裡按領域拆檔案，檔名用 `*.router.ts`（目錄掃描只認這個字尾），每個檔案匯出一個 Router，用 get / post 註冊 action；在 WebApp 的 mount 裡用 `routers('./src/routers')` 一次性掛上。
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { Router } from '@aomex/web';
 
 export const router = new Router();
@@ -45,8 +45,8 @@ new WebApp({
 測試或特性開關時，可傳具體例項，不必掃目錄：
 
 ```typescript
-import { userRouter } from '@/routers/user';
-import { postRouter } from '@/routers/post';
+import { router as userRouter } from '@/routers/user.router.js';
+import { router as postRouter } from '@/routers/post.router.js';
 
 mount: [routers([userRouter, postRouter])],
 ```
@@ -132,9 +132,13 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router({
   prefix: '/admin',
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     auth.authenticate('bearer'),
-    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+    query({
+      page: rule.int().min(1).default(1),
+      pageSize: rule.int().min(1).max(100).default(20),
+    }),
   ],
 });
 
@@ -266,7 +270,8 @@ router.get('/users', {
   },
 });
 
-router.get('/users/:id', { // [!code focus:7]
+router.get('/users/:id', {
+  // [!code focus:7]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -299,7 +304,8 @@ router.get('/users/:userId/posts/:postId', {
 資源詳情和列表想共用一條 action、或「有 id 查一個、沒有列全部」時，在引數後加 `?`：
 
 ```typescript
-router.get('/users/:id?', { // [!code focus:8]
+router.get('/users/:id?', {
+  // [!code focus:8]
   mount: [params({ id: rule.int().min(1).optional() })],
   action: async (ctx) => {
     if (ctx.params.id == null) {
@@ -317,13 +323,14 @@ router.get('/users/:id?', { // [!code focus:8]
 
 要吃掉「後面一整截路徑」（物件儲存 key、巢狀文件路徑）時用修飾符，**優先寫命名形式**，這樣能直接進 `params()`：
 
-| 寫法            | 匹配                         | `ctx.request.params`      |
-| --------------- | ---------------------------- | ------------------------- |
-| `/files/:path+` | 至少一段：`/files/a/b`       | `{ path: 'a/b' }`         |
+| 寫法            | 匹配                               | `ctx.request.params`      |
+| --------------- | ---------------------------------- | ------------------------- |
+| `/files/:path+` | 至少一段：`/files/a/b`             | `{ path: 'a/b' }`         |
 | `/files/:path*` | 零段或多段：`/files`、`/files/a/b` | `{}` 或 `{ path: 'a/b' }` |
 
 ```typescript
-router.get('/files/:path+', { // [!code focus:6]
+router.get('/files/:path+', {
+  // [!code focus:6]
   mount: [params({ path: rule.string() })],
   action: async (ctx) => {
     ctx.send({ path: ctx.params.path });
@@ -340,7 +347,8 @@ router.get('/files/:path+', { // [!code focus:6]
 只想讓某一段滿足數字、列舉副檔名等時，在括號裡寫約束。JavaScript 字串裡反斜槓要**寫兩遍**：
 
 ```typescript
-router.get('/users/:id(\\d+)', { // [!code focus:5]
+router.get('/users/:id(\\d+)', {
+  // [!code focus:5]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });

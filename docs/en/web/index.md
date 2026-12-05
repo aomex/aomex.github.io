@@ -24,10 +24,6 @@ const app = new WebApp({
   mount: [routers('./src/routers')], // [!code highlight]
 });
 
-app.on('exit', (code) => {
-  process.exit(code);
-});
-
 app.listen(3000, () => {
   console.log('HTTP server started');
 });
@@ -68,7 +64,7 @@ const app = new WebApp({
 });
 ```
 
-First write connects lazily; App shutdown destroys it via the internal lifecycle. Uncaught errors also go to this logger by default (see [app.on('error')](#apponerror) below). Cache: [`Caching`](/en/core/cache).
+First write connects lazily; App shutdown destroys it via the internal lifecycle. Uncaught errors also go to this logger **by default**—you usually do **not** need to listen to [app.on('error')](#apponerror) just to add logging. Cache: [`Caching`](/en/core/cache).
 
 ## language
 
@@ -247,7 +243,7 @@ Omitting `mount` is an empty queue: the process starts, but nothing is routed.
 
 ## shutdown
 
-On `SIGTERM` / `SIGINT` (`docker stop`, Ctrl+C, K8s rolling update), WebApp **shuts down gracefully**: `onShutdown` hooks run in parallel with `server.close()` → force-disconnect on timeout → destroy `combineServices` bags and `registerLifecycle` → emit the **`exit` event**. The framework **does not** call `process.exit`—you listen for `exit` and exit yourself; leftover handles keep the process alive so lifecycle bugs surface.
+On `SIGTERM` / `SIGINT` (`docker stop`, Ctrl+C, K8s rolling update), WebApp **shuts down gracefully**: `onShutdown` hooks run in parallel with `server.close()` → force-disconnect on timeout → destroy `combineServices` bags and `registerLifecycle` → emit the **`exit` event**. Once resources are clean, the process should exit on its own—**avoid** forcing `process.exit` via [app.on('exit')](#apponexit). A hung process means something has not finished yet.
 
 | Property  | Required | What it does                                                      | Default     |
 | --------- | -------- | ----------------------------------------------------------------- | ----------- |
@@ -264,17 +260,9 @@ const app = new WebApp({
     timeout: 10_000, // [!code highlight]
   },
 });
-
-app.on('exit', (code) => {
-  // [!code highlight]
-  // code: 0 on clean finish; 1 if onShutdown or service destroy failed
-  process.exit(code);
-});
 ```
 
-New requests are rejected during shutdown—LB should drain the instance before signaling. With [clusterListen](/en/advanced/cluster#clusterlisten), **each worker** must listen for `exit` and `process.exit`; the primary coordinates workers after its own signal.
-
-With WebSocket attached, `WebsocketApp.attach` registers a shutdown hook that drains connections in parallel with `server.close`—you do not need a second signal handler.
+New requests are rejected during shutdown—LB should drain the instance before signaling. With WebSocket attached, `WebsocketApp.attach` registers a shutdown hook that drains connections in parallel with `server.close`—you do not need a second signal handler.
 
 ## body
 
@@ -366,13 +354,14 @@ const app = new WebApp({
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   envelope: {
-    // [!code focus:8]
+    // [!code focus:9]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    // description: 'Unified business envelope',
+    description:
+      'Unified business envelope: success for outcome, statusCode for app-level status, data for payload',
   },
   mount: [
     formatError({
@@ -428,24 +417,38 @@ Multiple `http()` / `https()` calls create multiple Servers sharing one signal s
 
 ## app.on('error')
 
-Uncaught errors in actions / middleware `emit('error', err, ctx)`. Callback args:
+Uncaught errors in actions / middleware `emit('error', err, ctx)`, and by default the framework may `logger.error` based on `expose` (`expose: true` public 4xx stay quiet). Day-to-day observability goes through the [logger](/en/core/logger) you pass in and its transports (console, file, SentryTransport, …)—you do **not** need a second `error` listener just for reporting.
 
-| Arg   | Meaning                                                                      |
-| ----- | ---------------------------------------------------------------------------- |
-| `err` | Uncaught `HttpError` (`statusCode`, `expose`, `code`, …)                     |
-| `ctx` | Current request context (path, headers, services for side-channel reporting) |
+Callback args:
 
-By default `expose` decides whether to `logger.error` (`expose: true` public 4xx stay quiet). Extra listeners are for Sentry, chat ops, and similar side channels.
+| Arg   | Meaning                                                  |
+| ----- | -------------------------------------------------------- |
+| `err` | Uncaught `HttpError` (`statusCode`, `expose`, `code`, …) |
+| `ctx` | Current request context (path, headers, …)               |
 
-```typescript
-app.on('error', (err, ctx) => {
-  // Side-channel only; do not mutate the response body here
-  void reportToSentry(err, ctx);
-});
-```
+Listen only for **non-log** side effects (path metrics, circuit-breaker counts). Most entry files can omit this; if you do listen, do not hand-roll another error log in the callback, and do not mutate the response body.
 
 ::: warning
 **Do not change the response body here**—it is usually too late and fights an already-written response. Unified JSON errors: [formatError](/en/web/errors). Same outer shell with HTTP 200: [Response envelope](/en/web/envelope).
+:::
+
+## app.on('exit')
+
+After shutdown finishes, the framework `emit('exit', code)` but does **not** call `process.exit` for you. When the event loop is empty (connections, timers, `onDestroy` / `registerLifecycle` all cleaned up), the process **exits on its own**—that is the normal path.
+
+If you still add a listener, keep it for the rare case where you must force an exit code; do not pile business cleanup into the callback—cleanup belongs in Service `onDestroy` / `registerLifecycle`.
+
+```typescript
+app.on('exit', (code) => {
+  // code: 0 on clean finish; 1 if onShutdown or service destroy failed
+  process.exit(code);
+});
+```
+
+With [clusterListen](/en/advanced/cluster#clusterlisten), see that page for each worker’s exit conventions.
+
+::: warning
+**Avoid** listening for `exit` only to `process.exit` and force a finish. If the process hangs after Ctrl+C / `SIGTERM`, something (or some handle) did not shut down cleanly—leaked DB / Redis, uncleared `setInterval`, unfinished service `onDestroy`, and so on. Fix the lifecycle; do not paper over it with `process.exit`.
 :::
 
 ## Next steps

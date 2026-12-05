@@ -14,9 +14,11 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/users', { // [!code focus:13]
+router.get('/users', {
+  // [!code focus:13]
   mount: [
-    query({ // [!code highlight]
+    query({
+      // [!code highlight]
       page: rule.int().min(1).default(1),
       size: rule.int().min(5).max(50).default(10),
       keyword: rule.string().optional(),
@@ -53,13 +55,14 @@ export const listQuerySchema = schema({
 ```
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { query, Router } from '@aomex/web';
 import { listQuerySchema } from '@/schemas/list-query.schema';
 
 const router = new Router();
 
-router.get('/users', { // [!code focus:6]
+router.get('/users', {
+  // [!code focus:6]
   mount: [query(listQuerySchema)], // [!code highlight]
   action: async (ctx) => {
     const { page, size, q } = ctx.query;
@@ -77,18 +80,18 @@ sort: rule.enum(['name', 'createdAt'] as const).default('createdAt'),
 OpenAPI 說明掛在 rule 或路由上：
 
 ```typescript
-page: rule.int().min(1).docs({ description: '頁碼，從 1 起' }),
+page: rule.int().min(1).docs({ description: '页码，从 1 起' }),
 ```
 
 ## 與 body / params 分工
 
 三種入參來源別混用職責：**query** 做篩選和分頁（冪等 GET），**params** 標識路徑裡的資源，**body** 承載建立/更新的實體。搞錯位置會導致快取、日誌和 OpenAPI 都跟真實語義不一致。
 
-| 來源 | 典型用途 |
-| --- | --- |
-| **query** | 過濾、分頁、排序——冪等 GET |
-| **params** | 路徑裡的資源 ID |
-| **body** | POST / PUT / PATCH 的實體 |
+| 來源       | 典型用途                   |
+| ---------- | -------------------------- |
+| **query**  | 過濾、分頁、排序——冪等 GET |
+| **params** | 路徑裡的資源 ID            |
+| **body**   | POST / PUT / PATCH 的實體  |
 
 大段 JSON 過濾若硬塞 query，URL 會爆、快取鍵難管——這類可改 POST + `body()`，接受不能當冪等 GET 快取的代價。POST 建立卻用 query 傳大 JSON 同樣違背慣例。
 

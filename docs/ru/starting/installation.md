@@ -50,19 +50,23 @@ pnpm aomex -h
 | `--tz` / `--timezone` | часовой пояс процесса | `--tz=Asia/Shanghai` |
 | `--cluster` | схема кластера (не наслаивайте) | `--cluster=none` \| `cluster-listen` \| `pm2` |
 
+Пример одноразовой генерации для CI / без вопросов (если переданы все параметры — вопросов не будет):
+
 ```bash
 pnpm create aomex -- \
   --project=HelloAomex \
+  --node=26.13.0 \
   --pm=pnpm \
   --orm=prisma \
   --db=mysql \
   --auth=bearer \
+  --web-plugins=access-log,async-trace \
   --docs=swagger \
+  --logger=console,file \
+  --console-middlewares=openapi \
   --lang=zh-CN \
   --docker=true \
   --tz=Asia/Shanghai \
-  --web-plugins=access-log,async-trace \
-  --logger=console,file \
   --cluster=none
 ```
 
@@ -84,7 +88,7 @@ pnpm create aomex -- \
 
 ## Попробуйте изменить интерфейс
 
-В скаффолде уже есть `src/routers/`. Новый файл с `export const router = new Router()` подхватит `routers('./src/routers')`. Сначала валидация, потом action:
+В скаффолде уже есть `src/routers/`. Новый файл — `*.router.ts` с `export const router = new Router()`, иначе `routers('./src/routers')` его не подхватит. Сначала валидация, потом action:
 
 ```typescript
 // src/routers/hello.router.ts
@@ -123,3 +127,5 @@ pnpm aomex hello --user Ada
 3. [Валидаторы](/ru/validators/) — как проверять поля и сужать типы  
 4. [Сервисный слой](/ru/core/service) — куда класть БД и кеш  
 5. [Вход Console-приложения](/ru/console/) — команды и Cron
+
+При переходе с Express, Koa, NestJS, Fastify, Hono, Egg и т.п. — сверка写法 в [руководстве по миграции](/ru/migrate/). Изменения версий фреймворка — [релизы](/ru/starting/releases).

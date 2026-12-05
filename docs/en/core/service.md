@@ -25,7 +25,7 @@ export default class UserService extends Service {
 }
 ```
 
-Factory + `combineServices`; put **must-connect-at-startup** services in `eager` (Prisma, external SDKs):
+Factory + `combineServices`; put **business Services that must be ready when the process starts** in `eager`. Prisma clients use `registerLifecycle` below—do not put them in this bag:
 
 ```typescript
 // src/services/index.ts
@@ -84,10 +84,10 @@ Do not `async () => UserService` in production—the class is already in memory,
 
 ## eager
 
-Default **lazy**: first `await services.xxx` constructs and runs `onInit`. `eager` names build when `combineServices` returns—connections needed at process start (e.g. Prisma).
+Default **lazy**: first `await services.xxx` constructs and runs `onInit`. Names listed in `eager` are built before `combineServices` returns—use for business Services that must be ready when the process starts. Prisma clients stay **out** of this bag; use `registerLifecycle` below (scaffold: `import { prisma } from '@/services/prisma.service'`).
 
 ```typescript
-{ eager: ['user', 'prisma'] },
+{ eager: ['user'] },
 ```
 
 Minimal local CLI may omit eager. If service A’s `onInit` needs `await services.user.xxx` and user is not eager, timing surprises at startup.

@@ -4,10 +4,10 @@ outline: deep
 
 # HTTP ルート
 
-`src/routers` をドメインごとに分割し、各ファイルで 1 つの Router を export。`get` / `post` で action を登録し、`WebApp` の mount で `routers('./src/routers')` を一度に載せます。
+`src/routers` をドメインごとに分割し、ファイル名は `*.router.ts`（ディレクトリ走査はこの接尾辞だけを認識）、各ファイルで 1 つの Router を export。`get` / `post` で action を登録し、`WebApp` の mount で `routers('./src/routers')` を一度に載せます。
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { Router } from '@aomex/web';
 
 export const router = new Router();
@@ -45,8 +45,8 @@ new WebApp({
 テストや機能フラグではディレクトリ走査の代わりに具体インスタンスを渡せます：
 
 ```typescript
-import { userRouter } from '@/routers/user';
-import { postRouter } from '@/routers/post';
+import { router as userRouter } from '@/routers/user.router.js';
+import { router as postRouter } from '@/routers/post.router.js';
 
 mount: [routers([userRouter, postRouter])],
 ```
@@ -77,7 +77,7 @@ router.get('/users/:id', {
 
 ## prefix
 
-`Router({ prefix })` はこのファイルで登録する**すべて**のパスに固定の接頭辞を付けます。各 `router.get` で `/users` を繰り返さなくてよくなります。バージョン切替（`/v1` → `/v2`）やドメインごとの URL 分割はコンストラクタを一处で変えれば足ります。
+`Router({ prefix })` はこのファイルで登録する**すべて**のパスに固定の接頭辞を付けます。各 `router.get` で `/users` を繰り返さなくてよくなります。バージョン切替（`/v1` → `/v2`）やドメインごとの URL 分割はコンストラクタを一箇所で変えれば足ります。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -124,7 +124,7 @@ router.get('/legacy-list', {
 
 ルート級 `Router({ mount: [...] })` はファイル内の全メソッドにミドルウェアを掛けます。グループ全体でログイン必須・監査・共通の query 既定など、各 `router.get` で mount を繰り返さないときに使います。
 
-ファイル全体でログイン、監査、または共通のページング既定を一度だけ書く場合：
+ファイル全体でログイン、監査、または共通のページング既定を一度だけ書く場合は、`Router({ mount })` に書けば足ります：
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -132,9 +132,13 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router({
   prefix: '/admin',
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     auth.authenticate('bearer'),
-    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+    query({
+      page: rule.int().min(1).default(1),
+      pageSize: rule.int().min(1).max(100).default(20),
+    }),
   ],
 });
 
@@ -150,7 +154,7 @@ router.get('/users', {
 
 ルート級 mount はファイル内**全メソッド**に効きます。公開 API と要ログインを同じ Router に詰めないでください——公開用にファイルを分けるか、メソッド級 mount / skip を使います。
 
-## メソッド級 mount、docs、disabled
+## 単一ルートの mount、docs、disabled
 
 **メソッド級 mount** はこのルートのみ：入出力検証（query / body / params / response）、単 API の認証など。ルート級と重なるときはルート級のあとメソッド級です。
 
@@ -228,7 +232,7 @@ router.query('/search', {
 
 QUERY リクエストには **`Content-Type` 必須**（RFC）で、無いとフレームワークは直ちに **400** です。`body()` を掛けていれば JSON / フォームは通常どおり解析されます。URL 上の [クエリ文字列](/ja/web/query)（`query()` ミドルウェア）とは別物です。
 
-同一路径で複数動詞（GET で検証、POST で受領など）を受けたいときは `customize`；標準の `get` / `post` を二重登録すると 2 ルートになり保守しづらくなります。サードパーティ Webhook やプローブ兼用のヘルスチェックでよく使います：
+同一パスで複数動詞（GET で検証、POST で受領など）を受けたいときは `customize`；標準の `get` / `post` を二重登録すると 2 ルートになり保守しづらくなります。サードパーティ Webhook やプローブ兼用のヘルスチェックでよく使います：
 
 ```typescript
 router.customize(['GET', 'POST'], '/webhook', {

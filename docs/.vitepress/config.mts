@@ -24,6 +24,7 @@ const makeNav = (prefix: string): DefaultTheme.NavItem[] => {
 type SidebarLabels = {
   start: string;
   quickStart: string;
+  releases: string;
   webApp: string;
   webEntry: string;
   router: string;
@@ -103,11 +104,20 @@ type SidebarLabels = {
   customAuth: string;
   i18n: string;
   cluster: string;
+  migrate: string;
+  migrateOverview: string;
+  fromExpress: string;
+  fromKoa: string;
+  fromNestjs: string;
+  fromFastify: string;
+  fromHono: string;
+  fromEgg: string;
 };
 
 const zhLabels: SidebarLabels = {
   start: '开始',
   quickStart: '快速安装',
+  releases: '版本发布',
   webApp: 'Web 应用',
   webEntry: '应用入口',
   router: '接口路由',
@@ -187,11 +197,20 @@ const zhLabels: SidebarLabels = {
   customAuth: '自定义鉴权策略',
   i18n: '业务国际化',
   cluster: '多进程与扩容',
+  migrate: '迁移指南',
+  migrateOverview: '总览',
+  fromExpress: '从 Express 迁移',
+  fromKoa: '从 Koa 迁移',
+  fromNestjs: '从 NestJS 迁移',
+  fromFastify: '从 Fastify 迁移',
+  fromHono: '从 Hono 迁移',
+  fromEgg: '从 Egg 迁移',
 };
 
 const zhTWLabels: SidebarLabels = {
   start: '開始',
   quickStart: '快速安裝',
+  releases: '版本發布',
   webApp: 'Web 應用',
   webEntry: '應用入口',
   router: '介面路由',
@@ -271,11 +290,20 @@ const zhTWLabels: SidebarLabels = {
   customAuth: '自定義鑑權策略',
   i18n: '業務國際化',
   cluster: '多程序與擴容',
+  migrate: '遷移指南',
+  migrateOverview: '總覽',
+  fromExpress: '從 Express 遷移',
+  fromKoa: '從 Koa 遷移',
+  fromNestjs: '從 NestJS 遷移',
+  fromFastify: '從 Fastify 遷移',
+  fromHono: '從 Hono 遷移',
+  fromEgg: '從 Egg 遷移',
 };
 
 const enLabels: SidebarLabels = {
   start: 'Getting started',
   quickStart: 'Quick start',
+  releases: 'Releases',
   webApp: 'Web app',
   webEntry: 'App entry',
   router: 'HTTP routing',
@@ -355,11 +383,20 @@ const enLabels: SidebarLabels = {
   customAuth: 'Custom auth strategy',
   i18n: 'Business i18n',
   cluster: 'Multi-process & scaling',
+  migrate: 'Migration',
+  migrateOverview: 'Overview',
+  fromExpress: 'From Express',
+  fromKoa: 'From Koa',
+  fromNestjs: 'From NestJS',
+  fromFastify: 'From Fastify',
+  fromHono: 'From Hono',
+  fromEgg: 'From Egg',
 };
 
 const jaLabels: SidebarLabels = {
   start: 'はじめに',
   quickStart: 'クイックスタート',
+  releases: 'リリース',
   webApp: 'Web アプリ',
   webEntry: 'アプリのエントリ',
   router: 'ルート',
@@ -439,11 +476,20 @@ const jaLabels: SidebarLabels = {
   customAuth: 'カスタム認証ストラテジー',
   i18n: 'アプリの i18n',
   cluster: 'マルチプロセスとスケール',
+  migrate: '移行ガイド',
+  migrateOverview: '概要',
+  fromExpress: 'Express から移行',
+  fromKoa: 'Koa から移行',
+  fromNestjs: 'NestJS から移行',
+  fromFastify: 'Fastify から移行',
+  fromHono: 'Hono から移行',
+  fromEgg: 'Egg から移行',
 };
 
 const ruLabels: SidebarLabels = {
   start: 'Начало',
   quickStart: 'Быстрая установка',
+  releases: 'Релизы',
   webApp: 'Web-приложение',
   webEntry: 'Точка входа',
   router: 'Маршруты API',
@@ -523,12 +569,20 @@ const ruLabels: SidebarLabels = {
   customAuth: 'Своя стратегия Auth',
   i18n: 'i18n в приложении',
   cluster: 'Многопроцессность и масштабирование',
+  migrate: 'Миграция',
+  migrateOverview: 'Обзор',
+  fromExpress: 'С Express',
+  fromKoa: 'С Koa',
+  fromNestjs: 'С NestJS',
+  fromFastify: 'С Fastify',
+  fromHono: 'С Hono',
+  fromEgg: 'С Egg',
 };
 
 const makeSidebar = (
   prefix: string,
   t: SidebarLabels,
-  options: { includeOpenapiExtras?: boolean } = {},
+  options: { includeOpenapiExtras?: boolean; includeMigrate?: boolean } = {},
 ): DefaultTheme.Sidebar => {
   const p = (path: string) => {
     return withPrefix(prefix, path);
@@ -551,7 +605,11 @@ const makeSidebar = (
   return [
     {
       text: t.start,
-      items: [{ text: t.quickStart, link: p('/starting/installation') }],
+      collapsed: true,
+      items: [
+        { text: t.quickStart, link: p('/starting/installation') },
+        { text: t.releases, link: p('/starting/releases') },
+      ],
     },
     {
       text: t.webApp,
@@ -611,7 +669,7 @@ const makeSidebar = (
     },
     {
       text: t.consoleApp,
-      collapsed: false,
+      collapsed: true,
       items: [
         { text: t.consoleEntry, link: p('/console/') },
         { text: t.commander, link: p('/console/commander') },
@@ -621,7 +679,7 @@ const makeSidebar = (
     },
     {
       text: t.websocketApp,
-      collapsed: false,
+      collapsed: true,
       items: [
         { text: t.websocketEntry, link: p('/websocket/') },
         { text: t.websocketChannel, link: p('/websocket/channel') },
@@ -656,7 +714,7 @@ const makeSidebar = (
     },
     {
       text: t.common,
-      collapsed: false,
+      collapsed: true,
       items: [
         { text: t.middleware, link: p('/core/middleware') },
         { text: t.service, link: p('/core/service') },
@@ -671,7 +729,7 @@ const makeSidebar = (
     },
     {
       text: t.validators,
-      collapsed: false,
+      collapsed: true,
       items: [
         { text: t.validatorsIntro, link: p('/validators/') },
         {
@@ -712,6 +770,23 @@ const makeSidebar = (
         { text: t.validate, link: p('/validators/validate') },
       ],
     },
+    ...(options.includeMigrate
+      ? [
+          {
+            text: t.migrate,
+            collapsed: true,
+            items: [
+              { text: t.migrateOverview, link: p('/migrate/') },
+              { text: t.fromExpress, link: p('/migrate/from-express') },
+              { text: t.fromKoa, link: p('/migrate/from-koa') },
+              { text: t.fromNestjs, link: p('/migrate/from-nestjs') },
+              { text: t.fromFastify, link: p('/migrate/from-fastify') },
+              { text: t.fromHono, link: p('/migrate/from-hono') },
+              { text: t.fromEgg, link: p('/migrate/from-egg') },
+            ],
+          },
+        ]
+      : []),
     {
       text: t.advanced,
       collapsed: true,
@@ -785,7 +860,10 @@ export default defineConfig({
           label: 'On this page',
         },
         nav: makeNav('en'),
-        sidebar: makeSidebar('en', enLabels, { includeOpenapiExtras: true }),
+        sidebar: makeSidebar('en', enLabels, {
+          includeOpenapiExtras: true,
+          includeMigrate: true,
+        }),
         lastUpdated: {
           text: 'Last updated',
         },
@@ -817,7 +895,10 @@ export default defineConfig({
           label: '当前页大纲',
         },
         nav: makeNav('zh'),
-        sidebar: makeSidebar('zh', zhLabels, { includeOpenapiExtras: true }),
+        sidebar: makeSidebar('zh', zhLabels, {
+          includeOpenapiExtras: true,
+          includeMigrate: true,
+        }),
         lastUpdated: {
           text: '最后更新于',
         },
@@ -851,6 +932,7 @@ export default defineConfig({
         nav: makeNav('zh-TW'),
         sidebar: makeSidebar('zh-TW', zhTWLabels, {
           includeOpenapiExtras: true,
+          includeMigrate: true,
         }),
         lastUpdated: {
           text: '最後更新於',
@@ -883,7 +965,10 @@ export default defineConfig({
           label: '目次',
         },
         nav: makeNav('ja'),
-        sidebar: makeSidebar('ja', jaLabels, { includeOpenapiExtras: true }),
+        sidebar: makeSidebar('ja', jaLabels, {
+          includeOpenapiExtras: true,
+          includeMigrate: true,
+        }),
         lastUpdated: {
           text: '最終更新',
         },
@@ -915,7 +1000,10 @@ export default defineConfig({
           label: 'Содержание',
         },
         nav: makeNav('ru'),
-        sidebar: makeSidebar('ru', ruLabels, { includeOpenapiExtras: true }),
+        sidebar: makeSidebar('ru', ruLabels, {
+          includeOpenapiExtras: true,
+          includeMigrate: true,
+        }),
         lastUpdated: {
           text: 'Обновлено',
         },

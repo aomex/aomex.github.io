@@ -21,7 +21,7 @@ pnpm add @aomex/openapi-generator
 Группировка и переопределение tag по умолчанию из имени файла — [теги](/ru/openapi/tags); Markdown в `info.description` и длинных описаниях на маршрутах — [Markdown-тексты](/ru/openapi/markdown).
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
@@ -42,7 +42,8 @@ router.get('/:id', {
   // [!code focus:14]
   docs: { summary: 'Данные пользователя' },
   mount: [
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       description: 'Пользователь найден',
       content: { id: rule.int(), name: rule.string() },

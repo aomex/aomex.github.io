@@ -8,7 +8,7 @@ outline: deep
 
 ## Как записать ответ
 
-Без кода статуса `ctx.send` даёт **200**; для 201, 204 и т.п. статус передают первым аргументом. Отказ бизнеса — через `ctx.throw` (только **4xx / 5xx**), не `throw new Error`: иначе публичные 4xx попадут в лог как 5xx. Редирект — `ctx.redirect`: постоянный **301**, временный обычно **302** (если статус опущен — по умолчанию 302).
+Без кода статуса `ctx.send` даёт **200**; для 201, 204 и т.п. статус передают первым аргументом. Отказ бизнеса — через `ctx.throw` (только **4xx / 5xx**), не `throw new Error`: иначе публичные 4xx попадут в лог как 5xx. После `if (!user) { … }`, если дальше ещё нужен `user`, пиши `return ctx.throw(...)` — иначе типы не сузятся и ниже значение всё ещё может считаться пустым. Редирект — `ctx.redirect`: постоянный **301**, временный обычно **302** (если статус опущен — по умолчанию 302).
 
 ```typescript
 router.get('/ping', {
@@ -48,10 +48,10 @@ router.get('/users/:id', {
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      ctx.throw(404); // [!code highlight]
+      return ctx.throw(404); // [!code highlight]
     }
     if (!canView(ctx, user)) {
-      ctx.throw(403, { code: 'FORBIDDEN' });
+      return ctx.throw(403, { code: 'FORBIDDEN' });
     }
     ctx.send(user);
   },

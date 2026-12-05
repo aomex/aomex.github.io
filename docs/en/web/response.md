@@ -8,7 +8,7 @@ In a route action you write the response with `ctx.send` / `ctx.throw` / `ctx.re
 
 ## Writing the response
 
-Omit the status and `ctx.send` defaults to **200**; for 201, 204, etc. pass the status as the first argument. Business refusals use `ctx.throw` (**4xx / 5xx** only)—do not `throw new Error`, or public 4xx get logged like 5xx. Redirects use `ctx.redirect`: permanent **301**, temporary usually **302** (default when status is omitted).
+Omit the status and `ctx.send` defaults to **200**; for 201, 204, etc. pass the status as the first argument. Business refusals use `ctx.throw` (**4xx / 5xx** only)—do not `throw new Error`, or public 4xx get logged like 5xx. After `if (!user) { … }` when you still need `user`, write `return ctx.throw(...)` so TypeScript narrows; throw without return may still treat it as nullable. Redirects use `ctx.redirect`: permanent **301**, temporary usually **302** (default when status is omitted).
 
 ```typescript
 router.get('/ping', {
@@ -47,10 +47,10 @@ router.get('/users/:id', { // [!code focus:12]
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      ctx.throw(404); // [!code highlight]
+      return ctx.throw(404); // [!code highlight]
     }
     if (!canView(ctx, user)) {
-      ctx.throw(403, { code: 'FORBIDDEN' });
+      return ctx.throw(403, { code: 'FORBIDDEN' });
     }
     ctx.send(user);
   },

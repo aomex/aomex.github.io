@@ -8,7 +8,7 @@ outline: deep
 
 ## 怎么写出响应
 
-省略状态码时，`ctx.send` 默认 **200**；201、204 等要显式写第一位参数。业务拒绝走 `ctx.throw`（只用 **4xx / 5xx**），别 `throw new Error`——公开的 4xx 不会当 5xx 刷脏日志。跳转用 `ctx.redirect`：永久 **301**，临时常用 **302**（省略状态码时默认 302）。
+省略状态码时，`ctx.send` 默认 **200**；201、204 等要显式写第一位参数。业务拒绝走 `ctx.throw`（只用 **4xx / 5xx**），别 `throw new Error`——公开的 4xx 不会当 5xx 刷脏日志。`if (!user) { … }` 之后还要用 `user` 时写 `return ctx.throw(...)`，类型才能收窄；只 throw 不 return，后面仍可能被当成空值。跳转用 `ctx.redirect`：永久 **301**，临时常用 **302**（省略状态码时默认 302）。
 
 ```typescript
 router.get('/ping', {
@@ -48,10 +48,10 @@ router.get('/users/:id', {
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      ctx.throw(404); // [!code highlight]
+      return ctx.throw(404); // [!code highlight]
     }
     if (!canView(ctx, user)) {
-      ctx.throw(403, { code: 'FORBIDDEN' });
+      return ctx.throw(403, { code: 'FORBIDDEN' });
     }
     ctx.send(user);
   },

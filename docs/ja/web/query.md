@@ -14,9 +14,11 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/users', { // [!code focus:13]
+router.get('/users', {
+  // [!code focus:13]
   mount: [
-    query({ // [!code highlight]
+    query({
+      // [!code highlight]
       page: rule.int().min(1).default(1),
       size: rule.int().min(5).max(50).default(10),
       keyword: rule.string().optional(),
@@ -53,13 +55,14 @@ export const listQuerySchema = schema({
 ```
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { query, Router } from '@aomex/web';
 import { listQuerySchema } from '@/schemas/list-query.schema';
 
 const router = new Router();
 
-router.get('/users', { // [!code focus:6]
+router.get('/users', {
+  // [!code focus:6]
   mount: [query(listQuerySchema)], // [!code highlight]
   action: async (ctx) => {
     const { page, size, q } = ctx.query;
@@ -82,7 +85,7 @@ page: rule.int().min(1).docs({ description: 'ページ番号（1 から）' }),
 
 ## body / params との役割分担
 
-入参の出所を混ぜない：**query** — フィルタ・ページング（冪等 GET）、**params** — パス上のリソース ID、**body** — 作成/更新のエンティティ。ずれるとキャッシュ・ログ・OpenAPI が実際の意味と一致しない。
+入力の出所を混ぜない：**query** — フィルタ・ページング（冪等 GET）、**params** — パス上のリソース ID、**body** — 作成/更新のエンティティ。ずれるとキャッシュ・ログ・OpenAPI が実際の意味と一致しない。
 
 | 出所 | 典型的用途 |
 | --- | --- |

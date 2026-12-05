@@ -14,9 +14,11 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/users', { // [!code focus:13]
+router.get('/users', {
+  // [!code focus:13]
   mount: [
-    query({ // [!code highlight]
+    query({
+      // [!code highlight]
       page: rule.int().min(1).default(1),
       size: rule.int().min(5).max(50).default(10),
       keyword: rule.string().optional(),
@@ -53,13 +55,14 @@ export const listQuerySchema = schema({
 ```
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { query, Router } from '@aomex/web';
 import { listQuerySchema } from '@/schemas/list-query.schema';
 
 const router = new Router();
 
-router.get('/users', { // [!code focus:6]
+router.get('/users', {
+  // [!code focus:6]
   mount: [query(listQuerySchema)], // [!code highlight]
   action: async (ctx) => {
     const { page, size, q } = ctx.query;

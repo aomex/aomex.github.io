@@ -103,7 +103,7 @@ ctx.throw(500, 'payment gateway timeout', { expose: true });
 
 With `expose: true` the response body shows `message`—never put SQL or internal paths there. If headers or body were written before throwing, let `formatError` replace the whole response—do not half-build error JSON in the action.
 
-Uncaught errors in actions / middleware `app.emit('error', err, ctx)`. By default `expose` decides whether to `logger.error`; extra listeners are for Sentry and similar side channels. **Do not mutate the response body in `app.on('error')`**—too late, fights an already-written response. See [App entry · app.on('error')](/en/web/#apponerror).
+Uncaught errors in actions / middleware `app.emit('error', err, ctx)`, and by default go to the [logger](/en/core/logger) based on `expose`—day-to-day reporting via log transports is enough; you do not need an `error` listener just for that. **Do not mutate the response body in `app.on('error')`**—too late, fights an already-written response. See [App entry · app.on('error')](/en/web/#apponerror).
 
 To wrap success and errors in `{ success, data, statusCode }` with outer HTTP 200, see [Response envelope](/en/web/envelope) (often paired with `formatError`).
 

@@ -4,10 +4,10 @@ outline: deep
 
 # HTTP routes
 
-Split `src/routers` by domain; each file exports one `Router`; register actions with `get` / `post`; mount everything at once on `WebApp` with `routers('./src/routers')`.
+Split `src/routers` by domain; use `*.router.ts` filenames (directory scan only picks up that suffix); each file exports one `Router`; register actions with `get` / `post`; mount everything at once on `WebApp` with `routers('./src/routers')`.
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { Router } from '@aomex/web';
 
 export const router = new Router();
@@ -45,8 +45,8 @@ new WebApp({
 For tests or feature flags, pass concrete instances instead of scanning a directory:
 
 ```typescript
-import { userRouter } from '@/routers/user';
-import { postRouter } from '@/routers/post';
+import { router as userRouter } from '@/routers/user.router.js';
+import { router as postRouter } from '@/routers/post.router.js';
 
 mount: [routers([userRouter, postRouter])],
 ```

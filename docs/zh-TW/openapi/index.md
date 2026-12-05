@@ -21,7 +21,7 @@ pnpm add @aomex/openapi-generator
 分組怎麼打、預設檔名 tag 怎麼覆蓋見 [Tags 分組](/zh-TW/openapi/tags)；`info.description` / 路由長說明裡的 Markdown 見 [Markdown 文案](/zh-TW/openapi/markdown)。
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 

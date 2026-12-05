@@ -111,7 +111,7 @@ ctx.throw(500, 'payment gateway timeout', { expose: true });
 
 `expose: true` 时响应体会展示 message——别把 SQL、内部路径写进去。业务里若已误写过头或 body 再 throw，交给 formatError 整份替换即可，别在 action 里拼一半错误 JSON。
 
-action / 中间件里没接住的异常，框架会 `app.emit('error', err, ctx)`。默认已按 `expose` 决定要不要打 `logger.error`；你再监听适合接 Sentry 等旁路。**别在 `app.on('error')` 里改响应体**——时机晚，容易和已写出的响应打架。见 [应用入口 · app.on('error')](/zh/web/#apponerror)。
+action / 中间件里没接住的异常，框架会 `app.emit('error', err, ctx)`，并默认按 `expose` 打到 [logger](/zh/core/logger)——日常靠日志出口即可，不必为了上报再听 `error`。**别在 `app.on('error')` 里改响应体**——时机晚，容易和已写出的响应打架。见 [应用入口 · app.on('error')](/zh/web/#apponerror)。
 
 若还要把成功体和错误体再包进同一层 `{ success, data, statusCode }`、外层 HTTP 固定 200，见 [响应体套壳](/zh/web/envelope)（常与 formatError 一起配）。
 

@@ -25,7 +25,7 @@ export default class UserService extends Service {
 }
 ```
 
-Регистрация через фабрики + `combineServices`. **Сервисы, которые должны подключиться при старте процесса**, — в eager (Prisma, внешние SDK):
+Регистрация через фабрики + `combineServices`. **Бизнес-Service, которые должны быть готовы сразу при старте процесса**, — в eager. Клиент Prisma — ниже через `registerLifecycle`, в этот мешок его не клади:
 
 ```typescript
 // src/services/index.ts
@@ -84,10 +84,10 @@ user: async () => FakeUserService,
 
 ## eager
 
-По умолчанию сервисы **ленивые**: первый `await services.xxx` создаёт экземпляр и гоняет `onInit`. Имена в `eager` строятся до возврата `combineServices` — для «подключиться сразу при старте» (Prisma).
+По умолчанию сервисы **ленивые**: первый `await services.xxx` создаёт экземпляр и гоняет `onInit`. Имена в `eager` строятся до возврата `combineServices` — для «бизнес-Service готов сразу при старте». Клиент Prisma **не входит** в этот мешок — используй `registerLifecycle` ниже (в скаффолде: `import { prisma } from '@/services/prisma.service'`).
 
 ```typescript
-{ eager: ['user', 'prisma'] },
+{ eager: ['user'] },
 ```
 
 Локально и минимальный CLI могут обойтись без eager. Если в `onInit` A нужен `await services.user.xxx`, а user не в eager, инициализация отложится до первого вызова — ловушки порядка на старте.

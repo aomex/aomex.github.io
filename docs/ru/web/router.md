@@ -4,10 +4,10 @@ outline: deep
 
 # HTTP-маршруты
 
-В `src/routers` делите по доменам: в каждом файле экспортируйте `Router`, регистрируйте action через `get` / `post`; в `mount` `WebApp` — `routers('./src/routers')` одним вызовом.
+В `src/routers` делите по доменам: имя файла — `*.router.ts` (сканирование каталога принимает только этот суффикс), в каждом файле экспортируйте `Router`, регистрируйте action через `get` / `post`; в `mount` `WebApp` — `routers('./src/routers')` одним вызовом.
 
 ```typescript
-// src/routers/user.ts
+// src/routers/user.router.ts
 import { Router } from '@aomex/web';
 
 export const router = new Router();
@@ -45,8 +45,8 @@ new WebApp({
 Для тестов и флагов — конкретные экземпляры, без сканирования каталога:
 
 ```typescript
-import { userRouter } from '@/routers/user';
-import { postRouter } from '@/routers/post';
+import { router as userRouter } from '@/routers/user.router.js';
+import { router as postRouter } from '@/routers/post.router.js';
 
 mount: [routers([userRouter, postRouter])],
 ```
@@ -132,9 +132,13 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router({
   prefix: '/admin',
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     auth.authenticate('bearer'),
-    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+    query({
+      page: rule.int().min(1).default(1),
+      pageSize: rule.int().min(1).max(100).default(20),
+    }),
   ],
 });
 
@@ -266,7 +270,8 @@ router.get('/users', {
   },
 });
 
-router.get('/users/:id', { // [!code focus:7]
+router.get('/users/:id', {
+  // [!code focus:7]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -299,7 +304,8 @@ router.get('/users/:userId/posts/:postId', {
 Когда одному action нужны и деталь, и список — или «с id — один объект, без id — всё» — добавьте `?` после параметра:
 
 ```typescript
-router.get('/users/:id?', { // [!code focus:8]
+router.get('/users/:id?', {
+  // [!code focus:8]
   mount: [params({ id: rule.int().min(1).optional() })],
   action: async (ctx) => {
     if (ctx.params.id == null) {
@@ -323,7 +329,8 @@ router.get('/users/:id?', { // [!code focus:8]
 | `/files/:path*` | Ноль или больше: `/files`, `/files/a/b` | `{}` или `{ path: 'a/b' }` |
 
 ```typescript
-router.get('/files/:path+', { // [!code focus:6]
+router.get('/files/:path+', {
+  // [!code focus:6]
   mount: [params({ path: rule.string() })],
   action: async (ctx) => {
     ctx.send({ path: ctx.params.path });
@@ -340,7 +347,8 @@ router.get('/files/:path+', { // [!code focus:6]
 Если сегмент должен быть только цифрами, с нужным расширением и т.д., пишите ограничение в скобках. В строках JavaScript обратный слэш **удваивайте**:
 
 ```typescript
-router.get('/users/:id(\\d+)', { // [!code focus:5]
+router.get('/users/:id(\\d+)', {
+  // [!code focus:5]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });

@@ -24,10 +24,6 @@ const app = new WebApp({
   mount: [routers('./src/routers')], // [!code highlight]
 });
 
-app.on('exit', (code) => {
-  process.exit(code);
-});
-
 app.listen(3000, () => {
   console.log('HTTP 服务已启动');
 });
@@ -68,7 +64,7 @@ const app = new WebApp({
 });
 ```
 
-首次写日志时懒连接；App 关停时会经内部生命周期自动销毁。没接住的异常默认也会打到这份 logger（见下方 [app.on('error')](#apponerror)）。缓存见 [`Caching`](/zh/core/cache)。
+首次写日志时懒连接；App 关停时会经内部生命周期自动销毁。没接住的异常**默认**也会打到这份 logger（一般不用再听 [app.on('error')](#apponerror) 去补日志）。缓存见 [`Caching`](/zh/core/cache)。
 
 ## language
 
@@ -247,7 +243,7 @@ const app = new WebApp({
 
 ## shutdown
 
-进程收到 `SIGTERM` / `SIGINT`（例如 `docker stop`、Ctrl+C、K8s 滚动发布）时，WebApp 会做**优雅关停**：`onShutdown` 钩子与 `server.close()` 并行 → 超时则强制断开 → 销毁 `combineServices` 已登记袋与 `registerLifecycle` → 触发 **`exit` 事件**。框架**不会**自动 `process.exit`——由你监听 `exit` 再退出；若仍有未释放句柄，进程会挂起，方便暴露生命周期问题。
+进程收到 `SIGTERM` / `SIGINT`（例如 `docker stop`、Ctrl+C、K8s 滚动发布）时，WebApp 会做**优雅关停**：`onShutdown` 钩子与 `server.close()` 并行 → 超时则强制断开 → 销毁 `combineServices` 已登记袋与 `registerLifecycle` → 触发 **`exit` 事件**。资源释放干净后进程应能自然退出；**尽量不要**靠 [app.on('exit')](#apponexit) 里 `process.exit` 硬退——挂起说明还有逻辑没结束。
 
 | 子属性    | 必填 | 做什么                                                 | 默认           |
 | --------- | ---- | ------------------------------------------------------ | -------------- |
@@ -264,17 +260,9 @@ const app = new WebApp({
     timeout: 10_000, // [!code highlight]
   },
 });
-
-app.on('exit', (code) => {
-  // [!code highlight]
-  // code：干净结束为 0；onShutdown 或服务销毁失败为 1
-  process.exit(code);
-});
 ```
 
-关停期间新请求进不来——负载均衡应先摘掉实例再发信号。用了 [clusterListen](/zh/advanced/cluster#clusterlisten) 时，**每个 worker** 都要自己听 `exit` 并 `process.exit`；primary 收信号后会协调各 worker 退出。
-
-挂了 WebSocket 时，`WebsocketApp.attach` 会登记关停钩子，与 `server.close` 并行排空连接——你不用自己再绑一套信号。
+关停期间新请求进不来——负载均衡应先摘掉实例再发信号。挂了 WebSocket 时，`WebsocketApp.attach` 会登记关停钩子，与 `server.close` 并行排空连接——你不用自己再绑一套信号。
 
 ## body
 
@@ -372,7 +360,8 @@ const app = new WebApp({
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    description: '统一业务外壳：success 表示成败，statusCode 为应用层状态码，data 为载荷',
+    description:
+      '统一业务外壳：success 表示成败，statusCode 为应用层状态码，data 为载荷',
   },
   mount: [
     formatError({
@@ -428,24 +417,38 @@ app
 
 ## app.on('error')
 
-action / 中间件里没接住的异常，框架会 `emit('error', err, ctx)`。回调两个参数：
+action / 中间件里没接住的异常，框架会 `emit('error', err, ctx)`，并**默认**按 `expose` 决定要不要打 `logger.error`（`expose: true` 的公开 4xx 不刷脏日志）。日常观测走你传入的 [logger](/zh/core/logger) 及其出口（控制台、文件、SentryTransport 等）即可——**不必**为了上报再听一遍 `error`。
+
+回调两个参数：
 
 | 参数  | 含义                                                         |
 | ----- | ------------------------------------------------------------ |
 | `err` | 未接住的 `HttpError`（含 `statusCode`、`expose`、`code` 等） |
-| `ctx` | 当前请求上下文（可取 path、headers 等做旁路上报）            |
+| `ctx` | 当前请求上下文（可取 path、headers 等）                      |
 
-默认已按 `expose` 决定要不要打 `logger.error`（`expose: true` 的公开 4xx 不刷脏日志）；你再监听这个事件，适合接 Sentry、钉钉等旁路通知。
-
-```typescript
-app.on('error', (err, ctx) => {
-  // 旁路通知；不要在这里改响应体
-  void reportToSentry(err, ctx);
-});
-```
+什么时候才监听：要做**与日志无关**的旁路（例如按路径打点、熔断计数）。多数入口可以不写；真要听时也别在回调里再手写一套「错误日志」，更别改响应体。
 
 ::: warning
 **别在这里改响应体**——时机往往已经晚了，容易和已写出的响应打架。全站统一的 JSON 错误形状用 [formatError](/zh/web/errors)；成功失败都要同一层外壳、外层固定 200 时用 [响应体套壳](/zh/web/envelope)。
+:::
+
+## app.on('exit')
+
+关停跑完后，框架会 `emit('exit', code)`，但**不会**替你 `process.exit`。事件循环空了（连接、定时器、`onDestroy` / `registerLifecycle` 都收干净）进程会**自己退出**——这才是正常路径。
+
+若你仍然写了监听，也只适合「明确要按退出码强制结束进程」的少数场景；不要在回调里堆业务清理——清理应放在 Service `onDestroy` / `registerLifecycle`。
+
+```typescript
+app.on('exit', (code) => {
+  // code：干净结束为 0；onShutdown 或服务销毁失败为 1
+  process.exit(code);
+});
+```
+
+用了 [clusterListen](/zh/advanced/cluster#clusterlisten) 时，各 worker 的退出约定见该页。
+
+::: warning
+**尽量不要**听 `exit` 再 `process.exit` 强行收尾。Ctrl+C / `SIGTERM` 之后进程挂住，说明还有逻辑或句柄没正常结束（漏关的 DB / Redis、没清的 `setInterval`、服务 `onDestroy` 没跑完等）。应先查生命周期，而不是用 `process.exit` 盖过去。
 :::
 
 ## 下一步

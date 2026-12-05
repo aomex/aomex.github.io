@@ -33,22 +33,22 @@ pnpm aomex -h
 
 所有可選項都可用 CLI 引數跳過詢問（適合指令碼 / CI）。未傳的項仍會互動詢問。
 
-| 引數 | 說明 | 示例 |
-| --- | --- | --- |
-| `--project` | 專案目錄名 | `--project=my-api` |
-| `--node` | Node 版本（不傳則互動選擇 LTS，≥26.13.0） | `--node=26.13.0` |
-| `--pm` | 包管理器（預設跟 create 命令走） | `--pm=pnpm` \| `yarn` \| `npm` |
-| `--orm` | ORM | `--orm=prisma` \| `mongoose` \| `none` |
-| `--db` | Prisma 資料庫（僅 `--orm=prisma`） | `--db=mysql` \| `postgresql` \| … |
-| `--auth` | 認證策略，逗號多選；`none` 表示無 | `--auth=bearer,jwt` \| `--auth=none` |
-| `--web-plugins` | 可選 Web 中介軟體（`cors` / `etag` / `helmet` / `response-time` 始終安裝） | `--web-plugins=access-log,async-trace` |
-| `--docs` | 文件 UI | `--docs=swagger` \| `redoc` \| `scalar` \| `none` |
-| `--logger` | 日誌出口，逗號多選 | `--logger=console,file` |
-| `--console-middlewares` | Console 外掛；`cron` 始終安裝，可追加 | `--console-middlewares=openapi` |
-| `--lang` | 預設語言（BCP 47） | `--lang=zh-CN` |
-| `--docker` | 是否生成 Docker 生產部署產物 | `--docker=true` \| `false` |
-| `--tz` / `--timezone` | 程序時區 | `--tz=Asia/Shanghai` |
-| `--cluster` | 叢集方案（勿疊用） | `--cluster=none` \| `cluster-listen` \| `pm2` |
+| 引數                    | 說明                                                                     | 示例                                              |
+| ----------------------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
+| `--project`             | 專案目錄名                                                               | `--project=my-api`                                |
+| `--node`                | Node 版本（不傳則互動選擇 LTS，≥26.13.0）                                | `--node=26.13.0`                                  |
+| `--pm`                  | 包管理器（預設跟 create 命令走）                                         | `--pm=pnpm` \| `yarn` \| `npm`                    |
+| `--orm`                 | ORM                                                                      | `--orm=prisma` \| `mongoose` \| `none`            |
+| `--db`                  | Prisma 資料庫（僅 `--orm=prisma`）                                       | `--db=mysql` \| `postgresql` \| …                 |
+| `--auth`                | 認證策略，逗號多選；`none` 表示無                                        | `--auth=bearer,jwt` \| `--auth=none`              |
+| `--web-plugins`         | 可選 Web 中介軟體（`cors` / `etag` / `helmet` / `response-time` 始終安裝） | `--web-plugins=access-log,async-trace`            |
+| `--docs`                | 文件 UI                                                                  | `--docs=swagger` \| `redoc` \| `scalar` \| `none` |
+| `--logger`              | 日誌出口，逗號多選                                                       | `--logger=console,file`                           |
+| `--console-middlewares` | Console 外掛；`cron` 始終安裝，可追加                                    | `--console-middlewares=openapi`                   |
+| `--lang`                | 預設語言（BCP 47）                                                       | `--lang=zh-CN`                                    |
+| `--docker`              | 是否生成 Docker 生產部署產物                                             | `--docker=true` \| `false`                        |
+| `--tz` / `--timezone`   | 程序時區                                                                 | `--tz=Asia/Shanghai`                              |
+| `--cluster`             | 叢集方案（勿疊用）                                                       | `--cluster=none` \| `cluster-listen` \| `pm2`     |
 
 CI 或非互動一鍵生成示例（引數傳全則不再提問）：
 
@@ -74,21 +74,21 @@ pnpm create aomex -- \
 
 腳手架大概長這樣（版本不同會微調）。先抓住三條線：`src/web.ts` 起 HTTP，`src/cli.ts` 起終端 / Cron / OpenAPI 落盤，`src/routers/` 與 `src/commanders/` 各寫介面與指令；鑑權、錯誤格式、訪問日誌等可複用中介軟體放 `src/middleware/`，查庫、快取放進 `src/services/`，**兩邊共用**。
 
-| 檔案 / 目錄 | 你改它做什麼 |
-| --- | --- |
-| `src/web.ts` | 起 HTTP |
-| `src/cli.ts` | 起終端指令 / Cron / 落盤 OpenAPI |
-| `src/routers/` | 寫介面 |
-| `src/commanders/` | 寫 CLI 指令 |
+| 檔案 / 目錄       | 你改它做什麼                                                                      |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `src/web.ts`      | 起 HTTP                                                                           |
+| `src/cli.ts`      | 起終端指令 / Cron / 落盤 OpenAPI                                                  |
+| `src/routers/`    | 寫介面                                                                            |
+| `src/commanders/` | 寫 CLI 指令                                                                       |
 | `src/middleware/` | 鑑權、formatError、訪問日誌、Swagger 等可複用中介軟體，再掛到 `web.ts` / 路由 mount |
-| `src/services/` | 查庫、快取、發郵件——業務 SQL 別塞進路由 `action` |
-| `src/schemas/` | 可複用校驗，檔名 `xxx.schema.ts`（OpenAPI 與 CLI 共用同一份） |
+| `src/services/`   | 查庫、快取、發郵件——業務 SQL 別塞進路由 `action`                                  |
+| `src/schemas/`    | 可複用校驗，檔名 `xxx.schema.ts`（OpenAPI 與 CLI 共用同一份）                   |
 
 用不到的（prisma、i18n…）刪掉即可，不必留著裝門面。CORS、鑑權、OpenAPI 等是獨立包，用到再裝。
 
 ## 改一條介面試試
 
-腳手架裡已有 `src/routers/`。新檔案 `export const router = new Router()`，`routers('./src/routers')` 會掃進去。先驗再進 action：
+腳手架裡已有 `src/routers/`。新檔案用 `*.router.ts`，並 `export const router = new Router()`，`routers('./src/routers')` 才會掃進去。先驗再進 action：
 
 ```typescript
 // src/routers/hello.router.ts
@@ -122,8 +122,10 @@ pnpm aomex hello --user Ada
 
 ## 下一步
 
-1. [Web 應用入口](/zh-TW/web/) — `WebApp` 必填項、language、關停  
-2. [介面路由](/zh-TW/web/router) — mount、docs、disabled  
-3. [驗證器](/zh-TW/validators/) — 欄位怎麼驗、型別怎麼收窄  
-4. [服務層](/zh-TW/core/service) — 查庫、快取往哪兒放  
+1. [Web 應用入口](/zh-TW/web/) — `WebApp` 必填項、language、關停
+2. [介面路由](/zh-TW/web/router) — mount、docs、disabled
+3. [驗證器](/zh-TW/validators/) — 欄位怎麼驗、型別怎麼收窄
+4. [服務層](/zh-TW/core/service) — 查庫、快取往哪兒放
 5. [Console 應用入口](/zh-TW/console/) — 指令與 Cron
+
+從 Express、Koa、NestJS、Fastify、Hono、Egg 等遷過來時，對照寫法見 [遷移指南](/zh-TW/migrate/)。框架版本變更見 [版本釋出](/zh-TW/starting/releases)。

@@ -25,7 +25,7 @@ export default class UserService extends Service {
 }
 ```
 
-用工厂 + combineServices 注册；**需要进程一起来就连上的服务**写进 eager（如 Prisma / 外部 SDK）：
+用工厂 + combineServices 注册；**需要进程一起来就就绪的业务 Service**写进 eager。Prisma 客户端另见下方 `registerLifecycle`，不要放进这只袋：
 
 ```typescript
 // src/services/index.ts
@@ -84,10 +84,10 @@ user: async () => FakeUserService,
 
 ## eager
 
-默认服务是**懒加载**的：第一次 `await services.xxx` 才实例化、跑 `onInit`。`eager` 里列出的名字会在 `combineServices` 返回前就建好——适合「进程一起来就要连上」的业务服务（例如 Prisma）。
+默认服务是**懒加载**的：第一次 `await services.xxx` 才实例化、跑 `onInit`。`eager` 里列出的名字会在 `combineServices` 返回前就建好——适合「进程一起来就要就绪」的业务 Service。Prisma 客户端**不进**这只袋，用下方的 `registerLifecycle`（脚手架是 `import { prisma } from '@/services/prisma.service'`）。
 
 ```typescript
-{ eager: ['user', 'prisma'] },
+{ eager: ['user'] },
 ```
 
 本地试跑、极简 CLI 可以不写 eager。若在 A 的 `onInit` 里要 `await services.user.xxx`，而 user 没进 eager，初始化会拖到第一次业务调用，启动阶段容易踩时序坑。

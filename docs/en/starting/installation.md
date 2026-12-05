@@ -88,7 +88,7 @@ Delete unused pieces (prisma, i18n…). CORS, auth, OpenAPI are separate package
 
 ## Try one route
 
-Scaffold includes `src/routers/`. New file `export const router = new Router()`; `routers('./src/routers')` picks it up. Validate before action:
+Scaffold includes `src/routers/`. New files use `*.router.ts` and `export const router = new Router()` so `routers('./src/routers')` picks them up. Validate before action:
 
 ```typescript
 // src/routers/hello.router.ts
@@ -127,3 +127,5 @@ Cron and OpenAPI export via `src/cli.ts`—[Cron](/en/plugins/cron) · [Generate
 3. [Validators](/en/validators/) — fields and narrowing
 4. [Service layer](/en/core/service) — where DB/cache live
 5. [Console entry](/en/console/) — commands and Cron
+
+Coming from Express, Koa, NestJS, Fastify, Hono, Egg, and similar: [Migration guide](/en/migrate/). Framework version changes: [Releases](/en/starting/releases).

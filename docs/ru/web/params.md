@@ -12,9 +12,11 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/users/:id', { // [!code focus:15]
+router.get('/users/:id', {
+  // [!code focus:15]
   mount: [
-    params({ // [!code highlight]
+    params({
+      // [!code highlight]
       id: rule.int().min(1),
     }),
   ],
@@ -22,7 +24,7 @@ router.get('/users/:id', { // [!code focus:15]
     const { id } = ctx.params;
     const user = await findUser(id);
     if (!user) {
-      ctx.throw(404, 'user not found');
+      return ctx.throw(404, 'user not found');
     }
     ctx.send(user);
   },
@@ -46,9 +48,11 @@ params({ id: rule.uuid() }),
 ```
 
 ```typescript
-router.get('/users/:userId/posts/:postId', { // [!code focus:12]
+router.get('/users/:userId/posts/:postId', {
+  // [!code focus:12]
   mount: [
-    params({ // [!code highlight]
+    params({
+      // [!code highlight]
       userId: rule.int().min(1),
       postId: rule.int().min(1),
     }),
@@ -77,7 +81,8 @@ export const userIdParamSchema = schema({
 import { params } from '@aomex/web';
 import { userIdParamSchema } from '@/schemas/user-id-param.schema';
 
-router.get('/users/:id', { // [!code focus:5]
+router.get('/users/:id', {
+  // [!code focus:5]
   mount: [params(userIdParamSchema)], // [!code highlight]
   action: async (ctx) => {
     ctx.send(await findUser(ctx.params.id));

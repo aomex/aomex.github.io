@@ -8,7 +8,7 @@ outline: deep
 
 ## レスポンスの書き方
 
-ステータスを省略すると `ctx.send` は既定 **200**；201、204 などは第一引数に明示。業務拒否は `ctx.throw`（**4xx / 5xx** のみ）。`throw new Error` は使わない——公開 4xx を 5xx としてログを汚さない。遷移は `ctx.redirect`：恒久 **301**、一時は多く **302**（ステータス省略時は既定 302）。
+ステータスを省略すると `ctx.send` は既定 **200**；201、204 などは第一引数に明示。業務拒否は `ctx.throw`（**4xx / 5xx** のみ）。`throw new Error` は使わない——公開 4xx を 5xx としてログを汚さない。`if (!user) { … }` のあとで `user` を使うなら `return ctx.throw(...)` と書き、型を狭める；throw だけで return しないと、後ろはまだ空の可能性として扱われがち。遷移は `ctx.redirect`：恒久 **301**、一時は多く **302**（ステータス省略時は既定 302）。
 
 ```typescript
 router.get('/ping', {
@@ -48,10 +48,10 @@ router.get('/users/:id', {
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      ctx.throw(404); // [!code highlight]
+      return ctx.throw(404); // [!code highlight]
     }
     if (!canView(ctx, user)) {
-      ctx.throw(403, { code: 'FORBIDDEN' });
+      return ctx.throw(403, { code: 'FORBIDDEN' });
     }
     ctx.send(user);
   },

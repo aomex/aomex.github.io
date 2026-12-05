@@ -12,7 +12,7 @@ export default class UserService extends Service {
 
   protected override async onInit(): Promise<void> {
     // [!code highlight]
-    // 预热连接、读配置…
+    // 接続ウォームアップ、設定読み込み…
   }
 
   protected override async onDestroy(): Promise<void> {
@@ -25,7 +25,7 @@ export default class UserService extends Service {
 }
 ```
 
-ファクトリ + `combineServices` で登録します。**プロセス起動と同時に繋ぎたいサービス**は eager に（Prisma / 外部 SDK など）：
+ファクトリ + `combineServices` で登録します。**プロセス起動と同時に用意しておきたい業務 Service**は eager へ。Prisma クライアントは下の `registerLifecycle` を使い、この袋には入れない：
 
 ```typescript
 // src/services/index.ts
@@ -57,7 +57,7 @@ import { services } from '@/services';
 import { logger } from '@/services/logger.service';
 
 const user = await services.user.findById(1);
-logger.info(`用户已查询 ${user?.name ?? ''}`);
+logger.info(`ユーザーを照会しました ${user?.name ?? ''}`);
 ```
 
 別ファイルで `import { services } from '@/services'` すればよく、モジュールごとの拡張は不要です。
@@ -84,10 +84,10 @@ user: async () => FakeUserService,
 
 ## eager
 
-既定は**遅延**：初めて `await services.xxx` したときに実体化・`onInit` です。`eager` に列挙した名前は `combineServices` が返る前に作られます——「プロセスと同時に繋ぐ」業務サービス（Prisma など）向けです。
+既定は**遅延**：初めて `await services.xxx` したときに実体化・`onInit` です。`eager` に列挙した名前は `combineServices` が返る前に作られます——「プロセス起動と同時に用意したい」業務 Service 向け。Prisma クライアントは**この袋に入れず**、下の `registerLifecycle` を使う（スキャフォールドでは `import { prisma } from '@/services/prisma.service'`）。
 
 ```typescript
-{ eager: ['user', 'prisma'] },
+{ eager: ['user'] },
 ```
 
 ローカル試行や極小 CLI では eager なしでも動きます。A の `onInit` 内で `await services.user.xxx` が要り、user が eager でないと、初期化が初回業務呼び出しまで遅れ、起動順で躓きやすくなります。
@@ -140,12 +140,12 @@ export const identity = await combineServices({
 
 入口では使う袋をすべて import して作成と eager を走らせます。クラス名が `Service` で終わるとき、[`createRemember`](/ja/core/cache#キャッシュデコレータ) などは接尾辞を除いた名前でキャッシュキーを分けます（`UserService` → `User`）。
 
-サービス同士の呼び出しは、クラス内で `import { services } from '@/services'` し `await services.other.method()` 即可。クラス内の `this.foo()` は今までどおり；**クラスをまたぐ**ときだけ `await services.other.foo()` を使います。
+サービス同士の呼び出しは、クラス内で `import { services } from '@/services'` し `await services.other.method()` すればよい。クラス内の `this.foo()` は今までどおり；**クラスをまたぐ**ときだけ `await services.other.foo()` を使います。
 
 ## 次のステップ
 
 - 共有 `Caching`・`createRemember`：[キャッシュ](/ja/core/cache)
-- 全站 `Logger`：[ログ](/ja/core/logger)
+- サイト全体の `Logger`：[ログ](/ja/core/logger)
 - トピックの生産・消費：[Kafka](/ja/core/kafka)
 - 薄いルートの書き方：[HTTP ルート](/ja/web/router)
 - シャットダウンと `exit`：[Web アプリケーション入口 · shutdown](/ja/web/#shutdown)

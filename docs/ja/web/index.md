@@ -24,12 +24,8 @@ const app = new WebApp({
   mount: [routers('./src/routers')], // [!code highlight]
 });
 
-app.on('exit', (code) => {
-  process.exit(code);
-});
-
 app.listen(3000, () => {
-  console.log('HTTP 服务已启动');
+  console.log('HTTP サービスが起動しました');
 });
 
 declare module '@aomex/web' {
@@ -68,7 +64,7 @@ const app = new WebApp({
 });
 ```
 
-初回ログで遅延接続。App 終了時は内部ライフサイクルで自動破棄。捕まえられない例外も既定でこの logger に出る（下の [app.on('error')](#apponerror)）。キャッシュは [`Caching`](/ja/core/cache)。
+初回ログで遅延接続。App 終了時は内部ライフサイクルで自動破棄。捕まえられない例外も**既定**でこの logger に出る（ログのためだけに [app.on('error')](#apponerror) を購読する必要は通常ない）。キャッシュは [`Caching`](/ja/core/cache)。
 
 ## language
 
@@ -247,7 +243,7 @@ const app = new WebApp({
 
 ## shutdown
 
-プロセスが `SIGTERM` / `SIGINT`（`docker stop`、Ctrl+C、K8s ローリングなど）を受けると、WebApp は**グレースフルシャットダウン**：`onShutdown` フックと `server.close()` を並行実行 → タイムアウトで強制切断 → 登録済み `combineServices` 袋と `registerLifecycle` を破棄 → **`exit` イベント**を発火。フレームワークは **`process.exit` しない**——`exit` を購読して自分で終了する。未解放のハンドルが残ればプロセスはハングし、ライフサイクル問題が見える。
+プロセスが `SIGTERM` / `SIGINT`（`docker stop`、Ctrl+C、K8s ローリングなど）を受けると、WebApp は**グレースフルシャットダウン**：`onShutdown` フックと `server.close()` を並行実行 → タイムアウトで強制切断 → 登録済み `combineServices` 袋と `registerLifecycle` を破棄 → **`exit` イベント**を発火。リソース解放が済めばプロセスは自然終了する；[app.on('exit')](#apponexit) で `process.exit` を強制するのは**できるだけ避ける**——ハングはまだ終わっていないロジックがあるサイン。
 
 | サブプロパティ | 必須 | 役割                                                         | 既定             |
 | -------------- | ---- | ------------------------------------------------------------ | ---------------- |
@@ -264,17 +260,9 @@ const app = new WebApp({
     timeout: 10_000, // [!code highlight]
   },
 });
-
-app.on('exit', (code) => {
-  // [!code highlight]
-  // code：干净结束为 0；onShutdown 或服务销毁失败为 1
-  process.exit(code);
-});
 ```
 
-シャットダウン中は新規リクエスト不可——ロードバランサは先にインスタンスを外してからシグナルを送る。[clusterListen](/ja/advanced/cluster#clusterlisten) 使用時、**各 worker** が `exit` を購読し `process.exit` する；primary はシグナル後に worker 終了を調整。
-
-WebSocket 使用時、`WebsocketApp.attach` がシャットダウンフックを登録し `server.close` と並行で接続を drain——自分でシグナルを二重に束ねる必要はない。
+シャットダウン中は新規リクエスト不可——ロードバランサは先にインスタンスを外してからシグナルを送る。WebSocket 使用時、`WebsocketApp.attach` がシャットダウンフックを登録し `server.close` と並行で接続を drain——自分でシグナルを二重に束ねる必要はない。
 
 ## body
 
@@ -372,7 +360,8 @@ const app = new WebApp({
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
-    description: '统一业务外壳：success 表示成败，statusCode 为应用层状态码，data 为载荷',
+    description:
+      '統一業務外殻：success は成否、statusCode はアプリ層ステータス、data はペイロード',
   },
   mount: [
     formatError({
@@ -428,24 +417,38 @@ app
 
 ## app.on('error')
 
-action／ミドルウェアで捕まえられない例外は、フレームワークが `emit('error', err, ctx)` する。コールバックの 2 引数：
+action／ミドルウェアで捕まえられない例外は、フレームワークが `emit('error', err, ctx)` し、**既定**で `expose` に応じて `logger.error` するかどうかを決める（`expose: true` の公開 4xx は汚いログを出さない）。日常の観測は渡した [logger](/ja/core/logger) とその出口（コンソール、ファイル、SentryTransport など）で足りる——報告のためだけに再度 `error` を購読する**必要はない**。
 
-| 引数  | 意味                                                                           |
-| ----- | ------------------------------------------------------------------------------ |
-| `err` | 未処理の `HttpError`（`statusCode`、`expose`、`code` 等を含む）                |
-| `ctx` | 現在のリクエストコンテキスト（path、headers、services 等でサイドチャネル報告） |
+コールバックの 2 引数：
 
-既定では `expose` に応じて `logger.error` するか決まっている（`expose: true` の公開 4xx はログを汚さない）。このイベントをさらに購読するのは Sentry、チャット通知などサイドチャネル向け。
+| 引数  | 意味                                                            |
+| ----- | --------------------------------------------------------------- |
+| `err` | 未処理の `HttpError`（`statusCode`、`expose`、`code` 等を含む） |
+| `ctx` | 現在のリクエストコンテキスト（path、headers などを取得できる）  |
 
-```typescript
-app.on('error', (err, ctx) => {
-  // 旁路通知；不要在这里改响应体
-  void reportToSentry(err, ctx);
-});
-```
+いつ購読するか：ログとは**無関係**なサイド効果（パス別のメトリクス、サーキットブレーカーのカウントなど）が必要なとき。大半の入口では書かなくてよい；本当に聴くときもコールバック内で「エラーログ」を手書きせず、レスポンス body も変えない。
 
 ::: warning
 **ここでレスポンス body を変えない**——タイミングが遅く、既に書き出した応答と衝突しやすい。サイト全体の統一 JSON エラー形状は [formatError](/ja/web/errors)；成功失敗とも同じ外殻・外側 200 固定は [レスポンスのエンベロープ](/ja/web/envelope)。
+:::
+
+## app.on('exit')
+
+シャットダウン完了後、フレームワークは `emit('exit', code)` するが、代わりに `process.exit` は**しない**。イベントループが空になれば（接続、タイマー、`onDestroy` / `registerLifecycle` が片付いたあと）プロセスは**自分で終了する**——それが正常な経路。
+
+それでもリスナーを書いた場合は、「終了コードどおりにプロセスを強制終了する」と明確に決めた少数の場面に限る。コールバックに業務クリーンアップを積まない——クリーンアップは Service の `onDestroy` / `registerLifecycle` に置く。
+
+```typescript
+app.on('exit', (code) => {
+  // code：正常終了は 0；onShutdown またはサービス破棄失敗は 1
+  process.exit(code);
+});
+```
+
+[clusterListen](/ja/advanced/cluster#clusterlisten) を使うときの各 worker の終了規約はそのページを参照。
+
+::: warning
+**できるだけ** `exit` を聴いてから `process.exit` で強引に締めない。Ctrl+C / `SIGTERM` のあとプロセスがハングするなら、まだ正常終了していないロジックやハンドルがある（閉じ忘れた DB / Redis、消していない `setInterval`、サービスの `onDestroy` が終わっていないなど）。先にライフサイクルを調べ、`process.exit` で覆い隠さない。
 :::
 
 ## 次のステップ
