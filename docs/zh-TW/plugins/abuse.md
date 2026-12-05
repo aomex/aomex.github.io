@@ -17,7 +17,7 @@ pnpm add @aomex/abuse
 
 `new Abuse(...)` 得到的是一份**服務**（上面有 `ipAbuse` / `blockIP` 等 API），不是直接能塞進 mount 的中介軟體。HTTP 側用 `.web()` 掛到 `WebApp.mount`。業務程式碼裡繼續拿同一個 `abuse` 例項調 API，**不要**指望它出現在 `ctx` 上。
 
-下面這份配置先掛兩條常見策略：蜜罐路徑（碰一下就封）和錯誤狀態碼累計（短時間刷 401 / 404 才封）。
+下面這份配置先掛兩條常見策略：`http-honeypot` 蜜罐路徑（碰一下就封）和 `http-error` 錯誤狀態碼累計（短時間刷 401 / 404 才封）。
 
 ```typescript
 import { Abuse } from '@aomex/abuse';
@@ -28,11 +28,12 @@ import { logger } from '@/services/logger.service';
 
 const cache = new Caching(new CacheMemoryAdapter());
 
-const abuse = new Abuse({ // [!code focus:18]
+const abuse = new Abuse({
+  // [!code focus:18]
   store: cache,
   strategies: [
     {
-      strategy: 'honeypot',
+      strategy: 'http-honeypot',
       paths: ['/.env', '/wp-admin/**'],
       limit: 1,
       window: '1 hour',
@@ -62,13 +63,13 @@ const app = new WebApp({
 
 WebSocket 側用同一份 `abuse` 掛 `.socket()`（事件蜜罐等），見 [濫用防護（WebSocket）](/zh-TW/websocket/abuse)，本頁不重複。
 
-## 蜜罐路徑
+## 蜜罐路徑（`http-honeypot`）
 
-故意放一些「正常使用者不會訪問」的路徑（`/.env`、`/wp-admin/**` 等）。有人掃到了就按 IP 計數，滿額封禁。路徑字串支援精確匹配、簡單 glob；也可以直接寫正則。正則會對 `pathname + search` 檢測，便於抓帶奇怪 query 的探測。`methods` 可選，未配則不限方法。
+策略名是 **`http-honeypot`**，只在 `.web()` 裡按請求匹配計數。故意放一些「正常使用者不會訪問」的路徑（`/.env`、`/wp-admin/**` 等）。有人掃到了就按 IP 計數，滿額封禁。路徑字串支援精確匹配、簡單 glob；也可以直接寫正則。正則會對 `pathname + search` 檢測，便於抓帶奇怪 query 的探測。`methods` 可選，未配則不限方法。
 
 ```typescript
 {
-  strategy: 'honeypot',
+  strategy: 'http-honeypot',
   paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/],
   methods: ['GET'],
   limit: 1,
@@ -79,13 +80,13 @@ WebSocket 側用同一份 `abuse` 掛 `.socket()`（事件蜜罐等），見 [�
 
 寫法對照：
 
-| 寫法 | 匹配範圍 |
-| --- | --- |
-| 精確串（無 `*`） | 整段 pathname 完全相等，如 `'/.env'` 不命中 `'/.env.local'` |
-| `*` | **單段內**任意字元，**不跨** `/`。`'/wp-*.php'` 命中 `/wp-login.php`，不命中 `/wp/admin.php` |
-| `**` | **可跨多段**。`'/a/**/c'` 命中 `/a/b/d/c`，不命中 `/a/c`（中間至少還要有一段） |
-| 末尾 `/**` | 目錄自身 + 任意深層子路徑。`'/.git/**'` 命中 `/.git`、`/.git/config`，不誤傷 `/.github` |
-| `RegExp` | 測 `pathname + search`，例如 `/^\/admin\?.*dump=/` |
+| 寫法             | 匹配範圍                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| 精確串（無 `*`） | 整段 pathname 完全相等，如 `'/.env'` 不命中 `'/.env.local'`                                  |
+| `*`              | **單段內**任意字元，**不跨** `/`。`'/wp-*.php'` 命中 `/wp-login.php`，不命中 `/wp/admin.php` |
+| `**`             | **可跨多段**。`'/a/**/c'` 命中 `/a/b/d/c`，不命中 `/a/c`（中間至少還要有一段）               |
+| 末尾 `/**`       | 目錄自身 + 任意深層子路徑。`'/.git/**'` 命中 `/.git`、`/.git/config`，不誤傷 `/.github`      |
+| `RegExp`         | 測 `pathname + search`，例如 `/^\/admin\?.*dump=/`                                           |
 
 glob 只看 pathname，query 不影響；要連 query 一起判用正則。`paths` 不能為空；建立時就會校驗。花括號等不是擴充套件語法，按字面量匹配。
 
@@ -163,7 +164,8 @@ const abuse = new Abuse({
       banFor: '7 days', // 建议封禁时长，经回调传出
     },
   ],
-  onBanUser: async (id, reason, detail) => { // [!code focus:6]
+  onBanUser: async (id, reason, detail) => {
+    // [!code focus:6]
     await db.user.update({
       where: { id: Number(id) },
       data: { bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)) },
@@ -197,8 +199,9 @@ const abuse = new Abuse({
   },
 });
 
-mount: [
-  abuse.web({ // [!code focus:6]
+mount: ([
+  abuse.web({
+    // [!code focus:6]
     bypass: (ctx) => {
       return ctx.request.pathname === '/health';
     },
@@ -206,12 +209,11 @@ mount: [
   }),
   routers('./src/routers'),
 ],
-
-await abuse.blockIP('203.0.113.8', '1 day');
+  await abuse.blockIP('203.0.113.8', '1 day'));
 await abuse.unblockIP('203.0.113.8');
 ```
 
-`onBlockIP` 的 `reason` 在 HTTP 側常見為 `'honeypot' | 'http-error' | 'ip-abuse' | 'manual'`；若同一例項還掛了 WebSocket 事件蜜罐，還會出現 `'socket-events'`（見 [濫用防護（WebSocket）](/zh-TW/websocket/abuse)）。`detail.blockFor` 單位是毫秒；已封則再調 `blockIP` 會跳過（不重新整理 TTL、不重複回撥）。
+`onBlockIP` 的 `reason` 在 HTTP 側常見為 `'http-honeypot' | 'http-error' | 'ip-abuse' | 'manual'`；若同一例項還掛了 WebSocket 事件蜜罐，還會出現 `'socket-events'`（見 [濫用防護（WebSocket）](/zh-TW/websocket/abuse)）。`detail.blockFor` 單位是毫秒；已封則再調 `blockIP` 會跳過（不重新整理 TTL、不重複回撥）。
 
 ::: tip
 濫用封禁偏「抓到了就關一陣」；全站軟限流仍看 [請求限速](/zh-TW/plugins/rate-limit)。兩者可以同時掛：限速靠前擋毛刺，濫用按策略累計後再封。

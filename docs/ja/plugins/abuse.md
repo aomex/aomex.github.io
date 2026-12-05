@@ -17,7 +17,7 @@ pnpm add @aomex/abuse
 
 `new Abuse(...)` が返すのは**サービス**（`ipAbuse` / `blockIP` などの API がある）。mount にそのまま入れられるミドルウェアではない。HTTP 側は `.web()` を `WebApp.mount` に載せる。業務コードでは同じ `abuse` インスタンスの API を呼び続ける——**`ctx` には載らない**。
 
-次の設定はよく使う 2 戦略を先に載せる：ハニーポットパス（触ったらすぐ封鎖）とエラー状態コード累計（短時間で 401 / 404 が溜まってから封鎖）。
+次の設定はよく使う 2 戦略を先に載せる：`http-honeypot` ハニーポットパス（触ったらすぐ封鎖）と `http-error` エラー状態コード累計（短時間で 401 / 404 が溜まってから封鎖）。
 
 ```typescript
 import { Abuse } from '@aomex/abuse';
@@ -28,11 +28,12 @@ import { logger } from '@/services/logger.service';
 
 const cache = new Caching(new CacheMemoryAdapter());
 
-const abuse = new Abuse({ // [!code focus:18]
+const abuse = new Abuse({
+  // [!code focus:18]
   store: cache,
   strategies: [
     {
-      strategy: 'honeypot',
+      strategy: 'http-honeypot',
       paths: ['/.env', '/wp-admin/**'],
       limit: 1,
       window: '1 hour',
@@ -62,13 +63,13 @@ const app = new WebApp({
 
 WebSocket 側は同じ `abuse` に `.socket()`（イベントハニーポットなど）。[不正利用対策（WebSocket）](/ja/websocket/abuse) を参照。本ページでは繰り返さない。
 
-## ハニーポットパス
+## ハニーポットパス（`http-honeypot`）
 
-通常ユーザーが踏まないパスをわざと置く（`/.env`、`/wp-admin/**` など）。誰かが掃くと IP ごとに数え、上限で封鎖。パス文字列は完全一致と単純 glob。正規表現も可。正規表現は `pathname + search` を見るので、変な query 付きの偵察を拾いやすい。`methods` は任意。未指定ならメソッドは問わない。
+戦略名は **`http-honeypot`**。`.web()` だけでリクエストを照合して数える。通常ユーザーが踏まないパスをわざと置く（`/.env`、`/wp-admin/**` など）。誰かが掃くと IP ごとに数え、上限で封鎖。パス文字列は完全一致と単純 glob。正規表現も可。正規表現は `pathname + search` を見るので、変な query 付きの偵察を拾いやすい。`methods` は任意。未指定ならメソッドは問わない。
 
 ```typescript
 {
-  strategy: 'honeypot',
+  strategy: 'http-honeypot',
   paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/],
   methods: ['GET'],
   limit: 1,
@@ -79,13 +80,13 @@ WebSocket 側は同じ `abuse` に `.socket()`（イベントハニーポット�
 
 書き方の対照：
 
-| 書き方 | マッチ範囲 |
-| --- | --- |
-| 正確な文字列（`*` なし） | pathname 全体が完全一致。`'/.env'` は `'/.env.local'` に当たらない |
-| `*` | **単一セグメント内**の任意文字。**`/` は跨がない**。`'/wp-*.php'` は `/wp-login.php` に当たり、`/wp/admin.php` には当たらない |
-| `**` | **複数セグメントを跨げる**。`'/a/**/c'` は `/a/b/d/c` に当たり、`/a/c` には当たらない（間に少なくとも 1 段） |
-| 末尾 `/**` | ディレクトリ自身 + 任意の深い子パス。`'/.git/**'` は `/.git`、`/.git/config` に当たり、`/.github` は誤爆しない |
-| `RegExp` | `pathname + search` を検査。例：`/^\/admin\?.*dump=/` |
+| 書き方                   | マッチ範囲                                                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| 正確な文字列（`*` なし） | pathname 全体が完全一致。`'/.env'` は `'/.env.local'` に当たらない                                                            |
+| `*`                      | **単一セグメント内**の任意文字。**`/` は跨がない**。`'/wp-*.php'` は `/wp-login.php` に当たり、`/wp/admin.php` には当たらない |
+| `**`                     | **複数セグメントを跨げる**。`'/a/**/c'` は `/a/b/d/c` に当たり、`/a/c` には当たらない（間に少なくとも 1 段）                  |
+| 末尾 `/**`               | ディレクトリ自身 + 任意の深い子パス。`'/.git/**'` は `/.git`、`/.git/config` に当たり、`/.github` は誤爆しない                |
+| `RegExp`                 | `pathname + search` を検査。例：`/^\/admin\?.*dump=/`                                                                         |
 
 glob は pathname だけ。query は影響しない。query も見たいときは正規表現。`paths` は空にできない。作成時に検証する。波括弧などの拡張構文はなく、リテラルとしてマッチする。
 
@@ -163,7 +164,8 @@ const abuse = new Abuse({
       banFor: '7 days', // 建议封禁时长，经回调传出
     },
   ],
-  onBanUser: async (id, reason, detail) => { // [!code focus:6]
+  onBanUser: async (id, reason, detail) => {
+    // [!code focus:6]
     await db.user.update({
       where: { id: Number(id) },
       data: { bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)) },
@@ -197,8 +199,9 @@ const abuse = new Abuse({
   },
 });
 
-mount: [
-  abuse.web({ // [!code focus:6]
+mount: ([
+  abuse.web({
+    // [!code focus:6]
     bypass: (ctx) => {
       return ctx.request.pathname === '/health';
     },
@@ -206,12 +209,11 @@ mount: [
   }),
   routers('./src/routers'),
 ],
-
-await abuse.blockIP('203.0.113.8', '1 day');
+  await abuse.blockIP('203.0.113.8', '1 day'));
 await abuse.unblockIP('203.0.113.8');
 ```
 
-HTTP 側の `onBlockIP` の `reason` はよく `'honeypot' | 'http-error' | 'ip-abuse' | 'manual'`。同じインスタンスに WebSocket イベントハニーポットも載せていれば `'socket-events'` も出る（[不正利用対策（WebSocket）](/ja/websocket/abuse)）。`detail.blockFor` の単位はミリ秒。既に封鎖済みなら再度の `blockIP` はスキップ（TTL を伸ばさず、コールバックも繰り返さない）。
+HTTP 側の `onBlockIP` の `reason` はよく `'http-honeypot' | 'http-error' | 'ip-abuse' | 'manual'`。同じインスタンスに WebSocket イベントハニーポットも載せていれば `'socket-events'` も出る（[不正利用対策（WebSocket）](/ja/websocket/abuse)）。`detail.blockFor` の単位はミリ秒。既に封鎖済みなら再度の `blockIP` はスキップ（TTL を伸ばさず、コールバックも繰り返さない）。
 
 ::: tip
 不正利用の封鎖は「捕まえたらしばらく閉じる」寄り。全站のソフト制限は [リクエスト制限](/ja/plugins/rate-limit) を見る。両方載せてよい：制限を前に置いてスパイクを抑え、不正利用は戦略累計のあとで封鎖。

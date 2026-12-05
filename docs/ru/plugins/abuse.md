@@ -17,7 +17,7 @@ pnpm add @aomex/abuse
 
 `new Abuse(...)` возвращает **сервис** (API вроде `ipAbuse` / `blockIP`), а не middleware, который сразу кладут в `mount`. На HTTP используйте `.web()` в `WebApp.mount`. В бизнес-коде вызывайте API того же экземпляра `abuse` — на **`ctx` он не появляется**.
 
-Ниже сначала две частые стратегии: honeypot-пути (один удар → блок) и накопление кодов ошибок (короткий всплеск 401 / 404 → блок).
+Ниже сначала две частые стратегии: `http-honeypot` (один удар → блок) и `http-error` (короткий всплеск 401 / 404 → блок).
 
 ```typescript
 import { Abuse } from '@aomex/abuse';
@@ -28,11 +28,12 @@ import { logger } from '@/services/logger.service';
 
 const cache = new Caching(new CacheMemoryAdapter());
 
-const abuse = new Abuse({ // [!code focus:18]
+const abuse = new Abuse({
+  // [!code focus:18]
   store: cache,
   strategies: [
     {
-      strategy: 'honeypot',
+      strategy: 'http-honeypot',
       paths: ['/.env', '/wp-admin/**'],
       limit: 1,
       window: '1 hour',
@@ -62,13 +63,13 @@ const app = new WebApp({
 
 На WebSocket тот же `abuse` вешают через `.socket()` (event-honeypot и т.д.) — см. [Защита от злоупотреблений (WebSocket)](/ru/websocket/abuse); эта страница не повторяет.
 
-## Honeypot-пути
+## Honeypot-пути (`http-honeypot`)
 
-Намеренно оставьте пути, которые обычный пользователь не трогает (`/.env`, `/wp-admin/**` и т.д.). Попадания считают по IP; на лимите IP блокируется. Строки путей — точное совпадение и простой glob; можно передать regex. Regex проверяет `pathname + search`, удобно ловить зонды с странным query. `methods` необязателен; без него метод не важен.
+Имя стратегии — **`http-honeypot`**; считает только в `.web()`. Намеренно оставьте пути, которые обычный пользователь не трогает (`/.env`, `/wp-admin/**` и т.д.). Попадания считают по IP; на лимите IP блокируется. Строки путей — точное совпадение и простой glob; можно передать regex. Regex проверяет `pathname + search`, удобно ловить зонды с странным query. `methods` необязателен; без него метод не важен.
 
 ```typescript
 {
-  strategy: 'honeypot',
+  strategy: 'http-honeypot',
   paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/],
   methods: ['GET'],
   limit: 1,
@@ -79,13 +80,13 @@ const app = new WebApp({
 
 Справка по шаблонам:
 
-| Запись | Что совпадает |
-| --- | --- |
-| Точная строка (без `*`) | Полное равенство pathname — `'/.env'` не ловит `'/.env.local'` |
-| `*` | Любые символы **внутри одного сегмента**, **без** `/`. `'/wp-*.php'` ловит `/wp-login.php`, не `/wp/admin.php` |
-| `**` | **Через сегменты**. `'/a/**/c'` ловит `/a/b/d/c`, не `/a/c` (между ними хотя бы один сегмент) |
-| Хвост `/**` | Сама директория + любая глубина детей. `'/.git/**'` ловит `/.git` и `/.git/config`, не `/.github` |
-| `RegExp` | Тестирует `pathname + search`, например `/^\/admin\?.*dump=/` |
+| Запись                  | Что совпадает                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Точная строка (без `*`) | Полное равенство pathname — `'/.env'` не ловит `'/.env.local'`                                                 |
+| `*`                     | Любые символы **внутри одного сегмента**, **без** `/`. `'/wp-*.php'` ловит `/wp-login.php`, не `/wp/admin.php` |
+| `**`                    | **Через сегменты**. `'/a/**/c'` ловит `/a/b/d/c`, не `/a/c` (между ними хотя бы один сегмент)                  |
+| Хвост `/**`             | Сама директория + любая глубина детей. `'/.git/**'` ловит `/.git` и `/.git/config`, не `/.github`              |
+| `RegExp`                | Тестирует `pathname + search`, например `/^\/admin\?.*dump=/`                                                  |
 
 Glob смотрит только pathname — query не влияет; query вместе нужны — берите regex. `paths` не может быть пустым; это проверяется при создании. Brace-расширения и т.п. нет — матчятся как литералы.
 
@@ -163,7 +164,8 @@ const abuse = new Abuse({
       banFor: '7 days', // 建议封禁时长，经回调传出
     },
   ],
-  onBanUser: async (id, reason, detail) => { // [!code focus:6]
+  onBanUser: async (id, reason, detail) => {
+    // [!code focus:6]
     await db.user.update({
       where: { id: Number(id) },
       data: { bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)) },
@@ -197,8 +199,9 @@ const abuse = new Abuse({
   },
 });
 
-mount: [
-  abuse.web({ // [!code focus:6]
+mount: ([
+  abuse.web({
+    // [!code focus:6]
     bypass: (ctx) => {
       return ctx.request.pathname === '/health';
     },
@@ -206,12 +209,11 @@ mount: [
   }),
   routers('./src/routers'),
 ],
-
-await abuse.blockIP('203.0.113.8', '1 day');
+  await abuse.blockIP('203.0.113.8', '1 day'));
 await abuse.unblockIP('203.0.113.8');
 ```
 
-На HTTP стороне `reason` у `onBlockIP` часто `'honeypot' | 'http-error' | 'ip-abuse' | 'manual'`; если на том же инстансе висит WebSocket event-honeypot, появится и `'socket-events'` (см. [Защита от злоупотреблений (WebSocket)](/ru/websocket/abuse)). `detail.blockFor` — миллисекунды; повторный `blockIP` на уже заблокированный IP пропускается (TTL не обновляется, колбэк не дублируется).
+На HTTP стороне `reason` у `onBlockIP` часто `'http-honeypot' | 'http-error' | 'ip-abuse' | 'manual'`; если на том же инстансе висит WebSocket event-honeypot, появится и `'socket-events'` (см. [Защита от злоупотреблений (WebSocket)](/ru/websocket/abuse)). `detail.blockFor` — миллисекунды; повторный `blockIP` на уже заблокированный IP пропускается (TTL не обновляется, колбэк не дублируется).
 
 ::: tip
 Блокировки abuse — скорее «поймали — посидите»; мягкий общесайтовый throttle всё ещё в [ограничении частоты](/ru/plugins/rate-limit). Можно вешать оба: лимит впереди гасит шипы, abuse копит по стратегиям и потом блокирует.

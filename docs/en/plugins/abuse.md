@@ -17,7 +17,7 @@ pnpm add @aomex/abuse
 
 `new Abuse(...)` gives you a **service** (APIs like `ipAbuse` / `blockIP`), not middleware you drop straight into `mount`. On HTTP use `.web()` on `WebApp.mount`. Keep calling APIs on that same `abuse` instance—it is **not** hung on `ctx`.
 
-The config below mounts two common strategies first: honeypot paths (one hit → block) and error-status tallies (burst 401 / 404 before block).
+The config below mounts two common strategies first: `http-honeypot` paths (one hit → block) and `http-error` status tallies (burst 401 / 404 before block).
 
 ```typescript
 import { Abuse } from '@aomex/abuse';
@@ -28,11 +28,12 @@ import { logger } from '@/services/logger.service';
 
 const cache = new Caching(new CacheMemoryAdapter());
 
-const abuse = new Abuse({ // [!code focus:18]
+const abuse = new Abuse({
+  // [!code focus:18]
   store: cache,
   strategies: [
     {
-      strategy: 'honeypot',
+      strategy: 'http-honeypot',
       paths: ['/.env', '/wp-admin/**'],
       limit: 1,
       window: '1 hour',
@@ -62,13 +63,13 @@ On request: if the IP is already blocked → default **403**; honeypot hit at li
 
 On WebSocket use the same `abuse` with `.socket()` (event honeypots, etc.)—see [Abuse protection (WebSocket)](/en/websocket/abuse); this page does not repeat it.
 
-## Honeypot paths
+## Honeypot paths (`http-honeypot`)
 
-Place paths a normal user never hits (`/.env`, `/wp-admin/**`, …). Hits count per IP; at the limit the IP is blocked. Path strings support exact match and simple globs; you can also pass a regex. Regexes test `pathname + search`, which helps catch probes with odd query strings. `methods` is optional; omit it to allow any method.
+Strategy name is **`http-honeypot`**; it only matches and counts on `.web()`. Place paths a normal user never hits (`/.env`, `/wp-admin/**`, …). Hits count per IP; at the limit the IP is blocked. Path strings support exact match and simple globs; you can also pass a regex. Regexes test `pathname + search`, which helps catch probes with odd query strings. `methods` is optional; omit it to allow any method.
 
 ```typescript
 {
-  strategy: 'honeypot',
+  strategy: 'http-honeypot',
   paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/],
   methods: ['GET'],
   limit: 1,
@@ -79,13 +80,13 @@ Place paths a normal user never hits (`/.env`, `/wp-admin/**`, …). Hits count 
 
 Pattern reference:
 
-| Pattern | Matches |
-| --- | --- |
-| Exact (no `*`) | Full pathname equality—`'/.env'` does not match `'/.env.local'` |
-| `*` | Any chars **within one segment**, **no** `/`. `'/wp-*.php'` hits `/wp-login.php`, not `/wp/admin.php` |
-| `**` | **Across segments**. `'/a/**/c'` hits `/a/b/d/c`, not `/a/c` (at least one segment in between) |
+| Pattern        | Matches                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| Exact (no `*`) | Full pathname equality—`'/.env'` does not match `'/.env.local'`                                         |
+| `*`            | Any chars **within one segment**, **no** `/`. `'/wp-*.php'` hits `/wp-login.php`, not `/wp/admin.php`   |
+| `**`           | **Across segments**. `'/a/**/c'` hits `/a/b/d/c`, not `/a/c` (at least one segment in between)          |
 | Trailing `/**` | Directory itself plus any deeper children. `'/.git/**'` hits `/.git` and `/.git/config`, not `/.github` |
-| `RegExp` | Tests `pathname + search`, e.g. `/^\/admin\?.*dump=/` |
+| `RegExp`       | Tests `pathname + search`, e.g. `/^\/admin\?.*dump=/`                                                   |
 
 Globs look at pathname only—query does not matter; use a regex when query must count. `paths` cannot be empty; creation validates that. Brace expansion and friends are not supported—matched as literals.
 
@@ -163,7 +164,8 @@ const abuse = new Abuse({
       banFor: '7 days', // suggested ban length, passed through the callback
     },
   ],
-  onBanUser: async (id, reason, detail) => { // [!code focus:6]
+  onBanUser: async (id, reason, detail) => {
+    // [!code focus:6]
     await db.user.update({
       where: { id: Number(id) },
       data: { bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)) },
@@ -197,8 +199,9 @@ const abuse = new Abuse({
   },
 });
 
-mount: [
-  abuse.web({ // [!code focus:6]
+mount: ([
+  abuse.web({
+    // [!code focus:6]
     bypass: (ctx) => {
       return ctx.request.pathname === '/health';
     },
@@ -206,12 +209,11 @@ mount: [
   }),
   routers('./src/routers'),
 ],
-
-await abuse.blockIP('203.0.113.8', '1 day');
+  await abuse.blockIP('203.0.113.8', '1 day'));
 await abuse.unblockIP('203.0.113.8');
 ```
 
-On the HTTP side, `onBlockIP`’s `reason` is commonly `'honeypot' | 'http-error' | 'ip-abuse' | 'manual'`; if the same instance also mounts a WebSocket event honeypot, you will also see `'socket-events'` (see [Abuse protection (WebSocket)](/en/websocket/abuse)). `detail.blockFor` is milliseconds; calling `blockIP` again on an already-blocked IP is a no-op (TTL not refreshed, callback not repeated).
+On the HTTP side, `onBlockIP`’s `reason` is commonly `'http-honeypot' | 'http-error' | 'ip-abuse' | 'manual'`; if the same instance also mounts a WebSocket event honeypot, you will also see `'socket-events'` (see [Abuse protection (WebSocket)](/en/websocket/abuse)). `detail.blockFor` is milliseconds; calling `blockIP` again on an already-blocked IP is a no-op (TTL not refreshed, callback not repeated).
 
 ::: tip
 Abuse blocks lean “caught you—sit out a while”; soft site-wide throttling still lives in [rate limiting](/en/plugins/rate-limit). Mount both: rate limit first for spikes, abuse for strategy tallies then block.
