@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **registers shutdown on creation**: `SIGINT` / `SIGTERM` on WebApp / ConsoleApp (and Console `beforeExit`) destroy **loaded** instances and run `onDestroy`.
+`combineServices` **registers shutdown on creation**: WebApp destroys on `SIGINT` / `SIGTERM` (and at the end of shutdown); ConsoleApp destroys on explicit `await app.exit()`, and on `SIGINT` / `SIGTERM` / `beforeExit`, running `onDestroy` for **loaded** instances.
 
 First `import { services } from '@/services'` creates the bag (including eager). Import where needed—no extra side-effect import at entry.
 
@@ -94,7 +94,7 @@ Minimal local CLI may omit eager. If service A’s `onInit` needs `await service
 
 ## Lifecycle hooks
 
-Resources outside the `services` bag (module-level PrismaClient, plugin Redis) still need connect on start and disconnect on stop—`registerLifecycle`: `onInit` runs at register; `onDestroy` on WebApp / ConsoleApp shutdown.
+Resources outside the `services` bag (module-level PrismaClient, plugin Redis) still need connect on start and disconnect on stop—`registerLifecycle`: `onInit` runs at register; `onDestroy` runs at the end of WebApp shutdown, and on ConsoleApp `exit()` / signals / `beforeExit`.
 
 Lazy connect pattern (latch + clear on failure—no auto retry):
 

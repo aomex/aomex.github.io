@@ -34,14 +34,15 @@ commander.create('hello', {
   },
 });
 
-const app = new ConsoleApp({ // [!code focus:5]
+const app = new ConsoleApp({
+  // [!code focus:5]
   logger, // [!code highlight]
   language: 'zh-CN',
   mount: [commanders([commander])], // [!code highlight]
 });
 
 const code = await app.run();
-process.exit(code);
+await app.exit(code);
 
 declare module '@aomex/console' {
   namespace ConsoleApp {
@@ -56,7 +57,7 @@ pnpm aomex hello
 # 或直接：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
-業務裡直接用上面引入的 `logger`（與 `ctx.logger` 同一引用；`ctx.logger` 給第三方中介軟體和 app 內中介軟體）。以後加上 options({ ... })，ctx.options 會收成你宣告的形狀。`app.run()` 返回的是**退出碼**（0 成功），框架不會替你 `process.exit`——測試裡好斷言。收到 `SIGINT` / `SIGTERM` 時會銷燬已登記的 services / lifecycle，同樣**不**強制 `process.exit`（事件迴圈空了會自然退出；有未釋放控制代碼則掛起）。
+業務裡直接用上面引入的 `logger`（與 `ctx.logger` 同一引用；`ctx.logger` 給第三方中介軟體和 app 內中介軟體）。以後加上 options({ ... })，ctx.options 會收成你宣告的形狀。`app.run()` 只負責**跑完指令並返回退出碼**（0 成功）；它不會銷燬服務，也不會替你 `process.exit`——測試裡好斷言返回值。一次性指令入口在 `run` 之後再調 `await app.exit(code)`，見下一節。
 
 ::: warning
 失敗時別靜默 return 卻仍是退出碼 0，CI 會當成功；應拋錯或讓 run 收到非零碼。
@@ -71,6 +72,19 @@ await app.run();
 await app.run('cache:warm');
 await app.run('export', '--out', 'a.csv');
 ```
+
+## exit：跑完後銷燬服務
+
+指令跑完後，Logger、資料庫、快取連線等常還佔著控制代碼，事件迴圈不會空，行程就掛著。這時調 **`await app.exit(code)`**：銷燬已登記的 `combineServices` / `registerLifecycle`，並把 `process.exitCode` 寫成傳入的 `0 | 1`。它**不會**呼叫 `process.exit`——控制代碼放乾淨後行程自然退；若銷燬拋錯，會 `console.error` 並把碼置為 `1`（此時不用 Logger，避免銷燬後再懶連佔住控制代碼）。
+
+```typescript
+const code = await app.run();
+await app.exit(code);
+```
+
+不傳 `code` 時只銷燬、**不改寫**已有 `process.exitCode`。`SIGINT` / `SIGTERM` / `beforeExit` 走這條路徑，避免蓋掉你已經設好的失敗碼。`exit` 冪等：重複呼叫不會再跑一遍 `onDestroy`。
+
+測試裡可以只 `await app.run(...)` 斷言返回碼，不必調 `exit`（測完由測試框架收行程）。長期掛起的入口（例如 [Cron](/zh-TW/plugins/cron) 排程行程）也不要在 `run` 後立刻 `exit`，否則服務被拆掉、排程停了。
 
 ## language
 
@@ -90,12 +104,12 @@ new ConsoleApp({
 
 ## 和 Web 對照
 
-| | Web | Console |
-| --- | --- | --- |
-| 匹配 | method + path | 指令名 |
-| 輸入 | query / body / params | `options()` |
-| 語言 | 可按請求協商 | 只能固定 |
-| 生命週期 | listen + 訊號關停 → `exit` | `run` 結束就收工；訊號只銷毀服務 |
+|          | Web                             | Console                                                 |
+| -------- | ------------------------------- | ------------------------------------------------------- |
+| 匹配     | method + path                   | 指令名                                                  |
+| 輸入     | query / body / params           | `options()`                                             |
+| 語言     | 可按請求協商                    | 只能固定                                                |
+| 生命週期 | listen + 訊號關停 → `exit` 事件 | `run` 後 `app.exit(code)`；訊號 / `beforeExit` 也會銷燬 |
 
 業務 service、mixin 中介軟體兩邊都能掛。通常把「運維向」的活放 Console。查庫、調第三方跟 Web 一樣放進 [services](/zh-TW/core/service)/，別讓 HTTP 和 CLI 各維護一套。
 

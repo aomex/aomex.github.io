@@ -42,7 +42,7 @@ const app = new ConsoleApp({
 });
 
 const code = await app.run();
-process.exit(code);
+await app.exit(code);
 
 declare module '@aomex/console' {
   namespace ConsoleApp {
@@ -57,7 +57,7 @@ pnpm aomex hello
 # 或直接：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
-业务里直接用上面引入的 `logger`（与 `ctx.logger` 同一引用；`ctx.logger` 给第三方中间件和 app 内中间件）。以后加上 options({ ... })，ctx.options 会收成你声明的形状。`app.run()` 返回的是**退出码**（0 成功），框架不会替你 `process.exit`——测试里好断言。收到 `SIGINT` / `SIGTERM` 时会销毁已登记的 services / lifecycle，同样**不**强制 `process.exit`（事件循环空了会自然退出；有未释放句柄则挂起）。
+业务里直接用上面引入的 `logger`（与 `ctx.logger` 同一引用；`ctx.logger` 给第三方中间件和 app 内中间件）。以后加上 options({ ... })，ctx.options 会收成你声明的形状。`app.run()` 只负责**跑完指令并返回退出码**（0 成功）；它不会销毁服务，也不会替你 `process.exit`——测试里好断言返回值。一次性指令入口在 `run` 之后再调 `await app.exit(code)`，见下一节。
 
 ::: warning
 失败时别静默 return 却仍是退出码 0，CI 会当成功；应抛错或让 run 收到非零码。
@@ -72,6 +72,19 @@ await app.run();
 await app.run('cache:warm');
 await app.run('export', '--out', 'a.csv');
 ```
+
+## exit：跑完后销毁服务
+
+指令跑完后，Logger、数据库、缓存连接等常还占着句柄，事件循环不会空，进程就挂着。这时调 **`await app.exit(code)`**：销毁已登记的 `combineServices` / `registerLifecycle`，并把 `process.exitCode` 写成传入的 `0 | 1`。它**不会**调用 `process.exit`——句柄放干净后进程自然退；若销毁抛错，会 `console.error` 并把码置为 `1`（此时不用 Logger，避免销毁后再懒连占住句柄）。
+
+```typescript
+const code = await app.run();
+await app.exit(code);
+```
+
+不传 `code` 时只销毁、**不改写**已有 `process.exitCode`。`SIGINT` / `SIGTERM` / `beforeExit` 走这条路径，避免盖掉你已经设好的失败码。`exit` 幂等：重复调用不会再跑一遍 `onDestroy`。
+
+测试里可以只 `await app.run(...)` 断言返回码，不必调 `exit`（测完由测试框架收进程）。长期挂起的入口（例如 [Cron](/zh/plugins/cron) 调度进程）也不要在 `run` 后立刻 `exit`，否则服务被拆掉、调度停了。
 
 ## language
 
@@ -91,12 +104,12 @@ new ConsoleApp({
 
 ## 和 Web 对照
 
-|          | Web                        | Console                          |
-| -------- | -------------------------- | -------------------------------- |
-| 匹配     | method + path              | 指令名                           |
-| 输入     | query / body / params      | `options()`                      |
-| 语言     | 可按请求协商               | 只能固定                         |
-| 生命周期 | listen + 信号关停 → `exit` | `run` 结束就收工；信号只销毁服务 |
+|          | Web                             | Console                                                 |
+| -------- | ------------------------------- | ------------------------------------------------------- |
+| 匹配     | method + path                   | 指令名                                                  |
+| 输入     | query / body / params           | `options()`                                             |
+| 语言     | 可按请求协商                    | 只能固定                                                |
+| 生命周期 | listen + 信号关停 → `exit` 事件 | `run` 后 `app.exit(code)`；信号 / `beforeExit` 也会销毁 |
 
 业务 service、mixin 中间件两边都能挂。通常把「运维向」的活放 Console。查库、调第三方跟 Web 一样放进 [services](/zh/core/service)/，别让 HTTP 和 CLI 各维护一套。
 

@@ -42,7 +42,7 @@ const app = new ConsoleApp({
 });
 
 const code = await app.run();
-process.exit(code);
+await app.exit(code);
 
 declare module '@aomex/console' {
   namespace ConsoleApp {
@@ -57,13 +57,14 @@ pnpm aomex hello
 # или: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
-В бизнес-коде используйте импортированный `logger` (тот же объект, что `ctx.logger`; `ctx.logger` — для стороннего middleware и middleware внутри app). После `options({ ... })` `ctx.options` сойдётся с объявленной формой. `app.run()` возвращает **код выхода** (0 — успех); фреймворк сам `process.exit` не вызывает — удобно в тестах. По `SIGINT` / `SIGTERM` уничтожаются зарегистрированные services / lifecycle, но **`process.exit` не форсируется** (пустой event loop завершится сам; незакрытые хендлы специально оставляют процесс висеть).
+В бизнес-коде используйте импортированный `logger` (тот же объект, что `ctx.logger`; `ctx.logger` — для стороннего middleware и middleware внутри app). После `options({ ... })` `ctx.options` сойдётся с объявленной формой. `app.run()` только **выполняет команду и возвращает код выхода** (0 — успех); сервисы не уничтожает и `process.exit` не вызывает — удобно ассертить возврат в тестах. Для одноразового entry после `run` вызывайте `await app.exit(code)` (следующий раздел).
 
 ::: warning
 При ошибке не делайте тихий return с кодом 0 — CI посчитает успехом. Бросайте исключение или добейтесь ненулевого кода от run.
 :::
 
 ## run с явной подкомандой
+
 
 `app.run()` разбирает и выполняет одну команду, возвращает код выхода. Без аргументов читает `process.argv` (как `pnpm aomex cache:warm` в терминале). В тестах и скриптах можно передать имя команды и флаги без подмены argv:
 
@@ -72,6 +73,19 @@ await app.run();
 await app.run('cache:warm');
 await app.run('export', '--out', 'a.csv');
 ```
+
+## exit: уничтожить сервисы после команды
+
+После команды Logger, БД и кэш часто держат хендлы — event loop не пустеет, процесс висит. Вызовите **`await app.exit(code)`**: уничтожит зарегистрированные `combineServices` / `registerLifecycle` и запишет переданный `0 | 1` в `process.exitCode`. **`process.exit` не вызывается** — без хендлов процесс завершится сам; при ошибке destroy будет `console.error` и код `1` (без Logger, чтобы после destroy ленивое переподключение снова не заняло хендлы).
+
+```typescript
+const code = await app.run();
+await app.exit(code);
+```
+
+Без `code` — только destroy, **без** перезаписи уже установленного `process.exitCode`. `SIGINT` / `SIGTERM` / `beforeExit` идут этим путём, чтобы не затереть ваш код ошибки. `exit` идемпотентен: повторный вызов не гоняет `onDestroy` снова.
+
+В тестах достаточно `await app.run(...)` и ассерта кода без `exit` (раннер сам уберёт процесс). Долгоживущий entry (например планировщик [Cron](/ru/plugins/cron)) **не** должен звать `exit` сразу после `run` — иначе сервисы разберут и расписание остановится.
 
 ## language
 
@@ -96,7 +110,7 @@ new ConsoleApp({
 | Совпадение     | method + path             | имя команды                                  |
 | Ввод           | query / body / params     | `options()`                                  |
 | Язык           | можно по запросу          | только фиксированный                         |
-| Жизненный цикл | listen + сигналы → `exit` | после `run`; сигналы только destroy сервисов |
+| Жизненный цикл | listen + сигналы → событие `exit` | после `run` — `app.exit(code)`; сигналы / `beforeExit` тоже destroy |
 
 Бизнес-сервисы и mixin-middleware работают в обоих сценах. Операционные задачи чаще в Console. Доступ к БД и внешним API — в services/, как в Web, без двух параллельных наборов.
 

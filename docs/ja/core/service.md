@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **作成時点でシャットダウン登録**します：`WebApp` / `ConsoleApp` が `SIGINT` / `SIGTERM`（Console は `beforeExit` も）を受けると、**読み込み済み**インスタンスを破棄し `onDestroy` を走らせます。
+`combineServices` **作成時点でシャットダウン登録**します：`WebApp` は `SIGINT` / `SIGTERM`（およびシャットダウン完了時）で破棄します。`ConsoleApp` は明示の `await app.exit()`、ならびに `SIGINT` / `SIGTERM` / `beforeExit` で**読み込み済み**インスタンスを破棄し `onDestroy` を走らせます。
 
 ルート・コマンドなどが初めて `import { services } from '@/services'` したときに袋が作られます（eager 含む）。普段は業務コードが必要になったら import すればよく、入口に副作用 import を書く必要はありません。
 
@@ -94,7 +94,7 @@ user: async () => FakeUserService,
 
 ## ライフサイクルフック
 
-services 袋に入らないリソース（モジュール直下の PrismaClient、プラグイン内 Redis store など）も、起動時に繋ぎ、シャットダウンで切りたいときは `registerLifecycle`——登録時にすぐ `onInit`、`WebApp` / `ConsoleApp` 終了時に `onDestroy` です。
+services 袋に入らないリソース（モジュール直下の PrismaClient、プラグイン内 Redis store など）も、起動時に繋ぎ、シャットダウンで切りたいときは `registerLifecycle`——登録時にすぐ `onInit`。`WebApp` のシャットダウン完了時、および `ConsoleApp` の `exit()` / シグナル / `beforeExit` で `onDestroy` です。
 
 遅延接続（アダプター、自作クライアント）では「ラッチ + 失敗時クリア」がよくある書き方で、次回再接続しやすくなります。この関数自体は**自動リトライしません**：
 

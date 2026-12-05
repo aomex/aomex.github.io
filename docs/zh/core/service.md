@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **创建时就会登记关停**：WebApp / ConsoleApp 收到 `SIGINT` / `SIGTERM`（以及 Console 的 `beforeExit`）时，会销毁**已加载**实例并跑 `onDestroy`。
+`combineServices` **创建时就会登记关停**：WebApp 收到 `SIGINT` / `SIGTERM`（以及关停收尾）时销毁；ConsoleApp 在显式 `await app.exit()`、以及 `SIGINT` / `SIGTERM` / `beforeExit` 时，会销毁**已加载**实例并跑 `onDestroy`。
 
 路由、指令或其它模块里第一次 `import { services } from '@/services'` 时，袋才会创建（含 eager）。日常用法就是业务代码按需 import，不必在入口单独写副作用 import。
 
@@ -94,7 +94,7 @@ user: async () => FakeUserService,
 
 ## 生命周期钩子
 
-有些资源不进 `services` 袋（例如模块级 PrismaClient、插件内部的 Redis store），但仍要在进程启动时连上、关停时断开。这时用 `registerLifecycle`：登记时立刻跑 `onInit`，`WebApp` / `ConsoleApp` 关停时再跑 `onDestroy`。
+有些资源不进 `services` 袋（例如模块级 PrismaClient、插件内部的 Redis store），但仍要在进程启动时连上、关停时断开。这时用 `registerLifecycle`：登记时立刻跑 `onInit`；`WebApp` 关停收尾、以及 `ConsoleApp` 的 `exit()` / 信号 / `beforeExit` 时再跑 `onDestroy`。
 
 懒连接场景（适配器、自建客户端）常见写法是「门闩 + 失败清空」，方便下次再试——本函数**不会**自动重试：
 

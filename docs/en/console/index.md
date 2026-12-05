@@ -42,7 +42,7 @@ const app = new ConsoleApp({
 });
 
 const code = await app.run();
-process.exit(code);
+await app.exit(code);
 
 declare module '@aomex/console' {
   namespace ConsoleApp {
@@ -57,7 +57,7 @@ pnpm aomex hello
 # or: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
-Business code uses the imported `logger` directly (same reference as `ctx.logger`; `ctx.logger` is for third-party and in-app middleware). With `options({ ... })`, `ctx.options` matches your shape. `app.run()` returns an **exit code** (0 = success); the framework does not call `process.exit` for you—easy to assert in tests. On `SIGINT` / `SIGTERM` it destroys registered services / lifecycles and still **does not** force `process.exit` (empty event loop exits naturally; leftover handles hang on purpose).
+Business code uses the imported `logger` directly (same reference as `ctx.logger`; `ctx.logger` is for third-party and in-app middleware). With `options({ ... })`, `ctx.options` matches your shape. `app.run()` only **runs the command and returns an exit code** (0 = success); it does not destroy services and does not call `process.exit`—easy to assert the return value in tests. For one-shot command entries, call `await app.exit(code)` after `run` (next section).
 
 ::: warning
 Do not silently `return` on failure with exit code 0—CI treats that as success. Throw or let `run` return a non-zero code.
@@ -72,6 +72,19 @@ await app.run();
 await app.run('cache:warm');
 await app.run('export', '--out', 'a.csv');
 ```
+
+## exit: destroy services after the command
+
+After the command finishes, Logger, DB, and cache connections often still hold handles, so the event loop never empties and the process hangs. Call **`await app.exit(code)`**: destroy registered `combineServices` / `registerLifecycle`, and set `process.exitCode` to the passed `0 | 1`. It does **not** call `process.exit`—once handles are gone the process exits naturally; if destroy throws, it `console.error`s and sets the code to `1` (no Logger here, so destroy does not lazily reconnect and keep handles).
+
+```typescript
+const code = await app.run();
+await app.exit(code);
+```
+
+Omit `code` to destroy only and **leave** any existing `process.exitCode` alone. `SIGINT` / `SIGTERM` / `beforeExit` take that path so they do not overwrite a failure code you already set. `exit` is idempotent: a second call does not run `onDestroy` again.
+
+In tests you can `await app.run(...)` and assert the return code without `exit` (the test runner tears the process down). Long-lived entries (for example a [Cron](/en/plugins/cron) scheduler) must **not** call `exit` right after `run`, or services are torn down and scheduling stops.
 
 ## language
 
@@ -91,12 +104,12 @@ Use hyphenated codes, not `en_US`. For Web negotiation see [Web app entry · lan
 
 ## Compared with Web
 
-|           | Web                               | Console                                               |
-| --------- | --------------------------------- | ----------------------------------------------------- |
-| Match     | method + path                     | command name                                          |
-| Input     | query / body / params             | `options()`                                           |
-| Language  | can negotiate per request         | fixed only                                            |
-| Lifecycle | listen + signal shutdown → `exit` | `run` finishes the job; signals only destroy services |
+|           | Web                                     | Console                                                           |
+| --------- | --------------------------------------- | ----------------------------------------------------------------- |
+| Match     | method + path                           | command name                                                      |
+| Input     | query / body / params                   | `options()`                                                       |
+| Language  | can negotiate per request               | fixed only                                                        |
+| Lifecycle | listen + signal shutdown → `exit` event | `app.exit(code)` after `run`; signals / `beforeExit` also destroy |
 
 Business services and mixin middleware work on both sides. Put ops-facing work on Console. Keep DB / third-party access in [services](/en/core/service)/—do not maintain separate HTTP and CLI stacks.
 

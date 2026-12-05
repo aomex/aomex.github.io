@@ -42,7 +42,7 @@ const app = new ConsoleApp({
 });
 
 const code = await app.run();
-process.exit(code);
+await app.exit(code);
 
 declare module '@aomex/console' {
   namespace ConsoleApp {
@@ -57,13 +57,14 @@ pnpm aomex hello
 # または：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
-業務コードでは上で import した `logger` をそのまま使います（`ctx.logger` と同一参照；`ctx.logger` はサードパーティ middleware と app 内 middleware 向け）。後から `options({ ... })` を足せば `ctx.options` は宣言どおりの形に収まります。`app.run()` の戻り値は**終了コード**（0 は成功）。フレームワークは `process.exit` しません — テストでアサートしやすいです。`SIGINT` / `SIGTERM` では登録済み services / lifecycle を破棄しますが、**`process.exit` は強制しません**（イベントループが空なら自然終了；未解放ハンドルは意図的にハング）。
+業務コードでは上で import した `logger` をそのまま使います（`ctx.logger` と同一参照；`ctx.logger` はサードパーティ middleware と app 内 middleware 向け）。後から `options({ ... })` を足せば `ctx.options` は宣言どおりの形に収まります。`app.run()` は**コマンドを実行して終了コードを返すだけ**（0 は成功）。サービス破棄も `process.exit` もしません — テストで戻り値をアサートしやすいです。ワンショットのエントリは `run` のあと `await app.exit(code)`（次節）。
 
 ::: warning
 失敗時に黙って return して終了コード 0 のままにしないでください — CI は成功と見なします。throw するか、run が非ゼロコードを受け取るようにしてください。
 :::
 
 ## run でサブコマンド指定
+
 
 `app.run()` は 1 本のコマンドを解析・実行し、終了コードを返します。引数なしなら `process.argv` から読みます（ターミナルの `pnpm aomex cache:warm` と同じ）。テストやオーケストレーションスクリプトでは argv を変えずにコマンド名と引数を渡せます：
 
@@ -72,6 +73,19 @@ await app.run();
 await app.run('cache:warm');
 await app.run('export', '--out', 'a.csv');
 ```
+
+## exit：実行後にサービス破棄
+
+コマンド終了後も Logger・DB・キャッシュ接続がハンドルを握り、イベントループが空にならずプロセスが残ることが多いです。**`await app.exit(code)`** で登録済みの `combineServices` / `registerLifecycle` を破棄し、渡した `0 | 1` を `process.exitCode` に書きます。**`process.exit` は呼びません** — ハンドルが無くなれば自然終了。破棄が失敗すると `console.error` してコードを `1` にします（ここでは Logger を使わず、破棄後の遅延接続でハンドルが残るのを防ぎます）。
+
+```typescript
+const code = await app.run();
+await app.exit(code);
+```
+
+`code` を省略すると破棄だけ行い、既存の `process.exitCode` は**書き換えません**。`SIGINT` / `SIGTERM` / `beforeExit` はこの経路で、既に設定した失敗コードを潰しません。`exit` は冪等で、二度目は `onDestroy` を再実行しません。
+
+テストでは `await app.run(...)` の戻り値だけ見て `exit` は不要です（テストランナーがプロセスを回収）。長寿命のエントリ（例：[Cron](/ja/plugins/cron) スケジューラ）では `run` 直後に `exit` しないでください — サービスが落ちてスケジュールが止まります。
 
 ## language
 
@@ -96,7 +110,7 @@ new ConsoleApp({
 | マッチ         | method + path                       | コマンド名                                     |
 | 入力           | query / body / params               | `options()`                                    |
 | 言語           | リクエストで交渉可                  | 固定のみ                                       |
-| ライフサイクル | listen + シグナル shutdown → `exit` | `run` 終了で終わり；シグナルはサービス破棄のみ |
+| ライフサイクル | listen + シグナル shutdown → `exit` イベント | `run` 後に `app.exit(code)`；シグナル / `beforeExit` でも破棄 |
 
 業務 service、mixin middleware は両方に載せられます。運用向けの作業は Console に寄せることが多いです。DB・外部 API は Web と同様 services/ に置き、HTTP と CLI で二重保守しないでください。
 

@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **регистрируется на shutdown при создании**: по `SIGINT` / `SIGTERM` (и `beforeExit` у Console) WebApp / ConsoleApp уничтожают **уже загруженные** экземпляры и вызывают `onDestroy`.
+`combineServices` **регистрируется на shutdown при создании**: WebApp уничтожает по `SIGINT` / `SIGTERM` (и в конце shutdown); ConsoleApp — по явному `await app.exit()`, а также по `SIGINT` / `SIGTERM` / `beforeExit`, вызывая `onDestroy` у **уже загруженных** экземпляров.
 
 Мешок (включая eager) создаётся при первом `import { services } from '@/services'` из маршрута, команды или другого модуля. В обычном коде импортируйте там, где нужно — побочный import во входном файле не обязателен.
 
@@ -94,7 +94,7 @@ user: async () => FakeUserService,
 
 ## Хуки жизненного цикла
 
-Ресурсы вне мешка `services` (модульный PrismaClient, Redis store внутри плагина) всё равно могут требовать connect на старте и disconnect на остановке — `registerLifecycle`: `onInit` сразу при регистрации, `onDestroy` при shutdown WebApp / ConsoleApp.
+Ресурсы вне мешка `services` (модульный PrismaClient, Redis store внутри плагина) всё равно могут требовать connect на старте и disconnect на остановке — `registerLifecycle`: `onInit` сразу при регистрации; `onDestroy` — в конце shutdown WebApp и при `exit()` / сигналах / `beforeExit` у ConsoleApp.
 
 Для ленивого connect (адаптер, свой клиент) часто «защёлка + сброс при ошибке» — **автоповтора нет**:
 
