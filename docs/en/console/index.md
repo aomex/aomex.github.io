@@ -75,19 +75,19 @@ await app.run('export', '--out', 'a.csv');
 
 ## exit: destroy services after the command
 
-After the command finishes, Logger, DB, and cache connections often still hold handles, so the event loop never empties and the process hangs. Call **`await app.exit(code)`**: destroy registered `combineServices` / `registerLifecycle`. When destroy finishes the framework emits the **`exit` event**, but does **not** call `process.exit` and does **not** write `process.exitCode`. Once handles are gone the process should **exit on its own**—that is the normal path; if destroy throws, it `console.error`s and emits `1` (no Logger here, so destroy does not lazily reconnect and keep handles).
+After the command finishes, Logger, DB, and cache connections often still hold handles, so the event loop never empties and the process hangs. Call **`await app.exit(code)`**: destroy registered `combineServices` / `registerLifecycle`, set `process.exitCode` to the passed `0 | 1`, and emit the **`exit` event**. The framework does **not** call `process.exit`—once handles are gone the process should **exit on its own** with that code; leftover handles keep it hanging so you can diagnose the lifecycle. If destroy throws, it `console.error`s, sets the code to `1`, and emits (no Logger here, so destroy does not lazily reconnect and keep handles).
 
 ```typescript
 const code = await app.run();
 await app.exit(code);
 ```
 
-Omit `code` to emit `0` on success and `1` on failure. `SIGINT` / `SIGTERM` / `beforeExit` take that no-arg path, destroy, then emit. `exit()` is idempotent: a second call does not run `onDestroy` again and emits only once.
+Omit `code` on success to **leave** any existing `process.exitCode` alone (still `emit('exit', 0)`); on failure set it to `1`. `SIGINT` / `SIGTERM` / `beforeExit` take that no-arg path so they do not overwrite a failure code you already set. `exit()` is idempotent: a second call does not run `onDestroy` again and finishes only once.
 
 In tests you can `await app.run(...)` and assert the return code without `exit` (the test runner tears the process down). Long-lived entries (for example a [Cron](/en/plugins/cron) scheduler) must **not** call `exit` right after `run`, or services are torn down and scheduling stops.
 
 ::: warning
-**Avoid** listening for `exit` only to call `process.exit`—that hides “connections / timers not closed” problems. If the process hangs, fix `onDestroy` / `registerLifecycle` first. Only use the blunt tool below when you truly must force-exit with a code:
+**Avoid** listening for `exit` only to call `process.exit`—that hides “connections / timers not closed” problems and breaks hang diagnostics. If the process hangs, fix `onDestroy` / `registerLifecycle` first. Only use the blunt tool below when you truly must force-exit with a code:
 
 ```typescript
 app.on('exit', (code) => {

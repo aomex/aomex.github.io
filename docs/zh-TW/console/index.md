@@ -75,19 +75,19 @@ await app.run('export', '--out', 'a.csv');
 
 ## exit：跑完後銷燬服務
 
-指令跑完後，Logger、資料庫、快取連線等常還佔著控制代碼，事件迴圈不會空，程序就掛著。這時調 **`await app.exit(code)`**：銷燬已登記的 `combineServices` / `registerLifecycle`。銷燬結束後框架會觸發 **`exit` 事件**，但**不會**呼叫 `process.exit`，也**不會**寫 `process.exitCode`。控制代碼放乾淨後程序應能**自己退出**——這才是正常路徑；若銷燬拋錯，會 `console.error` 並以 `1` 觸發事件（此時不用 Logger，避免銷燬後再懶連佔住控制代碼）。
+指令跑完後，Logger、資料庫、快取連線等常還佔著控制代碼，事件迴圈不會空，程序就掛著。這時調 **`await app.exit(code)`**：銷燬已登記的 `combineServices` / `registerLifecycle`，把 `process.exitCode` 寫成傳入的 `0 | 1`，並觸發 **`exit` 事件**。框架**不會**呼叫 `process.exit`——控制代碼放乾淨後程序應能**自己退出**（並帶上剛才寫的碼）；還有殘留控制代碼時程序會掛起，方便你排查生命週期。若銷燬拋錯，會 `console.error`、把碼置為 `1` 並觸發事件（此時不用 Logger，避免銷燬後再懶連佔住控制代碼）。
 
 ```typescript
 const code = await app.run();
 await app.exit(code);
 ```
 
-不傳 `code` 時成功發 `0`、失敗發 `1`。`SIGINT` / `SIGTERM` / `beforeExit` 走這條無參路徑，也會銷燬並觸發事件。`exit()` 冪等：重複呼叫不會再跑一遍 `onDestroy`，也只 emit 一次。
+不傳 `code` 時：成功**不改寫**已有 `process.exitCode`（仍 `emit('exit', 0)`）；失敗置碼為 `1`。`SIGINT` / `SIGTERM` / `beforeExit` 走這條無參路徑，避免蓋掉你已經設好的失敗碼。`exit()` 冪等：重複呼叫不會再跑一遍 `onDestroy`，也只收尾一次。
 
 測試裡可以只 `await app.run(...)` 斷言返回碼，不必調 `exit`（測完由測試框架收程序）。長期掛起的入口（例如 [Cron](/zh-TW/plugins/cron) 排程程序）不要在 `run` 後立刻 `exit`，否則服務被拆掉、排程停了。
 
 ::: warning
-**儘量不要**聽 `exit` 再 `process.exit` 強行收尾——會蓋掉「連線 / 定時器沒關乾淨」的問題，程序掛住時應先查 `onDestroy` / `registerLifecycle`。只有明確要按退出碼強制結束程序的少數場景，才把下面當粗暴手段：
+**儘量不要**聽 `exit` 再 `process.exit` 強行收尾——會蓋掉「連線 / 定時器沒關乾淨」的問題，也讓掛起診斷失效。程序掛住時應先查 `onDestroy` / `registerLifecycle`。只有明確要按退出碼強制結束程序的少數場景，才把下面當粗暴手段：
 
 ```typescript
 app.on('exit', (code) => {

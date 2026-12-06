@@ -75,19 +75,19 @@ await app.run('export', '--out', 'a.csv');
 
 ## exit：跑完后销毁服务
 
-指令跑完后，Logger、数据库、缓存连接等常还占着句柄，事件循环不会空，进程就挂着。这时调 **`await app.exit(code)`**：销毁已登记的 `combineServices` / `registerLifecycle`。销毁结束后框架会触发 **`exit` 事件**，但**不会**调用 `process.exit`，也**不会**写 `process.exitCode`。句柄放干净后进程应能**自己退出**——这才是正常路径；若销毁抛错，会 `console.error` 并以 `1` 触发事件（此时不用 Logger，避免销毁后再懒连占住句柄）。
+指令跑完后，Logger、数据库、缓存连接等常还占着句柄，事件循环不会空，进程就挂着。这时调 **`await app.exit(code)`**：销毁已登记的 `combineServices` / `registerLifecycle`，把 `process.exitCode` 写成传入的 `0 | 1`，并触发 **`exit` 事件**。框架**不会**调用 `process.exit`——句柄放干净后进程应能**自己退出**（并带上刚才写的码）；还有残留句柄时进程会挂起，方便你排查生命周期。若销毁抛错，会 `console.error`、把码置为 `1` 并触发事件（此时不用 Logger，避免销毁后再懒连占住句柄）。
 
 ```typescript
 const code = await app.run();
 await app.exit(code);
 ```
 
-不传 `code` 时成功发 `0`、失败发 `1`。`SIGINT` / `SIGTERM` / `beforeExit` 走这条无参路径，也会销毁并触发事件。`exit()` 幂等：重复调用不会再跑一遍 `onDestroy`，也只 emit 一次。
+不传 `code` 时：成功**不改写**已有 `process.exitCode`（仍 `emit('exit', 0)`）；失败置码为 `1`。`SIGINT` / `SIGTERM` / `beforeExit` 走这条无参路径，避免盖掉你已经设好的失败码。`exit()` 幂等：重复调用不会再跑一遍 `onDestroy`，也只收尾一次。
 
 测试里可以只 `await app.run(...)` 断言返回码，不必调 `exit`（测完由测试框架收进程）。长期挂起的入口（例如 [Cron](/zh/plugins/cron) 调度进程）不要在 `run` 后立刻 `exit`，否则服务被拆掉、调度停了。
 
 ::: warning
-**尽量不要**听 `exit` 再 `process.exit` 强行收尾——会盖掉「连接 / 定时器没关干净」的问题，进程挂住时应先查 `onDestroy` / `registerLifecycle`。只有明确要按退出码强制结束进程的少数场景，才把下面当粗暴手段：
+**尽量不要**听 `exit` 再 `process.exit` 强行收尾——会盖掉「连接 / 定时器没关干净」的问题，也让挂起诊断失效。进程挂住时应先查 `onDestroy` / `registerLifecycle`。只有明确要按退出码强制结束进程的少数场景，才把下面当粗暴手段：
 
 ```typescript
 app.on('exit', (code) => {
