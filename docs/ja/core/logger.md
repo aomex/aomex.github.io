@@ -122,26 +122,26 @@ export const logger = new Logger({
 });
 ```
 
-| オプション | 役割 | デフォルト |
-| ---- | ------ | ---- |
-| `nodeModules` | パスに `node_modules` を含むフレームを落とすか | `true` |
-| `exclude` | 追加キーワード；一致フレーム削除（上と累積） | `[]` |
-| `pretty` | `file://` を通常パスに、ホームを `~` に | `true` |
-| `basePath` | ここから相対化；`false` で相対化しない | `process.cwd()` |
+| オプション    | 役割                                           | デフォルト      |
+| ------------- | ---------------------------------------------- | --------------- |
+| `nodeModules` | パスに `node_modules` を含むフレームを落とすか | `true`          |
+| `exclude`     | 追加キーワード；一致フレーム削除（上と累積）   | `[]`            |
+| `pretty`      | `file://` を通常パスに、ホームを `~` に        | `true`          |
+| `basePath`    | ここから相対化；`false` で相対化しない         | `process.cwd()` |
 
 整形だけ欲しく他は既定なら `cleanStack: true` は `cleanStack: {}` と同義です。
 
 ## まず出口を選ぶ
 
-| 出口 | パッケージ | いつ使う |
-| ---- | -- | ---------- |
-| [ConsoleTransport](#consoletransport) | `@aomex/logger` | ローカル開発、コンテナ stdout |
-| [FileTransport](#filetransport) | `@aomex/logger` | ディスク、日付/レベル分割 |
-| [StreamTransport](#streamtransport) | `@aomex/logger` | 任意 Writable（テスト、パイプ） |
-| [WebhookTransport](#webhooktransport) | `@aomex/logger` | カスタム HTTP フックへプッシュ |
-| [CustomTransport](#customtransport) | `@aomex/logger` | 自前キュー / DB / ベンダー SDK |
-| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry-transport` | error を Sentry へ |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal で人を起こす |
+| 出口                                    | パッケージ                         | いつ使う                        |
+| --------------------------------------- | ---------------------------------- | ------------------------------- |
+| [ConsoleTransport](#consoletransport)   | `@aomex/logger`                    | ローカル開発、コンテナ stdout   |
+| [FileTransport](#filetransport)         | `@aomex/logger`                    | ディスク、日付/レベル分割       |
+| [StreamTransport](#streamtransport)     | `@aomex/logger`                    | 任意 Writable（テスト、パイプ） |
+| [WebhookTransport](#webhooktransport)   | `@aomex/logger`                    | カスタム HTTP フックへプッシュ  |
+| [CustomTransport](#customtransport)     | `@aomex/logger`                    | 自前キュー / DB / ベンダー SDK  |
+| [SentryTransport](#sentrytransport)     | `@aomex/logger-sentry-transport`   | error を Sentry へ              |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal で人を起こす              |
 
 本番の典型：コンソール info、ファイル warn、Sentry error、Telegram fatal。1 チャンネルに全部載せず出口ごとに `level` を設定。以下は各出口の設定例です。
 
@@ -149,7 +149,7 @@ export const logger = new Logger({
 
 ### ConsoleTransport
 
-ターミナルへ出力。TTY では text が既定で着色；収集パイプが NDJSON なら `format: 'json'` で色オフ。
+ターミナルへ出力。`text` 形式では既定で Node の着色環境に合わせます（`FORCE_COLOR` / `NO_COLOR` / `NODE_DISABLE_COLORS` / 出力ストリームが TTY か）；明示の `colorize` が優先。収集パイプが NDJSON なら `format: 'json'`（json は既定で着色しません）。
 
 `Logger` への最小配線：
 
@@ -406,11 +406,11 @@ new TelegramTransport({
 });
 ```
 
-| オプション | 役割 | 既定（`dedupe: true`） |
-| ---- | ------ | ------------------------- |
-| `interval` | マージウィンドウ（ms） | `60_000` |
-| `bindingKeys` | 指紋への bindings の入れ方：`'all'` またはキー配列 | 含めない |
-| `fingerprint` | カスタム指紋関数 | level + message + exception |
+| オプション    | 役割                                               | 既定（`dedupe: true`）      |
+| ------------- | -------------------------------------------------- | --------------------------- |
+| `interval`    | マージウィンドウ（ms）                             | `60_000`                    |
+| `bindingKeys` | 指紋への bindings の入れ方：`'all'` またはキー配列 | 含めない                    |
+| `fingerprint` | カスタム指紋関数                                   | level + message + exception |
 
 `dedupe: false` または未指定は即送信。
 

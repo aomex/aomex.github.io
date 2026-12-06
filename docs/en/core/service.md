@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **registers shutdown on creation**: WebApp destroys on `SIGINT` / `SIGTERM` (and at the end of shutdown); ConsoleApp destroys on explicit `await app.exit()`, and on `SIGINT` / `SIGTERM` / `beforeExit`, running `onDestroy` for **loaded** instances.
+`combineServices` **registers shutdown on creation**: WebApp destroys on `SIGINT` / `SIGTERM` (and at the end of shutdown), then emits `exit` (no automatic `process.exit`); ConsoleApp destroys on explicit `await app.exit()`, and on `SIGINT` / `SIGTERM` / `beforeExit`, running `onDestroy` for **loaded** instances, then likewise emits `exit` without calling `process.exit`.
 
 First `import { services } from '@/services'` creates the bag (including eager). Import where needed—no extra side-effect import at entry.
 

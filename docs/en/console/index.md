@@ -75,16 +75,28 @@ await app.run('export', '--out', 'a.csv');
 
 ## exit: destroy services after the command
 
-After the command finishes, Logger, DB, and cache connections often still hold handles, so the event loop never empties and the process hangs. Call **`await app.exit(code)`**: destroy registered `combineServices` / `registerLifecycle`, and set `process.exitCode` to the passed `0 | 1`. It does **not** call `process.exit`—once handles are gone the process exits naturally; if destroy throws, it `console.error`s and sets the code to `1` (no Logger here, so destroy does not lazily reconnect and keep handles).
+After the command finishes, Logger, DB, and cache connections often still hold handles, so the event loop never empties and the process hangs. Call **`await app.exit(code)`**: destroy registered `combineServices` / `registerLifecycle`. When destroy finishes the framework emits the **`exit` event**, but does **not** call `process.exit` and does **not** write `process.exitCode`. Once handles are gone the process should **exit on its own**—that is the normal path; if destroy throws, it `console.error`s and emits `1` (no Logger here, so destroy does not lazily reconnect and keep handles).
 
 ```typescript
 const code = await app.run();
 await app.exit(code);
 ```
 
-Omit `code` to destroy only and **leave** any existing `process.exitCode` alone. `SIGINT` / `SIGTERM` / `beforeExit` take that path so they do not overwrite a failure code you already set. `exit` is idempotent: a second call does not run `onDestroy` again.
+Omit `code` to emit `0` on success and `1` on failure. `SIGINT` / `SIGTERM` / `beforeExit` take that no-arg path, destroy, then emit. `exit()` is idempotent: a second call does not run `onDestroy` again and emits only once.
 
 In tests you can `await app.run(...)` and assert the return code without `exit` (the test runner tears the process down). Long-lived entries (for example a [Cron](/en/plugins/cron) scheduler) must **not** call `exit` right after `run`, or services are torn down and scheduling stops.
+
+::: warning
+**Avoid** listening for `exit` only to call `process.exit`—that hides “connections / timers not closed” problems. If the process hangs, fix `onDestroy` / `registerLifecycle` first. Only use the blunt tool below when you truly must force-exit with a code:
+
+```typescript
+app.on('exit', (code) => {
+  // code: passed value on a clean finish (or 0 when omitted); 1 if destroy failed
+  process.exit(code);
+});
+```
+
+:::
 
 ## language
 
@@ -104,12 +116,12 @@ Use hyphenated codes, not `en_US`. For Web negotiation see [Web app entry · lan
 
 ## Compared with Web
 
-|           | Web                                     | Console                                                           |
-| --------- | --------------------------------------- | ----------------------------------------------------------------- |
-| Match     | method + path                           | command name                                                      |
-| Input     | query / body / params                   | `options()`                                                       |
-| Language  | can negotiate per request               | fixed only                                                        |
-| Lifecycle | listen + signal shutdown → `exit` event | `app.exit(code)` after `run`; signals / `beforeExit` also destroy |
+|           | Web                                     | Console                                                                       |
+| --------- | --------------------------------------- | ----------------------------------------------------------------------------- |
+| Match     | method + path                           | command name                                                                  |
+| Input     | query / body / params                   | `options()`                                                                   |
+| Language  | can negotiate per request               | fixed only                                                                    |
+| Lifecycle | listen + signal shutdown → `exit` event | `app.exit(code)` after `run` → `exit` event; signals / `beforeExit` same path |
 
 Business services and mixin middleware work on both sides. Put ops-facing work on Console. Keep DB / third-party access in [services](/en/core/service)/—do not maintain separate HTTP and CLI stacks.
 

@@ -149,7 +149,7 @@ export const logger = new Logger({
 
 ### ConsoleTransport
 
-打到终端。TTY 下 text 默认着色；采集管道要 NDJSON 时改 `format: 'json'`，并关掉着色。
+打到终端。`text` 格式下默认对齐 Node 着色环境（`FORCE_COLOR` / `NO_COLOR` / `NODE_DISABLE_COLORS` / 目标流是否 TTY）；显式 `colorize` 优先。采集管道要 NDJSON 时改 `format: 'json'`（json 默认不着色）。
 
 挂到 Logger 时最少这样写：
 

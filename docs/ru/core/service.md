@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **регистрируется на shutdown при создании**: WebApp уничтожает по `SIGINT` / `SIGTERM` (и в конце shutdown); ConsoleApp — по явному `await app.exit()`, а также по `SIGINT` / `SIGTERM` / `beforeExit`, вызывая `onDestroy` у **уже загруженных** экземпляров.
+`combineServices` **регистрируется на shutdown при создании**: WebApp уничтожает по `SIGINT` / `SIGTERM` (и в конце shutdown), затем эмитит `exit` (без автоматического `process.exit`); ConsoleApp — по явному `await app.exit()`, а также по `SIGINT` / `SIGTERM` / `beforeExit`, вызывая `onDestroy` у **уже загруженных** экземпляров, и тоже эмитит `exit` без `process.exit`.
 
 Мешок (включая eager) создаётся при первом `import { services } from '@/services'` из маршрута, команды или другого модуля. В обычном коде импортируйте там, где нужно — побочный import во входном файле не обязателен.
 

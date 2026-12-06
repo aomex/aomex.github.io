@@ -122,26 +122,26 @@ export const logger = new Logger({
 });
 ```
 
-| Option | Purpose | Default |
-| ---- | ------ | ---- |
-| `nodeModules` | Whether to drop frames whose path contains `node_modules` | `true` |
-| `exclude` | Extra path keywords; matching frames are dropped (stacked with above) | `[]` |
-| `pretty` | Turn `file://` into normal paths, collapse home to `~` | `true` |
-| `basePath` | Strip this prefix for relative paths; `false` skips relativization | `process.cwd()` |
+| Option        | Purpose                                                               | Default         |
+| ------------- | --------------------------------------------------------------------- | --------------- |
+| `nodeModules` | Whether to drop frames whose path contains `node_modules`             | `true`          |
+| `exclude`     | Extra path keywords; matching frames are dropped (stacked with above) | `[]`            |
+| `pretty`      | Turn `file://` into normal paths, collapse home to `~`                | `true`          |
+| `basePath`    | Strip this prefix for relative paths; `false` skips relativization    | `process.cwd()` |
 
 When you only want cleaning with everything else default, `cleanStack: true` is equivalent to `cleanStack: {}`.
 
 ## Pick transports first
 
-| Transport | Package | When to use |
-| ---- | -- | ---------- |
-| [ConsoleTransport](#consoletransport) | `@aomex/logger` | Local dev, container stdout |
-| [FileTransport](#filetransport) | `@aomex/logger` | On disk, split by day/level |
-| [StreamTransport](#streamtransport) | `@aomex/logger` | Any Writable (tests, pipes) |
-| [WebhookTransport](#webhooktransport) | `@aomex/logger` | Push to a custom HTTP hook |
-| [CustomTransport](#customtransport) | `@aomex/logger` | Your own queue / DB / vendor SDK |
-| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry-transport` | errors to Sentry |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal alerts to people |
+| Transport                               | Package                            | When to use                      |
+| --------------------------------------- | ---------------------------------- | -------------------------------- |
+| [ConsoleTransport](#consoletransport)   | `@aomex/logger`                    | Local dev, container stdout      |
+| [FileTransport](#filetransport)         | `@aomex/logger`                    | On disk, split by day/level      |
+| [StreamTransport](#streamtransport)     | `@aomex/logger`                    | Any Writable (tests, pipes)      |
+| [WebhookTransport](#webhooktransport)   | `@aomex/logger`                    | Push to a custom HTTP hook       |
+| [CustomTransport](#customtransport)     | `@aomex/logger`                    | Your own queue / DB / vendor SDK |
+| [SentryTransport](#sentrytransport)     | `@aomex/logger-sentry-transport`   | errors to Sentry                 |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal alerts to people           |
 
 A typical production mix: console at info, file at warn, Sentry at error, Telegram at fatal. Set `level` per transport instead of one channel for all noise. Below is how to configure each sink.
 
@@ -149,7 +149,7 @@ A typical production mix: console at info, file at warn, Sentry at error, Telegr
 
 ### ConsoleTransport
 
-Writes to the terminal. On a TTY, text is colorized by default; for collection pipelines that want NDJSON, set `format: 'json'` and turn color off.
+Writes to the terminal. For `text` format, color defaults follow Node (`FORCE_COLOR` / `NO_COLOR` / `NODE_DISABLE_COLORS` / whether the target stream is a TTY); an explicit `colorize` wins. For collection pipelines that want NDJSON, set `format: 'json'` (json is not colorized by default).
 
 Minimal wiring on `Logger`:
 
@@ -397,11 +397,11 @@ new TelegramTransport({
 });
 ```
 
-| Option | Purpose | Default (when `dedupe: true`) |
-| ---- | ------ | ------------------------- |
-| `interval` | Merge window (ms) | `60_000` |
-| `bindingKeys` | Whether / how bindings enter the fingerprint: `'all'` or key names | excluded |
-| `fingerprint` | Custom fingerprint function | level + message + exception |
+| Option        | Purpose                                                            | Default (when `dedupe: true`) |
+| ------------- | ------------------------------------------------------------------ | ----------------------------- |
+| `interval`    | Merge window (ms)                                                  | `60_000`                      |
+| `bindingKeys` | Whether / how bindings enter the fingerprint: `'all'` or key names | excluded                      |
+| `fingerprint` | Custom fingerprint function                                        | level + message + exception   |
 
 `dedupe: false` or omitting the field both mean immediate send.
 

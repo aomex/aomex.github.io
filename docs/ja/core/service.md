@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **作成時点でシャットダウン登録**します：`WebApp` は `SIGINT` / `SIGTERM`（およびシャットダウン完了時）で破棄します。`ConsoleApp` は明示の `await app.exit()`、ならびに `SIGINT` / `SIGTERM` / `beforeExit` で**読み込み済み**インスタンスを破棄し `onDestroy` を走らせます。
+`combineServices` **作成時点でシャットダウン登録**します：`WebApp` は `SIGINT` / `SIGTERM`（およびシャットダウン完了時）で破棄し、続いて `exit` イベントを発火します（自動では `process.exit` しません）。`ConsoleApp` は明示の `await app.exit()`、ならびに `SIGINT` / `SIGTERM` / `beforeExit` で**読み込み済み**インスタンスを破棄し `onDestroy` を走らせ、同じく `exit` を発火して `process.exit` は呼びません。
 
 ルート・コマンドなどが初めて `import { services } from '@/services'` したときに袋が作られます（eager 含む）。普段は業務コードが必要になったら import すればよく、入口に副作用 import を書く必要はありません。
 

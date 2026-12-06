@@ -40,7 +40,7 @@ export const services = await combineServices(
 );
 ```
 
-`combineServices` **建立時就會登記關停**：WebApp 收到 `SIGINT` / `SIGTERM`（以及關停收尾）時銷燬；ConsoleApp 在顯式 `await app.exit()`、以及 `SIGINT` / `SIGTERM` / `beforeExit` 時，會銷燬**已載入**例項並跑 `onDestroy`。
+`combineServices` **建立時就會登記關停**：WebApp 收到 `SIGINT` / `SIGTERM`（以及關停收尾）時銷燬，隨後觸發 `exit` 事件（不自動 `process.exit`）；ConsoleApp 在顯式 `await app.exit()`、以及 `SIGINT` / `SIGTERM` / `beforeExit` 時，會銷燬**已載入**例項並跑 `onDestroy`，同樣隨後觸發 `exit`、不自動 `process.exit`。
 
 路由、指令或其它模組裡第一次 `import { services } from '@/services'` 時，袋才會建立（含 eager）。日常用法就是業務程式碼按需 import，不必在入口單獨寫副作用 import。
 

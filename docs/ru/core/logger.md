@@ -122,26 +122,26 @@ export const logger = new Logger({
 });
 ```
 
-| Опция         | Назначение                                              | По умолчанию    |
-| ------------- | ------------------------------------------------------- | --------------- |
-| `nodeModules` | Убирать кадры с `node_modules` в пути                   | `true`          |
-| `exclude`     | Доп. ключевые слова в пути; совпавшие кадры отбрасываются | `[]`        |
-| `pretty`      | `file://` в обычный путь, дом в `~`                     | `true`          |
+| Опция         | Назначение                                                           | По умолчанию    |
+| ------------- | -------------------------------------------------------------------- | --------------- |
+| `nodeModules` | Убирать кадры с `node_modules` в пути                                | `true`          |
+| `exclude`     | Доп. ключевые слова в пути; совпавшие кадры отбрасываются            | `[]`            |
+| `pretty`      | `file://` в обычный путь, дом в `~`                                  | `true`          |
 | `basePath`    | Обрезать этот префикс для относительных путей; `false` — не относить | `process.cwd()` |
 
 Только очистка с остальным по умолчанию: `cleanStack: true` эквивалентно `cleanStack: {}`.
 
 ## Сначала выберите каналы
 
-| Канал                                   | Пакет                              | Когда использовать              |
-| --------------------------------------- | ---------------------------------- | ------------------------------- |
+| Канал                                   | Пакет                              | Когда использовать                      |
+| --------------------------------------- | ---------------------------------- | --------------------------------------- |
 | [ConsoleTransport](#consoletransport)   | `@aomex/logger`                    | Локальная разработка, stdout контейнера |
-| [FileTransport](#filetransport)         | `@aomex/logger`                    | На диск, разбивка по дню/уровню |
-| [StreamTransport](#streamtransport)     | `@aomex/logger`                    | Любой Writable (тесты, pipe)    |
-| [WebhookTransport](#webhooktransport)   | `@aomex/logger`                    | HTTP на свой webhook            |
-| [CustomTransport](#customtransport)     | `@aomex/logger`                    | Своя очередь / БД / SDK вендора |
-| [SentryTransport](#sentrytransport)     | `@aomex/logger-sentry-transport`   | error в Sentry                  |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal — разбудить людей         |
+| [FileTransport](#filetransport)         | `@aomex/logger`                    | На диск, разбивка по дню/уровню         |
+| [StreamTransport](#streamtransport)     | `@aomex/logger`                    | Любой Writable (тесты, pipe)            |
+| [WebhookTransport](#webhooktransport)   | `@aomex/logger`                    | HTTP на свой webhook                    |
+| [CustomTransport](#customtransport)     | `@aomex/logger`                    | Своя очередь / БД / SDK вендора         |
+| [SentryTransport](#sentrytransport)     | `@aomex/logger-sentry-transport`   | error в Sentry                          |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal — разбудить людей                 |
 
 Типичный production: консоль info, файл warn, Sentry error, Telegram fatal. Задавайте `level` по каналам, а не один канал на весь шум. Ниже — настройка каждого.
 
@@ -149,7 +149,7 @@ export const logger = new Logger({
 
 ### ConsoleTransport
 
-Пишет в терминал. В TTY текст по умолчанию с цветом; для пайплайнов сбора NDJSON — `format: 'json'` и без цвета.
+Пишет в терминал. Для формата `text` цвет по умолчанию как у Node (`FORCE_COLOR` / `NO_COLOR` / `NODE_DISABLE_COLORS` / TTY ли целевой поток); явный `colorize` важнее. Для пайплайнов сбора NDJSON — `format: 'json'` (у json цвет по умолчанию выключен).
 
 Минимальное подключение к `Logger`:
 
@@ -406,11 +406,11 @@ new TelegramTransport({
 });
 ```
 
-| Опция         | Назначение                                                    | По умолчанию (`dedupe: true`) |
-| ------------- | ------------------------------------------------------------- | ----------------------------- |
-| `interval`    | Окно слияния (мс)                                             | `60_000`                      |
-| `bindingKeys` | Как включать bindings в отпечаток: `'all'` или массив ключей  | не включать                   |
-| `fingerprint` | Своя функция отпечатка                                        | level + message + exception   |
+| Опция         | Назначение                                                   | По умолчанию (`dedupe: true`) |
+| ------------- | ------------------------------------------------------------ | ----------------------------- |
+| `interval`    | Окно слияния (мс)                                            | `60_000`                      |
+| `bindingKeys` | Как включать bindings в отпечаток: `'all'` или массив ключей | не включать                   |
+| `fingerprint` | Своя функция отпечатка                                       | level + message + exception   |
 
 `dedupe: false` или отсутствие поля — немедленная отправка.
 

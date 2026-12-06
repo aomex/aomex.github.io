@@ -65,7 +65,6 @@ pnpm aomex hello
 
 ## run でサブコマンド指定
 
-
 `app.run()` は 1 本のコマンドを解析・実行し、終了コードを返します。引数なしなら `process.argv` から読みます（ターミナルの `pnpm aomex cache:warm` と同じ）。テストやオーケストレーションスクリプトでは argv を変えずにコマンド名と引数を渡せます：
 
 ```typescript
@@ -76,16 +75,28 @@ await app.run('export', '--out', 'a.csv');
 
 ## exit：実行後にサービス破棄
 
-コマンド終了後も Logger・DB・キャッシュ接続がハンドルを握り、イベントループが空にならずプロセスが残ることが多いです。**`await app.exit(code)`** で登録済みの `combineServices` / `registerLifecycle` を破棄し、渡した `0 | 1` を `process.exitCode` に書きます。**`process.exit` は呼びません** — ハンドルが無くなれば自然終了。破棄が失敗すると `console.error` してコードを `1` にします（ここでは Logger を使わず、破棄後の遅延接続でハンドルが残るのを防ぎます）。
+コマンド終了後も Logger・DB・キャッシュ接続がハンドルを握り、イベントループが空にならずプロセスが残ることが多いです。**`await app.exit(code)`** で登録済みの `combineServices` / `registerLifecycle` を破棄します。破棄が終わるとフレームワークは **`exit` イベント**を発火しますが、**`process.exit` も `process.exitCode` も書きません**。ハンドルが無くなればプロセスは**自分で終了する**——それが正常経路です。破棄が失敗すると `console.error` して `1` でイベントを発火します（ここでは Logger を使わず、破棄後の遅延接続でハンドルが残るのを防ぎます）。
 
 ```typescript
 const code = await app.run();
 await app.exit(code);
 ```
 
-`code` を省略すると破棄だけ行い、既存の `process.exitCode` は**書き換えません**。`SIGINT` / `SIGTERM` / `beforeExit` はこの経路で、既に設定した失敗コードを潰しません。`exit` は冪等で、二度目は `onDestroy` を再実行しません。
+`code` を省略すると成功時 `0`、失敗時 `1` を発火します。`SIGINT` / `SIGTERM` / `beforeExit` もこの無引数経路で破棄し、イベントを出します。`exit()` は冪等で、二度目は `onDestroy` を再実行せず emit も一度だけです。
 
 テストでは `await app.run(...)` の戻り値だけ見て `exit` は不要です（テストランナーがプロセスを回収）。長寿命のエントリ（例：[Cron](/ja/plugins/cron) スケジューラ）では `run` 直後に `exit` しないでください — サービスが落ちてスケジュールが止まります。
+
+::: warning
+`exit` を聞いて `process.exit` で強引に終了するのは**できるだけ避けて**ください——接続やタイマーが閉じ切っていない問題を隠します。プロセスが残るときは先に `onDestroy` / `registerLifecycle` を直してください。終了コードで強制終了しなければならない少数の場面だけ、下を粗暴な手段として使います：
+
+```typescript
+app.on('exit', (code) => {
+  // code：正常終了は渡した値（省略時は 0）；破棄失敗は 1
+  process.exit(code);
+});
+```
+
+:::
 
 ## language
 
@@ -105,12 +116,12 @@ new ConsoleApp({
 
 ## Web との対照
 
-|                | Web                                 | Console                                        |
-| -------------- | ----------------------------------- | ---------------------------------------------- |
-| マッチ         | method + path                       | コマンド名                                     |
-| 入力           | query / body / params               | `options()`                                    |
-| 言語           | リクエストで交渉可                  | 固定のみ                                       |
-| ライフサイクル | listen + シグナル shutdown → `exit` イベント | `run` 後に `app.exit(code)`；シグナル / `beforeExit` でも破棄 |
+|                | Web                                          | Console                                                                         |
+| -------------- | -------------------------------------------- | ------------------------------------------------------------------------------- |
+| マッチ         | method + path                                | コマンド名                                                                      |
+| 入力           | query / body / params                        | `options()`                                                                     |
+| 言語           | リクエストで交渉可                           | 固定のみ                                                                        |
+| ライフサイクル | listen + シグナル shutdown → `exit` イベント | `run` 後に `app.exit(code)` → `exit` イベント；シグナル / `beforeExit` も同経路 |
 
 業務 service、mixin middleware は両方に載せられます。運用向けの作業は Console に寄せることが多いです。DB・外部 API は Web と同様 services/ に置き、HTTP と CLI で二重保守しないでください。
 
