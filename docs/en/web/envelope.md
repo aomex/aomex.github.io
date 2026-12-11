@@ -160,7 +160,7 @@ action: async (ctx) => {
 
 ## OpenAPI
 
-Pass the **same `WebApp` (`app`) with `envelope` configured** to `generateOpenapi` / Console `openapi()`: after other `response` / `formatError` injection, 2xx and 4xx·5xx·default fold to **HTTP 200** envelope schema (often `oneOf` with `success` true/false); **keep** 3xx, 204-style no-body codes, and status codes registered with `response({ skipEnvelope: true })`—same skip rules as runtime.
+Pass the **same `WebApp` (`app`) with `envelope` configured** to `generateOpenapi` / Console `openapi()`: after other `response` / `formatError` injection, 2xx and 4xx·5xx fold to **HTTP 200** envelope schema (often `oneOf` with `success` true/false); **keep** 3xx, 204-style no-body codes, and status codes registered with `response({ skipEnvelope: true })`—same skip rules as runtime.
 
 When one operation has both a skipped `200` and wrapped success/error branches, the generator builds `oneOf` on that `200` `application/json` between bare and wrapped schemas; other media (e.g. `text/html`) stay as declared.
 

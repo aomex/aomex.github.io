@@ -14,7 +14,8 @@ import { envelope, formatError, routers, WebApp } from '@aomex/web';
 
 new WebApp({
   // services / logger / language / proxyIP — см. [вход приложения](/ru/web/)
-  envelope: { // [!code focus:7]
+  envelope: {
+    // [!code focus:7]
     content: {
       success: envelope.success, // [!code highlight]
       statusCode: envelope.statusCode,
@@ -47,10 +48,10 @@ new WebApp({
 
 `content` — дерево объявлений; листья — только встроенные слоты или `envelope.slot`, можно вкладывать обычные объекты. Не вставляй `rule.string()` напрямую — нет источника значения в рантайме.
 
-| Слот | В рантайме |
-| --- | --- |
-| `envelope.success` | Исходный код `< 400` (успех по бизнес-логике) |
-| `envelope.payload` | Тело до обёртки (json / string / null) |
+| Слот                  | В рантайме                                             |
+| --------------------- | ------------------------------------------------------ |
+| `envelope.success`    | Исходный код `< 400` (успех по бизнес-логике)          |
+| `envelope.payload`    | Тело до обёртки (json / string / null)                 |
 | `envelope.statusCode` | Исходный HTTP-код (после записи снаружи всё равно 200) |
 
 Имя поля (`data`, `result`, `payload`) — на твой выбор: повесь встроенный слот на нужный ключ.
@@ -106,12 +107,12 @@ envelope: {
 
 Эти ответы пишутся **как есть**, без оболочки и без принудительного 200:
 
-| Случай | Почему |
-| --- | --- |
-| **3xx** редирект | Семантика Location не в JSON-оболочке |
-| **204 / 205 / 304** и т.п. без тела | Тела нет |
-| **SSE** (`text/event-stream`) | Поток кадров, не один JSON |
-| Тело **Buffer / Stream** | Бинарь и стрим, не JSON-обёртка |
+| Случай                              | Почему                                |
+| ----------------------------------- | ------------------------------------- |
+| **3xx** редирект                    | Семантика Location не в JSON-оболочке |
+| **204 / 205 / 304** и т.п. без тела | Тела нет                              |
+| **SSE** (`text/event-stream`)       | Поток кадров, не один JSON            |
+| Тело **Buffer / Stream**            | Бинарь и стрим, не JSON-обёртка       |
 
 Обычные json / string / null (включая дефолтный 404 без send) оборачиваются.
 
@@ -129,7 +130,8 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/export.csv', { // [!code focus:14]
+router.get('/export.csv', {
+  // [!code focus:14]
   mount: [
     response({
       statusCode: 200,
@@ -160,7 +162,7 @@ action: async (ctx) => {
 
 ## OpenAPI
 
-При передаче в `generateOpenapi` / Console `openapi()` **того же `WebApp` (`app`) с envelope** генератор читает обёртку с `app`: после прочих `response` / formatError документация схлопывает 2xx и 4xx·5xx·default в schema обёртки при HTTP 200 (часто `oneOf`, `success` true/false); **сохраняются** 3xx, 204 и коды из `response({ skipEnvelope: true })` — как в runtime.
+При передаче в `generateOpenapi` / Console `openapi()` **того же `WebApp` (`app`) с envelope** генератор читает обёртку с `app`: после прочих `response` / formatError документация схлопывает 2xx и 4xx·5xx в schema обёртки при HTTP 200 (часто `oneOf`, `success` true/false); **сохраняются** 3xx, 204 и коды из `response({ skipEnvelope: true })` — как в runtime.
 
 Если в operation есть и «skip 200», и оборачиваемые ветки — для этого `200` в `application/json` — `oneOf` голого и обёрнутого schema; другие media без изменений.
 

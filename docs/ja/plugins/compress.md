@@ -33,7 +33,7 @@ const app = new WebApp({
 });
 ```
 
-`compress()` は CompressProps 付き。`ctx.needCompress` でルート単位に強制 ON/OFF できる（型を補完するとフィールドが出る）。応答に `Content-Encoding` が付く。`text/event-stream` などストリーム型は通常スキップし、バッファで流全体を止めない。
+`compress()` は CompressProps 付き。`ctx.needCompress` でルート単位に強制 ON/OFF できる（型を補完するとフィールドが出る）。応答に `Content-Encoding` が付く。`text/event-stream` などストリーム型は通常スキップし、バッファで流全体を止めない。既定の Content-Type 判定は compressible 準拠（`application/octet-stream` を含む）——octet-stream のバイナリ配布を圧縮したくないときは下記 `filter` か `ctx.needCompress = false`。
 
 よくある mount 順：アクセスログ / 応答時間 → compress → ルート（圧縮は最終 body を見る）。クライアントが複数対応するときの優先：**zstd → br → gzip → deflate**。
 
@@ -80,10 +80,10 @@ router.get('/events', {
 });
 ```
 
-| 環境               | 推奨                                              |
-| ------------------ | ------------------------------------------------- |
-| ローカルで Node 直結 | `compress()` でサイズを確認してよい              |
-| 本番で Nginx / CDN あり | **エッジ圧縮を優先**；アプリ層は載せない（二重圧縮防止） |
+| 環境                     | 推奨                                                                 |
+| ------------------------ | -------------------------------------------------------------------- |
+| ローカルで Node 直結     | `compress()` でサイズを確認してよい                                  |
+| 本番で Nginx / CDN あり  | **エッジ圧縮を優先**；アプリ層は載せない（二重圧縮防止）             |
 | エッジがまだ圧縮できない | アプリ内 `compress()` を検討し、ゲートウェイ側の同種モジュールは切る |
 
 ::: tip

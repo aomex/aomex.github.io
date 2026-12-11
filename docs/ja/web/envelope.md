@@ -14,7 +14,8 @@ import { envelope, formatError, routers, WebApp } from '@aomex/web';
 
 new WebApp({
   // services / logger / language / proxyIP —— [アプリ入口](/ja/web/) 参照
-  envelope: { // [!code focus:7]
+  envelope: {
+    // [!code focus:7]
     content: {
       success: envelope.success, // [!code highlight]
       statusCode: envelope.statusCode,
@@ -47,10 +48,10 @@ new WebApp({
 
 `content` は宣言ツリー。葉は組み込みスロットか `envelope.slot`、通常オブジェクトのネストも可。`rule.string()` を直置きしない——実行時の値の出所がない。
 
-| スロット | 実行時の意味 |
-| --- | --- |
-| `envelope.success` | 元ステータスが `< 400` か（業務上の成功） |
-| `envelope.payload` | ラップ前のレスポンス body（json / string / null） |
+| スロット              | 実行時の意味                                             |
+| --------------------- | -------------------------------------------------------- |
+| `envelope.success`    | 元ステータスが `< 400` か（業務上の成功）                |
+| `envelope.payload`    | ラップ前のレスポンス body（json / string / null）        |
 | `envelope.statusCode` | ラップ前の HTTP ステータス（書き出し後の外側は依然 200） |
 
 フィールド名を `data` / `result` / `payload` のどれにするかは任意。組み込みスロットをどのキーに掛けるかで決まる。
@@ -106,12 +107,12 @@ envelope: {
 
 次の応答は**そのまま**書き出し、外殻なし・200 への強制変換もなし：
 
-| 状況 | 理由 |
-| --- | --- |
-| **3xx** リダイレクト | Location などの意味を JSON 外殻にできない |
-| **204 / 205 / 304** などコンテンツなし | body 自体がない |
-| **SSE**（`text/event-stream`） | ストリーミング。一式を JSON にバッファできない |
-| **Buffer / Stream** 体 | バイナリ・ストリームダウンロードに JSON ラップは不適 |
+| 状況                                   | 理由                                                 |
+| -------------------------------------- | ---------------------------------------------------- |
+| **3xx** リダイレクト                   | Location などの意味を JSON 外殻にできない            |
+| **204 / 205 / 304** などコンテンツなし | body 自体がない                                      |
+| **SSE**（`text/event-stream`）         | ストリーミング。一式を JSON にバッファできない       |
+| **Buffer / Stream** 体                 | バイナリ・ストリームダウンロードに JSON ラップは不適 |
 
 通常の json / string / null（明示 send しない既定 404 含む）はラップ対象。
 
@@ -129,7 +130,8 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/export.csv', { // [!code focus:14]
+router.get('/export.csv', {
+  // [!code focus:14]
   mount: [
     response({
       statusCode: 200,
@@ -160,7 +162,7 @@ action: async (ctx) => {
 
 ## OpenAPI
 
-`generateOpenapi` / Console の `openapi()` に**envelope 設定済みの同じ `WebApp`（`app`）**を渡すと、生成器は `app` のラップ設定を読む。他の `response` / `formatError` 注入のあと、ドキュメントの 2xx と 4xx·5xx·default を **HTTP 200** のラップ schema に収める（成否はよく `oneOf`、`success` を `true` / `false` で固定）。**3xx、204 などコンテンツなし**と `response({ skipEnvelope: true })` で登録したステータスは**維持**——ランタイムのスキップ規則と一致。
+`generateOpenapi` / Console の `openapi()` に**envelope 設定済みの同じ `WebApp`（`app`）**を渡すと、生成器は `app` のラップ設定を読む。他の `response` / `formatError` 注入のあと、ドキュメントの 2xx と 4xx·5xx を **HTTP 200** のラップ schema に収める（成否はよく `oneOf`、`success` を `true` / `false` で固定）。**3xx、204 などコンテンツなし**と `response({ skipEnvelope: true })` で登録したステータスは**維持**——ランタイムのスキップ規則と一致。
 
 同一 operation に「skip の 200」とラップ対象の成否分支があると、その `200` の `application/json` で素 schema とラップ schema を `oneOf` に。他 media（`text/html` など）はそのまま。
 

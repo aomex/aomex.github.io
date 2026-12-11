@@ -50,7 +50,8 @@ router.post('/register', {
 | `asName('User')`                      | OpenAPI `components.schemas` で `$ref` したい |
 | `pick('email', 'password')`           | ログインは二フィールドだけ                    |
 | `omit('password')`                    | 対外 DTO、登録で `id` 不可                    |
-| `extend({ nickname: rule.string() })` | 登録でアカウントにフィールド追加              |
+| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | 登録でアカウントにフィールド追加 |
+| `extend('name', (v) => v.trim())`     | 既存フィールドをチェーン改写（trim / optional / 別 Validator） |
 | `partial()` / `partial('name')`       | PATCH、下書き                                 |
 | `required()` / `required('name')`     | 下書きを本提出に                              |
 
@@ -83,7 +84,9 @@ userSchema.omit('password');
 
 ### extend
 
-同名は渡した側が優先。フィールド表でも別 schema でも可。
+同名は渡した側が優先。フィールド表・別 schema・**既存フィールド名**でのマップ改写に対応。
+
+まずフィールド追加（表または別 schema）：
 
 ```typescript
 export const accountSchema = schema({
@@ -97,7 +100,21 @@ export const registerSchema = accountSchema.extend({
 });
 ```
 
-extend 後に新形状へ asName を忘れると、OpenAPI はインラインの塊のまま——$ref に不利。
+既存フィールドに trim / optional、または Validator 差し替えだけなら、キー + コールバック——引数はそのフィールド元の Validator 型のまま、戻り値が新しい型：
+
+```typescript
+import { userSchema } from '@/schemas/user.schema';
+
+export const trimmedUserSchema = userSchema.extend('name', (v) => { // [!code focus:3]
+  return v.trim();
+});
+
+export const softNameSchema = userSchema.extend('name', (v) => {
+  return v.optional();
+});
+```
+
+マップできるのは schema に既にあるキーのみ。コールバックは Validator を返すこと。OpenAPI コンポーネントに入れるなら改めて asName(...)。
 
 ### partial / required
 

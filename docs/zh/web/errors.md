@@ -34,7 +34,7 @@ new WebApp({
 
 把 `formatError` 挂在 routers **外面、靠前**，这样任意路由里 throw，只要没被更内层接住，都会进这个 handler。
 
-handler 返回值形状要对齐 content；`ctx.throw(403, { code: 'FORBIDDEN' })` 时业务码多在 err.code，文案在已净化的 err.message。省略 statusCodes 时，这一层接管**全部** 4xx / 5xx。路由上 `response({ statusCode: 400 })` 且没写 content 时，生成文档往往会借用外层 formatError 的错误形状。不挂 formatError 时，客户端仍是框架默认的纯文本错误。
+handler 返回值形状要对齐 content；`ctx.throw(403, { code: 'FORBIDDEN' })` 时业务码多在 err.code，文案在已净化的 err.message。省略 statusCodes 时，这一层接管**全部** 4xx / 5xx；生成 OpenAPI 时写入 `4XX` / `5XX` 槽（**不会**写 `default`，避免盖住未声明的 2xx / 3xx）。路由上 `response({ statusCode: 400 })` 且没写 content 时，文档会借用外层 formatError 的错误形状；**2xx / 3xx**（如 204）不会借用。不挂 formatError 时，客户端仍是框架默认的纯文本错误。
 
 接手时一般会清掉当前响应上已有的头，再按错误码重设状态并 send 新 body。别把 err.raw、堆栈、SQL 写进 handler 返回值——对外只给净化后的信息。
 

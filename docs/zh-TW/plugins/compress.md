@@ -33,7 +33,7 @@ const app = new WebApp({
 });
 ```
 
-compress() 帶 CompressProps：ctx.needCompress 可在單條路由上強制開/關（補全會出現該欄位）。響應裡會有 Content-Encoding；text/event-stream 等流式型別一般會跳過，避免緩衝整段流。
+compress() 帶 CompressProps：ctx.needCompress 可在單條路由上強制開/關（補全會出現該欄位）。響應裡會有 Content-Encoding；text/event-stream 等流式型別一般會跳過，避免緩衝整段流。預設按 compressible 判斷型別（含 `application/octet-stream`）——二進位下載若用了 octet-stream 又不想壓，用下面的 `filter` 或 `ctx.needCompress = false`。
 
 常見 mount 順序：訪問日誌 / 響應時間 → compress → 路由（壓縮要看到最終 body）。演算法優先順序（客戶端都支援時）：**zstd → br → gzip → deflate**。
 
@@ -80,10 +80,10 @@ router.get('/events', {
 });
 ```
 
-| 環境               | 建議                                              |
-| ------------------ | ------------------------------------------------- |
-| 本地直連 Node      | 可掛 `compress()` 觀察體積                        |
-| 生產有 Nginx / CDN | **優先邊緣壓縮**；應用層不要再掛，防雙重壓縮      |
+| 環境               | 建議                                                |
+| ------------------ | --------------------------------------------------- |
+| 本地直連 Node      | 可掛 `compress()` 觀察體積                          |
+| 生產有 Nginx / CDN | **優先邊緣壓縮**；應用層不要再掛，防雙重壓縮        |
 | 邊緣暫時壓不了     | 再考慮應用內 `compress()`，並關掉閘道器上的同類模組 |
 
 ::: tip

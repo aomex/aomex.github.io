@@ -210,7 +210,7 @@ router.get('/users', {
 });
 ```
 
-検証系 400 だけ掛け、フィールド形状を書かないとき、本文は多くグローバル `formatError` に揃う：
+検証系 400 だけ掛け、フィールド形状を書かないとき、本文は多くグローバル `formatError` に揃う（借用は **4xx / 5xx** のみ。成功コードで `content` なしではエラー封筒を付けない）：
 
 ```typescript
 response({ statusCode: 400 }),

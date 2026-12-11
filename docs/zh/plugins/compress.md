@@ -33,7 +33,7 @@ const app = new WebApp({
 });
 ```
 
-compress() 带 CompressProps：ctx.needCompress 可在单条路由上强制开/关（补全会出现该字段）。响应里会有 Content-Encoding；text/event-stream 等流式类型一般会跳过，避免缓冲整段流。
+compress() 带 CompressProps：ctx.needCompress 可在单条路由上强制开/关（补全会出现该字段）。响应里会有 Content-Encoding；text/event-stream 等流式类型一般会跳过，避免缓冲整段流。默认按 compressible 判断类型（含 `application/octet-stream`）——二进制下载若用了 octet-stream 又不想压，用下面的 `filter` 或 `ctx.needCompress = false`。
 
 常见 mount 顺序：访问日志 / 响应时间 → compress → 路由（压缩要看到最终 body）。算法优先级（客户端都支持时）：**zstd → br → gzip → deflate**。
 

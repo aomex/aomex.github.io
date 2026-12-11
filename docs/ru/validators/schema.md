@@ -50,7 +50,8 @@ optional / default на полях — как в [общей цепочке](./c
 | `asName('User')`                      | `$ref` в OpenAPI `components.schemas` |
 | `pick('email', 'password')`           | Логин — два поля                      |
 | `omit('password')`                    | Внешний DTO, регистрация без `id`     |
-| `extend({ nickname: rule.string() })` | Регистрация — доп. поля               |
+| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | Регистрация — доп. поля |
+| `extend('name', (v) => v.trim())`     | Цепочка на существующем поле (trim / optional / другой Validator) |
 | `partial()` / `partial('name')`       | PATCH, черновики                      |
 | `required()` / `required('name')`     | Черновик → финальная отправка         |
 
@@ -83,7 +84,9 @@ userSchema.omit('password');
 
 ### extend
 
-Одноимённое — из аргумента; можно таблицу полей или другую schema.
+Одноимённое — из аргумента; таблица полей, другая schema или map-перепись **существующего** поля по имени.
+
+Сначала добавить поля (таблица или другая schema):
 
 ```typescript
 export const accountSchema = schema({
@@ -97,7 +100,21 @@ export const registerSchema = accountSchema.extend({
 });
 ```
 
-Забыли asName после extend — в OpenAPI останется inline, хуже для $ref.
+Нужны только trim, `optional` или замена Validator на уже существующем поле — ключ + callback: аргумент сохраняет тип Validator этого поля, возврат задаёт новый тип:
+
+```typescript
+import { userSchema } from '@/schemas/user.schema';
+
+export const trimmedUserSchema = userSchema.extend('name', (v) => { // [!code focus:3]
+  return v.trim();
+});
+
+export const softNameSchema = userSchema.extend('name', (v) => {
+  return v.optional();
+});
+```
+
+Можно маппить только уже существующие ключи; callback обязан вернуть Validator. Для OpenAPI-компонентов снова вызовите asName(...).
 
 ### partial / required
 

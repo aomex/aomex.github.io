@@ -210,7 +210,7 @@ router.get('/users', {
 });
 ```
 
-只掛校驗類 400、不寫欄位形狀時，正文常跟全域性 formatError 對齊：
+只掛校驗類 400、不寫欄位形狀時，正文常跟全域性 formatError 對齊（僅 **4xx / 5xx** 會借用；成功碼不寫 content 時不會掛上錯誤信封）：
 
 ```typescript
 response({ statusCode: 400 }),

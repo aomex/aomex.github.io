@@ -42,7 +42,8 @@ import { params, Router } from '@aomex/web';
 
 const router = new Router();
 
-router.get('/users/:id', { // [!code focus:12]
+router.get('/users/:id', {
+  // [!code focus:12]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
@@ -65,13 +66,13 @@ router.get('/old-profile', {
 });
 ```
 
-| Status | How you send |
-| --- | --- |
-| `200` | `send(body)` or `send(200, body)` |
-| Other 2xx | `send(status, body)` |
-| 204 etc. no body | `send(status)` |
-| 3xx | `redirect(status, url)` (omit status → 302) |
-| 4xx / 5xx | `throw(status, …)` |
+| Status           | How you send                                |
+| ---------------- | ------------------------------------------- |
+| `200`            | `send(body)` or `send(200, body)`           |
+| Other 2xx        | `send(status, body)`                        |
+| 204 etc. no body | `send(status)`                              |
+| 3xx              | `redirect(status, url)` (omit status → 302) |
+| 4xx / 5xx        | `throw(status, …)`                          |
 
 `ctx.download(path)` streams a file to the client; the Promise settles when the stream finishes—handy for delete-after-download temp files. Continuous push: [SSE](/en/web/sse).
 
@@ -85,9 +86,11 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/me', { // [!code focus:19]
+router.get('/me', {
+  // [!code focus:19]
   mount: [
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       content: {
         id: rule.int(),
@@ -115,12 +118,14 @@ REST “created” often uses **201** with new resource fields in the body. Decl
 ```typescript
 import { body } from '@aomex/web';
 
-router.post('/users', { // [!code focus:15]
+router.post('/users', {
+  // [!code focus:15]
   mount: [
     body({
       name: rule.string().trim().length({ min: 1 }),
     }),
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
@@ -178,13 +183,15 @@ List APIs often return `{ total, items }` under 200 instead of a bare array. Ali
 ```typescript
 import { query } from '@aomex/web';
 
-router.get('/users', { // [!code focus:22]
+router.get('/users', {
+  // [!code focus:22]
   mount: [
     query({
       page: rule.int().min(1).default(1),
       size: rule.int().min(1).max(50).default(20),
     }),
-    response({ // [!code highlight]
+    response({
+      // [!code highlight]
       statusCode: 200,
       content: {
         total: rule.int(),
@@ -203,7 +210,7 @@ router.get('/users', { // [!code focus:22]
 });
 ```
 
-Validation-only 400 without a field shape often follows the global `formatError` body:
+Validation-only 400 without a field shape often follows the global `formatError` body (only **4xx / 5xx** borrow; success codes without `content` do not pick up the error envelope):
 
 ```typescript
 response({ statusCode: 400 }),
@@ -227,7 +234,8 @@ response({
 With site-wide [envelope](/en/web/envelope), keep a status **bare** by setting `skipEnvelope: true` on that `response()`. Only that `statusCode` is affected; other statuses on the same route still wrap. Runtime and OpenAPI both register it.
 
 ```typescript
-router.get('/report.pdf', { // [!code focus:12]
+router.get('/report.pdf', {
+  // [!code focus:12]
   mount: [
     response({
       statusCode: 200,

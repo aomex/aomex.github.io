@@ -226,7 +226,7 @@ commander.create('report:hourly', {
 });
 ```
 
-Each **`isAlive()` / `isCurrentEpoch()`** call in semi-permanent loops resets the stuck countdown from now (return value does not affect renewal). So loops that keep checking alive will not die on the default 30 minutes; when you stop calling or deadlock inside `await` without calling again, the countdown eventually wins:
+Each **`isAlive()` / `isCurrentEpoch()`** call in semi-permanent loops resets the stuck countdown from now (return value does not affect renewal). So loops that keep checking alive will not die on the default 20 minutes; when you stop calling or deadlock inside `await` without calling again, the countdown eventually wins:
 
 ```typescript
 commander.create('queue:drain', {
@@ -248,11 +248,11 @@ commander.create('queue:drain', {
 
 **Without** an explicit `stuckTimeout`, defaults apply:
 
-| Case | Behavior |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Schedule interval **less than** 30 minutes | Kill if stuck **more than 30 minutes** from start |
-| Schedule interval **≥** 30 minutes | Exit **10 seconds before** the next trigger; if already in that window when acquiring a slot, skip this round—**do not** start a child and release the slot immediately |
-| After start, calls `isAlive()` / `isCurrentEpoch()` (no custom `stuckTimeout`) | Reset countdown to **30 minutes** from now |
+| Case                                                                           | Behavior                                                                                                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schedule interval **less than** 20 minutes                                     | Kill if stuck **more than 20 minutes** from start                                                                                                                       |
+| Schedule interval **≥** 20 minutes                                             | Exit **10 seconds before** the next trigger; if already in that window when acquiring a slot, skip this round—**do not** start a child and release the slot immediately |
+| After start, calls `isAlive()` / `isCurrentEpoch()` (no custom `stuckTimeout`) | Reset countdown to **20 minutes** from now                                                                                                                              |
 
 If the process keeps the event loop alive after business work ends, the scheduler starts another forced-termination path (warn then kill)—separate from stuck timeout; normal actions should finish and let the process exit cleanly.
 
@@ -280,9 +280,9 @@ crons({
 With multiple replicas on the default in-memory store, the same cron runs **once per** replica. A single local process does not need Redis.
 :::
 
-| Approach | When |
-| --------------------------- | ----------------------------------- |
-| In-process `@aomex/cron` | Shares with `options()`, mutex and control port |
+| Approach                           | When                                              |
+| ---------------------------------- | ------------------------------------------------- |
+| In-process `@aomex/cron`           | Shares with `options()`, mutex and control port   |
 | System crontab calling `aomex xxx` | Minimal scheduling; OK without in-process locking |
 
 ## Next steps

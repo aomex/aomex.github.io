@@ -34,7 +34,7 @@ new WebApp({
 
 `formatError` は `routers` の**外側・手前**に掛ける。より内側で捕まえられない限り、任意ルートの throw がこの handler に入る。
 
-handler の戻り値は `content` の形に合わせる。`ctx.throw(403, { code: 'FORBIDDEN' })` では業務コードは多く `err.code`、文言はサニタイズ済み `err.message`。`statusCodes` を省略すると、この層が**すべて**の 4xx / 5xx を扱う。ルートの `response({ statusCode: 400 })` で `content` 未指定のとき、ドキュメント生成は外側 `formatError` のエラー形状を借りることが多い。`formatError` なしではクライアントはフレームワーク既定のプレーンテキストエラー。
+handler の戻り値は `content` の形に合わせる。`ctx.throw(403, { code: 'FORBIDDEN' })` では業務コードは多く `err.code`、文言はサニタイズ済み `err.message`。`statusCodes` を省略すると、この層が**すべて**の 4xx / 5xx を扱う。OpenAPI には `4XX` / `5XX` スロットを書く（**`default` は書かない**——未宣言の 2xx / 3xx を覆わないため）。ルートの `response({ statusCode: 400 })` で `content` 未指定のとき、ドキュメントは外側 `formatError` のエラー形状を借りる。**2xx / 3xx**（例: 204）は借りない。`formatError` なしではクライアントはフレームワーク既定のプレーンテキストエラー。
 
 引き継ぎ時は現在の応答に付いているヘッダーをクリアし、エラーコードに合わせてステータスを付け直して新 body を send する。`err.raw`、スタック、SQL を handler の戻り値に入れない——外部にはサニタイズ済み情報だけ。
 

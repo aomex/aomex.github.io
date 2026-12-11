@@ -49,7 +49,8 @@ router.post('/register', {
 | `asName('User')` | OpenAPI `components.schemas` 裡要 `$ref` |
 | `pick('email', 'password')` | 登入只要兩欄位 |
 | `omit('password')` | 對外 DTO、註冊不讓傳 `id` |
-| `extend({ nickname: rule.string() })` | 註冊在賬號基礎上加欄位 |
+| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | 註冊在賬號基礎上加欄位 |
+| `extend('name', (v) => v.trim())` | 在已有欄位上鏈式改寫（trim / optional / 換成別的驗證器） |
 | `partial()` / `partial('name')` | PATCH、`PATCH` 草稿 |
 | `required()` / `required('name')` | 草稿變正式提交 |
 
@@ -80,7 +81,9 @@ userSchema.omit('password');
 
 ### extend
 
-同名以傳入為準；可傳欄位表，也可傳另一個 schema。
+同名以傳入為準；可傳欄位表、另一個 schema，或按**已有欄位名**對映改寫驗證器。
+
+先加欄位（欄位表或另一份 schema）：
 
 ```typescript
 export const accountSchema = schema({
@@ -93,7 +96,21 @@ export const registerSchema = accountSchema.extend({ // [!code highlight]
 });
 ```
 
-改了 extend 後若忘了給新形狀 asName，OpenAPI 裡仍是內聯一坨，不利於 $ref。
+已有欄位只要加 trim、改成 optional、或整段換成別的驗證器時，用欄位名 + 回調——入參型別仍是該欄位原來的 Validator，返回值決定新型別：
+
+```typescript
+import { userSchema } from '@/schemas/user.schema';
+
+export const trimmedUserSchema = userSchema.extend('name', (v) => { // [!code focus:3]
+  return v.trim();
+});
+
+export const softNameSchema = userSchema.extend('name', (v) => {
+  return v.optional();
+});
+```
+
+只能對映 schema 裡已經有的鍵；回調必須返回 Validator。改完後若要進 OpenAPI 元件庫，再 asName(...)。
 
 ### partial / required
 

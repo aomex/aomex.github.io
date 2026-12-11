@@ -210,7 +210,7 @@ router.get('/users', {
 });
 ```
 
-只挂校验类 400、不写字段形状时，正文常跟全局 formatError 对齐：
+只挂校验类 400、不写字段形状时，正文常跟全局 formatError 对齐（仅 **4xx / 5xx** 会借用；成功码不写 content 时不会挂上错误信封）：
 
 ```typescript
 response({ statusCode: 400 }),

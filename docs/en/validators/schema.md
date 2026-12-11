@@ -50,7 +50,8 @@ Per-field `optional` / `default` still live in [Common chains](./chain); below c
 | `asName('User')`                      | `$ref` in OpenAPI `components.schemas`       |
 | `pick('email', 'password')`           | Login needs two fields only                  |
 | `omit('password')`                    | Public DTOs, registration must not send `id` |
-| `extend({ nickname: rule.string() })` | Registration adds fields on account base     |
+| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | Registration adds fields on account base |
+| `extend('name', (v) => v.trim())`     | Chain-rewrite an existing field (trim / optional / swap validator) |
 | `partial()` / `partial('name')`       | PATCH, draft updates                         |
 | `required()` / `required('name')`     | Draft becomes formal submit                  |
 
@@ -83,7 +84,9 @@ Register with `body(userSchema)` but forgot `omit('id')`—clients should not se
 
 ### extend
 
-Same key in the argument wins; pass a field table or another schema.
+Same key in the argument wins; pass a field table, another schema, or map-rewrite an **existing field** by name.
+
+Add fields first (table or another schema):
 
 ```typescript
 export const accountSchema = schema({
@@ -97,7 +100,21 @@ export const registerSchema = accountSchema.extend({
 });
 ```
 
-New shape after `extend` without `asName` stays inline in OpenAPI—bad for `$ref`.
+When you only need trim, `optional`, or swap the validator on an existing field, pass the key + callback—the argument keeps that field’s Validator type; the return value becomes the new type:
+
+```typescript
+import { userSchema } from '@/schemas/user.schema';
+
+export const trimmedUserSchema = userSchema.extend('name', (v) => { // [!code focus:3]
+  return v.trim();
+});
+
+export const softNameSchema = userSchema.extend('name', (v) => {
+  return v.optional();
+});
+```
+
+You can only map keys that already exist; the callback must return a Validator. Call `asName(...)` again if the new shape should enter the OpenAPI component library.
 
 ### partial / required
 

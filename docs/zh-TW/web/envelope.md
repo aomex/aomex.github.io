@@ -160,7 +160,7 @@ action: async (ctx) => {
 
 ## OpenAPI
 
-給 `generateOpenapi` / Console `openapi()` 傳入**配置了 envelope 的同一份 `WebApp`（`app`）**時，生成器會自動讀 `app` 上的套殼配置：在其它 `response` / `formatError` 注入之後，把文件裡的 2xx 與 4xx·5xx·default **收成 HTTP 200** 的套殼 schema（成敗常用 `oneOf`，`success` 分別固定為 `true` / `false`）；**保留** 3xx、204 等無內容狀態碼，以及 `response({ skipEnvelope: true })` 登記過的狀態碼——和執行時跳過規則一致。
+給 `generateOpenapi` / Console `openapi()` 傳入**配置了 envelope 的同一份 `WebApp`（`app`）**時，生成器會自動讀 `app` 上的套殼配置：在其它 `response` / `formatError` 注入之後，把文件裡的 2xx 與 4xx·5xx **收成 HTTP 200** 的套殼 schema（成敗常用 `oneOf`，`success` 分別固定為 `true` / `false`）；**保留** 3xx、204 等無內容狀態碼，以及 `response({ skipEnvelope: true })` 登記過的狀態碼——和執行時跳過規則一致。
 
 若同一 operation 既有「skip 的 200」又有需要套殼的成敗支，生成器會在該 `200` 的 `application/json` 上把裸 schema 與套殼 schema 做成 `oneOf`，其它 media（如 `text/html`）原樣留下。
 

@@ -33,7 +33,7 @@ const app = new WebApp({
 });
 ```
 
-`CompressProps`: `ctx.needCompress` can force on/off per route. Response gets `Content-Encoding`; `text/event-stream` and similar streams usually skip buffering.
+`CompressProps`: `ctx.needCompress` can force on/off per route. Response gets `Content-Encoding`; `text/event-stream` and similar streams usually skip buffering. Default type checks follow compressible (including `application/octet-stream`)—for binary downloads on octet-stream you do not want compressed, use `filter` below or `ctx.needCompress = false`.
 
 Typical order: access log / response time → compress → routers. Client priority when all supported: **zstd → br → gzip → deflate**.
 
@@ -80,11 +80,11 @@ router.get('/events', {
 });
 ```
 
-| Environment | Suggestion |
-| ------------------ | ------------------------------------------------- |
-| Local direct Node | May mount to observe size |
-| Prod Nginx / CDN | **Edge first**; avoid double compression |
-| Edge gap | App `compress()`; disable gateway duplicate |
+| Environment       | Suggestion                                  |
+| ----------------- | ------------------------------------------- |
+| Local direct Node | May mount to observe size                   |
+| Prod Nginx / CDN  | **Edge first**; avoid double compression    |
+| Edge gap          | App `compress()`; disable gateway duplicate |
 
 ::: tip
 Nginx: `gzip on;` (+ Brotli modules as needed). Pick **one** layer.

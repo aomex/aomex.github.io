@@ -49,7 +49,8 @@ router.post('/register', {
 | `asName('User')` | OpenAPI `components.schemas` 里要 `$ref` |
 | `pick('email', 'password')` | 登录只要两字段 |
 | `omit('password')` | 对外 DTO、注册不让传 `id` |
-| `extend({ nickname: rule.string() })` | 注册在账号基础上加字段 |
+| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | 注册在账号基础上加字段 |
+| `extend('name', (v) => v.trim())` | 在已有字段上链式改写（trim / optional / 换成别的验证器） |
 | `partial()` / `partial('name')` | PATCH、`PATCH` 草稿 |
 | `required()` / `required('name')` | 草稿变正式提交 |
 
@@ -80,7 +81,9 @@ userSchema.omit('password');
 
 ### extend
 
-同名以传入为准；可传字段表，也可传另一个 schema。
+同名以传入为准；可传字段表、另一个 schema，或按**已有字段名**映射改写验证器。
+
+先加字段（字段表或另一份 schema）：
 
 ```typescript
 export const accountSchema = schema({
@@ -93,7 +96,21 @@ export const registerSchema = accountSchema.extend({ // [!code highlight]
 });
 ```
 
-改了 extend 后若忘了给新形状 asName，OpenAPI 里仍是内联一坨，不利于 $ref。
+已有字段只要加 trim、改成 optional、或整段换成别的验证器时，用字段名 + 回调——入参类型仍是该字段原来的 Validator，返回值决定新类型：
+
+```typescript
+import { userSchema } from '@/schemas/user.schema';
+
+export const trimmedUserSchema = userSchema.extend('name', (v) => { // [!code focus:3]
+  return v.trim();
+});
+
+export const softNameSchema = userSchema.extend('name', (v) => {
+  return v.optional();
+});
+```
+
+只能映射 schema 里已经有的键；回调必须返回 Validator。改完后若要进 OpenAPI 组件库，再 asName(...)。
 
 ### partial / required
 
