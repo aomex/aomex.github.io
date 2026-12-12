@@ -165,7 +165,7 @@ proxyIP: { mode: 'detect' },
 | --------------------------------------------------------- | ----------------------------------------------------------------- |
 | `x-forwarded-for`                                         | Nginx / Caddy дописывает (самый частый)                           |
 | `x-real-ip`                                               | прокси перезаписывает (`proxy_set_header X-Real-IP $remote_addr`) |
-| `cf-connecting-ip`                                        | Cloudflare, реальный IP клиента                                   |
+| `cf-connecting-ip`                                        | Cloudflare orange cloud, реальный IP клиента                      |
 | `forwarded` / `true-client-ip` / `fastly-client-ip` и др. | другие CDN / платформы                                            |
 
 Можно указать свой заголовок от вашего прокси.
@@ -190,12 +190,12 @@ proxyIP: {
 
 Сверка с топологией:
 
-| Топология                  | Настройка                                 |
-| -------------------------- | ----------------------------------------- |
-| Node напрямую в сеть / dev | `detect` или `specify` с `hops: 0`        |
-| Один Nginx → Node          | `specify` + `x-forwarded-for`, `hops: 1`  |
-| CDN + свой Nginx           | `x-forwarded-for`, `hops: 2` (по факту)   |
-| Только Cloudflare          | `specify` + `cf-connecting-ip`, `hops: 1` |
+| Топология                      | Настройка                                 |
+| ------------------------------ | ----------------------------------------- |
+| Node напрямую в сеть / dev     | `detect` или `specify` с `hops: 0`        |
+| Один Nginx → Node              | `specify` + `x-forwarded-for`, `hops: 1`  |
+| CDN + свой Nginx               | `x-forwarded-for`, `hops: 2` (по факту)   |
+| Только Cloudflare orange cloud | `specify` + `cf-connecting-ip`, `hops: 1` |
 
 ```typescript
 proxyIP: {

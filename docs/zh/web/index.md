@@ -165,7 +165,7 @@ proxyIP: { mode: 'detect' },
 | ------------------------------------------------------ | ------------------------------------------------------------ |
 | `x-forwarded-for`                                      | Nginx / Caddy 追加（最常见）                                 |
 | `x-real-ip`                                            | 反代覆盖写入（如 `proxy_set_header X-Real-IP $remote_addr`） |
-| `cf-connecting-ip`                                     | Cloudflare 透传的真实客户端 IP                               |
+| `cf-connecting-ip`                                     | Cloudflare橙云透传的真实客户端 IP                            |
 | `forwarded` / `true-client-ip` / `fastly-client-ip` 等 | 其它 CDN / 平台约定                                          |
 
 也可以写你们反代自定义的头名。
@@ -195,7 +195,7 @@ proxyIP: {
 | Node 直连公网 / 开发机直连 | `detect`，或 `specify` 且 `hops: 0`          |
 | 单层 Nginx → Node          | `specify` + `x-forwarded-for`，`hops: 1`     |
 | CDN + 自家 Nginx           | `x-forwarded-for`，`hops: 2`（按实际层数改） |
-| 流量只经 Cloudflare        | `specify` + `cf-connecting-ip`，`hops: 1`    |
+| 流量只经 Cloudflare橙云    | `specify` + `cf-connecting-ip`，`hops: 1`    |
 
 ```typescript
 proxyIP: {

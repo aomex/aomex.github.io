@@ -35,15 +35,15 @@ const app = new WebApp({
 CORS **после** routers: у 404 и validation 400 может не быть заголовков — в консоли «CORS», а не настоящая причина.
 :::
 
-Локально разные порты **без Cookie** — без аргументов `cors()` отражает Origin из запроса, обычно хватает. Для cross-origin Cookie ([Session](/ru/plugins/auth-session-strategy)) нужен явный `origin` — см. ниже.
+Локально разные порты **без Cookie** — без аргументов `cors()` отражает Origin из запроса, обычно хватает. Для cross-origin Cookie ([Session](/ru/plugins/auth-session-strategy)) боевые домены пишите в `origin` (локально можно добавить `allowLocalhost`) — см. ниже.
 
-`cors()` — обычный WebMiddleware, без новых полей на ctx. Успех: `Access-Control-Allow-Origin`; с Cookie ещё `Access-Control-Allow-Credentials: true` и **нельзя** `origin: '*'`.
+`cors()` — обычный WebMiddleware, без новых полей на ctx. Успех: `Access-Control-Allow-Origin`; с Cookie ещё `Access-Control-Allow-Credentials: true` и **нельзя** `origin: '*'`. `Origin: null` CORS не получает (песочница может подделать).
 
-## Cookie-логин: явный origin
+## Cookie-логин: явный разрешённый источник
 
 При `credentials: true` (или функции, возвращающей `true`):
 
-- **обязательно** `origin` (домен, массив или функция с конкретным origin)
+- **обязательно** разрешённый источник: боевые домены в `origin` (домен, whitelist / wildcard или функция с конкретным origin); для локали добавьте `allowLocalhost: true`, не засоряя whitelist localhost. Без обоих — ошибка
 - **нельзя** полагаться на отражение без аргументов — при ошибке конфигурации будет ошибка при старте или запросе
 - **нельзя** `origin: '*'`
 
@@ -59,14 +59,14 @@ cors({
 ```
 
 ::: warning
-`credentials` без `origin` или с `*` — приложение не стартует или падает на запросе; так блокируется опасное «любой Origin + Cookie».
+`credentials` без `origin` и без `allowLocalhost`, или `origin: '*'` — приложение не стартует или падает на запросе; так блокируется опасное «любой Origin + Cookie».
 :::
 
 К Session обычно нужен [CSRF](/ru/plugins/csrf) и `credentials: 'include'` в `fetch`. Цепочка: [Session](/ru/plugins/auth-session-strategy).
 
 ## Несколько фронтендов
 
-App и админка на разных доменах — `origin` как массив; заголовок пишется только при попадании в список.
+App и админка на разных доменах — `origin` как массив; при совпадении пишется Origin из запроса. Строка и массив делят один matcher: без `*` — **точное** совпадение полного Origin (после нормализации URL сравнивается `url.origin`).
 
 ```typescript
 const allowlist = ['https://app.example.com', 'https://admin.example.com'];
@@ -92,6 +92,48 @@ cors({
   credentials: true,
 });
 ```
+
+## Wildcard поддоменов
+
+Общий родительский домен в разных средах — не нужно перечислять каждый поддомен. В строке или массиве `origin` можно `*`: он должен занимать **целый label** (границы с обеих сторон) и совпадает с непрерывными символами кроме `.` — например `*.example.com` пускает `https://app.example.com`, но **не** apex `https://example.com` и **не** многоуровневый `https://a.b.example.com` (для этого `*.*.example.com`).
+
+- Паттерн **без** `://`: только hostname (схема / порт любые при совпадении хоста)
+- Паттерн **с** `://`: полный Origin (схема и порт тоже)
+- Слипшиеся формы вроде `*example.com` никогда не матчятся; литерал `*` — жёсткий `Access-Control-Allow-Origin: *` (с credentials запрещён)
+
+```typescript
+cors({
+  // [!code focus:4]
+  origin: ['https://app.example.com', '*.example.com'], // [!code highlight]
+  credentials: true,
+});
+```
+
+Только wildcard-строка тоже работает (при совпадении пишется Origin запроса):
+
+```typescript
+cors({
+  origin: '*.example.com', // [!code highlight]
+  credentials: true,
+});
+```
+
+## Локальная разработка: allowLocalhost
+
+Боевые домены по-прежнему в `origin`; **`allowLocalhost`** (по умолчанию `false`) — чтобы не тащить `http://localhost:5173` в бизнес-whitelist. Включив, Origin с hostname `localhost`, `*.localhost`, `127.0.0.1`, `::1` (только `http:` / `https:`, любой порт) будут отражены. Это локальная надстройка, **не** замена прод-`origin`: без боевых доменов и только с этим флагом cross-origin Cookie в реальной среде сломается.
+
+В проде локальный флаг выключите — через переменную окружения (к `process.env` обращайтесь индексом):
+
+```typescript
+cors({
+  // [!code focus:5]
+  origin: ['https://app.example.com', '*.example.com'],
+  allowLocalhost: process.env['NODE_ENV'] !== 'production', // [!code highlight]
+  credentials: true,
+});
+```
+
+`origin: ''` (или функция, вернувшая `''`) — явное отключение; `allowLocalhost` поверх не накладывается.
 
 ## Кэш preflight и методы
 
@@ -140,11 +182,11 @@ cors({
 });
 ```
 
-| Среда                | Рекомендация                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------ |
-| Локально без Cookie  | `cors()` без аргументов                                                                    |
-| Локально Session     | `origin: 'http://localhost:5173'` + `credentials: true`; при отладке CORS `maxAge: -1`   |
-| Прод                 | Явные домены или whitelist; с credentials без отражения по умолчанию                       |
+| Среда               | Рекомендация                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Локально без Cookie | `cors()` без аргументов                                                                                                  |
+| Локально Session    | Боевые домены в `origin` + `allowLocalhost: true` (или временно жёсткий localhost origin); при отладке CORS `maxAge: -1` |
+| Прод                | Явные домены / wildcard / whitelist в `origin`; `allowLocalhost` выкл.; с credentials без отражения по умолчанию         |
 
 Не забудьте origin док-сайта / Swagger / админки.
 

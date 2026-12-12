@@ -165,7 +165,7 @@ proxyIP: { mode: 'detect' },
 | ------------------------------------------------------ | ------------------------------------------------------------ |
 | `x-forwarded-for`                                      | Nginx / Caddy が追記（最多）                                 |
 | `x-real-ip`                                            | 反代が上書き（例 `proxy_set_header X-Real-IP $remote_addr`） |
-| `cf-connecting-ip`                                     | Cloudflare が渡す実クライアント IP                           |
+| `cf-connecting-ip`                                     | Cloudflare 橙クラウドが渡す実クライアント IP                 |
 | `forwarded` / `true-client-ip` / `fastly-client-ip` 等 | その他 CDN／プラットフォームの約定                           |
 
 自社反代のカスタムヘッダー名でもよい。
@@ -190,12 +190,12 @@ proxyIP: {
 
 トポロジ対照：
 
-| トポロジ                       | 設定例                                           |
-| ------------------------------ | ------------------------------------------------ |
-| Node が公開網直結／開発機直結  | `detect`、または `specify` で `hops: 0`          |
-| 1 段 Nginx → Node              | `specify` + `x-forwarded-for`、`hops: 1`         |
-| CDN + 自社 Nginx               | `x-forwarded-for`、`hops: 2`（実段数に合わせる） |
-| トラフィックが Cloudflare のみ | `specify` + `cf-connecting-ip`、`hops: 1`        |
+| トポロジ                                 | 設定例                                           |
+| ---------------------------------------- | ------------------------------------------------ |
+| Node が公開網直結／開発機直結            | `detect`、または `specify` で `hops: 0`          |
+| 1 段 Nginx → Node                        | `specify` + `x-forwarded-for`、`hops: 1`         |
+| CDN + 自社 Nginx                         | `x-forwarded-for`、`hops: 2`（実段数に合わせる） |
+| トラフィックが Cloudflare 橙クラウドのみ | `specify` + `cf-connecting-ip`、`hops: 1`        |
 
 ```typescript
 proxyIP: {

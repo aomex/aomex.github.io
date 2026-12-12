@@ -165,7 +165,7 @@ Common `header` values:
 | -------------------------------------------------------- | ---------------------------------------------------------------- |
 | `x-forwarded-for`                                        | Nginx / Caddy append (most common)                               |
 | `x-real-ip`                                              | Proxy overwrite (e.g. `proxy_set_header X-Real-IP $remote_addr`) |
-| `cf-connecting-ip`                                       | Cloudflare’s real client IP                                      |
+| `cf-connecting-ip`                                       | Cloudflare orange-cloud real client IP                           |
 | `forwarded` / `true-client-ip` / `fastly-client-ip` etc. | Other CDN / platform conventions                                 |
 
 Custom proxy header names are allowed too.
@@ -195,7 +195,7 @@ By topology:
 | Node on the public net / direct local | `detect`, or `specify` with `hops: 0`               |
 | Single Nginx → Node                   | `specify` + `x-forwarded-for`, `hops: 1`            |
 | CDN + your Nginx                      | `x-forwarded-for`, `hops: 2` (adjust to real depth) |
-| Cloudflare only                       | `specify` + `cf-connecting-ip`, `hops: 1`           |
+| Cloudflare orange cloud only          | `specify` + `cf-connecting-ip`, `hops: 1`           |
 
 ```typescript
 proxyIP: {
