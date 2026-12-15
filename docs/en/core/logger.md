@@ -366,7 +366,7 @@ new TelegramTransport({
 
 By default **each log is sent immediately**. When the same fatal fires in a short burst and floods the group, enable **`dedupe`**.
 
-Simplest: `dedupe: true`—default window **60 seconds**, fingerprint is `level` + `message` + `exception` (**not** bindings). Same fingerprint inside the window becomes one message: the first keeps the full body; from the second onward ISO timestamps and bindings (if any) are appended below.
+Simplest: `dedupe: true`—default window **60 seconds**, fingerprint is `level` + `message` + `exception` (**not** bindings). Same fingerprint inside the window becomes one message: the first keeps the full body; afterward a localized “N more” count line is appended, then each repeat’s ISO time and bindings (if any). The count line comes before the per-repeat lines so Telegram length truncation still leaves it visible.
 
 ```typescript
 new TelegramTransport({

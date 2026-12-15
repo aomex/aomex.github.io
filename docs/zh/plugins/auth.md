@@ -103,6 +103,8 @@ const token = auth.strategy('bearer').signature('sha256', user.id);
 
 未登录 / token 无效用 **401**；已登录但角色不够再用 **403**，别混在同一语义里。生成 OpenAPI 时，给 `generateOpenapi` 传入与线上同一份 `app`，文档里的 security 才会对得上真实鉴权。多策略时 `authenticate('jwt')` 等名字要与 strategies 键名对齐。
 
+挂了 `authenticate` 的路由，文档会自动声明 **401**（再挂 `authorize` 时补 **403**）：若外层已有 [formatError](/zh/web/errors)，错误形状跟全局信封对齐；没有则用标准状态文案。路由上若已手写同状态的 `response()`，不会被覆盖。
+
 ## 相关
 
 - [Bearer 策略](/zh/plugins/auth-bearer-strategy)
@@ -110,4 +112,5 @@ const token = auth.strategy('bearer').signature('sha256', user.id);
 - [API Key 策略](/zh/plugins/auth-api-key-strategy)
 - [JWT 策略](/zh/plugins/auth-jwt-strategy)
 - 第三方授权码登录：[OAuth2 客户端](/zh/plugins/oauth2-client)
+- 注册 / 找回密码等短信邮箱码：[一次性验证码挑战](/zh/plugins/otp-challenge)
 - 协议很特殊时：[高级：自定义鉴权策略](/zh/advanced/auth-strategy)

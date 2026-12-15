@@ -34,7 +34,9 @@ new WebApp({
 
 把 `formatError` 掛在 routers **外面、靠前**，這樣任意路由裡 throw，只要沒被更內層接住，都會進這個 handler。
 
-handler 返回值形狀要對齊 content；`ctx.throw(403, { code: 'FORBIDDEN' })` 時業務碼多在 err.code，文案在已淨化的 err.message。省略 statusCodes 時，這一層接管**全部** 4xx / 5xx；生成 OpenAPI 時寫入 `4XX` / `5XX` 槽（**不會**寫 `default`，避免蓋住未宣告的 2xx / 3xx）。路由上 `response({ statusCode: 400 })` 且沒寫 content 時，文件會借用外層 formatError 的錯誤形狀；**2xx / 3xx**（如 204）不會借用。不掛 formatError 時，客戶端仍是框架預設的純文本錯誤。
+handler 返回值形狀要對齊 content；`ctx.throw(403, { code: 'FORBIDDEN' })` 時業務碼多在 err.code，文案在已淨化的 err.message。省略 statusCodes 時，這一層接管**全部** 4xx / 5xx。
+
+OpenAPI 上，formatError **不會**自己往 `responses` 寫文件槽——只掛臨時約定鍵，供路由上的 `response({ statusCode: 4xx/5xx })`（以及鑑權中介軟體宣告的 401 / 403）在沒寫 `content` 時整份借用錯誤形狀。**錯誤狀態碼要進文件，須由 `response()`（或鑑權）顯式宣告**；只掛 formatError、路由不宣告 400，產生出來的 operation 裡不會憑空出現錯誤響應。**2xx / 3xx**（如 204）不會借用。巢狀多層 formatError 時，內層寫完約定鍵後會還給外層，互不永久覆蓋。不掛 formatError 時，客戶端仍是框架預設的純文本錯誤。
 
 接手時一般會清掉當前響應上已有的頭，再按錯誤碼重設狀態並 send 新 body。別把 err.raw、堆疊、SQL 寫進 handler 返回值——對外只給淨化後的資訊。
 

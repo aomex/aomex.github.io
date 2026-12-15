@@ -15,7 +15,7 @@ export const cache = new Caching(new CacheMemoryAdapter()); // [!code highlight]
 export const remember = createRemember(cache);
 ```
 
-`get` / `set` / `delete` / `getAndDelete` / `singleFlight` 等接受 **字串或 `CacheKey`**。`get<T>(key)` 帶上泛型後，返回值型別上是 `T | null`；`set` / `setNX` / `expire` 的過期時間是 **`DurationInput`**：毫秒數或可讀字串（`'7 days'`、`'30m'`、`'1.5 hours'`），見下文。
+`get` / `set` / `delete` / `getAndDelete` / `singleFlight` 等接受 **字串或 `CacheKey`**。`get<T>(key)` 帶上泛型後，返回值型別上是 `T | null`；`set` / `setIfNotExists` / `setIfExists` / `expire` 的過期時間是 **`DurationInput`**：毫秒數或可讀字串（`'7 days'`、`'30m'`、`'1.5 hours'`），見下文。
 
 外掛側直接傳這份例項：
 
@@ -23,8 +23,8 @@ export const remember = createRemember(cache);
 import { cache } from '@/cache';
 
 new Abuse({ store: cache, strategies: [/* … */] });
-new AuthSessionStrategy({ store: cache, /* … */ });
-new OAuth2Client({ store: cache, /* … */ });
+new AuthSessionStrategy({ store: cache /* … */ });
+new OAuth2Client({ store: cache /* … */ });
 ```
 
 ::: tip
@@ -132,12 +132,12 @@ cache.key('user', 1).toHash(); // <md5('user:1')>
 cache.keyHash('user', 1); // 同上，整键哈希
 ```
 
-| 寫法 | 得到什麼 |
-| --- | --- |
-| `cache.key('a', 1)` | 可讀鍵 `a:1` |
-| `prefix.key(id)` | 在已有 `CacheKey` 字首後再拼一段 |
-| `cache.key('a').keyHash(id)` | 字首保留，**只雜湊本次引數** |
-| `cache.key(...).toHash()` / `cache.keyHash(...)` | **整段** MD5，無可讀字首 |
+| 寫法                                             | 得到什麼                         |
+| ------------------------------------------------ | -------------------------------- |
+| `cache.key('a', 1)`                              | 可讀鍵 `a:1`                     |
+| `prefix.key(id)`                                 | 在已有 `CacheKey` 字首後再拼一段 |
+| `cache.key('a').keyHash(id)`                     | 字首保留，**只雜湊本次引數**     |
+| `cache.key(...).toHash()` / `cache.keyHash(...)` | **整段** MD5，無可讀字首         |
 
 片段過長、含奇怪字元、或不想在 Redis 裡露出明文時用雜湊；日常業務鍵留可讀字首更方便排查。舊的單獨 `hash()` 已去掉，統一走上面幾條。
 
@@ -151,7 +151,7 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 ## 時長 DurationInput
 
-過期時間不必再手寫 `60_000`。`set` / `setNX` / `expire`，以及 `@remember` 的 `duration`，都接受：
+過期時間不必再手寫 `60_000`。`set` / `setIfNotExists` / `setIfExists` / `expire`，以及 `@remember` 的 `duration`，都接受：
 
 - **number**：毫秒（與以前一樣）
 - **字串**：數字 + 單位，空格可選——`'30m'`、`'1 hour'`、`'7 days'`
@@ -160,7 +160,7 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 ```typescript
 await cache.set(key, session, '7 days');
-await cache.setNX(lockKey, '1', '30 seconds');
+await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
 ```
 
@@ -178,7 +178,7 @@ if (await cache.exists(key)) {
 和 `get` 的差別：`get` 未命中時是 `null`（你還要自己判斷），並把值反序列化一遍；`exists` 只問介面卡「這個鍵還在嗎」。適合佔位標記、鎖是否還握著、或先探一下再決定要不要拉大物件。
 
 ::: tip
-「先 exists 再 get」兩步之間別人可能刪掉或改掉鍵，別拿它當嚴謹的事務條件。搶鎖、冪等仍用下面的 `setNX`；一次性消費見 `getAndDelete`。
+「先 exists 再 get」兩步之間別人可能刪掉或改掉鍵，別拿它當嚴謹的事務條件。搶鎖、冪等仍用下面的 `setIfNotExists`；一次性消費見 `getAndDelete`。
 :::
 
 ## getAndDelete：讀完即刪
@@ -199,15 +199,25 @@ if (!ticket) {
 
 和「先 `get` 再 `delete`」的差別：兩步之間別人可以再讀一次同一鍵；`getAndDelete` 在介面卡層一次完成。可選第二引數當預設值（未命中時返回它，型別跟 `get` 一樣）。
 
-## setNX 與計數
+## setIfNotExists / setIfExists 與計數
 
-`setNX` 在 key 不存在時寫入，用來做分散式鎖、冪等「只處理一次」；TTL 要覆蓋任務最壞耗時，否則鎖過期後可能被第二個 worker 搶走。`increment` / `expire` 適合驗證碼錯誤次數、固定視窗計數。
+`setIfNotExists`（對齊 Redis `SET … NX`）僅在 key **不存在**時寫入，用來做分散式鎖、冪等「只處理一次」；TTL 要覆蓋任務最壞耗時，否則鎖過期後可能被第二個 worker 搶走。`setIfExists`（對齊 `SET … XX`）相反：只有 key **已存在**才更新，不存在則返回 `false`、**不會新建**——適合「重新整理已有工作階段 / 挑戰」，避免把已刪或已過期的鍵復活。`increment` / `expire` 適合驗證碼錯誤次數、固定視窗計數。
 
 搶鎖、冪等（TTL 要大於任務最壞耗時）：
 
 ```typescript
-const ok = await cache.setNX(lockKey, '1', '30 seconds');
+const ok = await cache.setIfNotExists(lockKey, '1', '30 seconds');
 if (!ok) {
+  return;
+}
+```
+
+只更新已有鍵（不存在則失敗）：
+
+```typescript
+const updated = await cache.setIfExists(sessionKey, nextPayload, '7 days');
+if (!updated) {
+  // 鍵已過期或被刪，別當成重新整理成功
   return;
 }
 ```
@@ -238,7 +248,8 @@ await cache.decrement(quotaKey);
 
 ```typescript
 async function loadJwks() {
-  return cache.singleFlight(cache.key('jwks'), async () => { // [!code focus:3]
+  return cache.singleFlight(cache.key('jwks'), async () => {
+    // [!code focus:3]
     return fetchJwksFromIdp();
   });
 }
@@ -286,7 +297,8 @@ class ReportService extends Service {
 
 ```typescript
 class ReportService extends Service {
-  @remember({ // [!code focus:8]
+  @remember({
+    // [!code focus:8]
     duration: '1 minute',
     key: (id) => {
       return `report:${id}`;
@@ -299,13 +311,13 @@ class ReportService extends Service {
 }
 ```
 
-| 寫法 | 幹什麼 |
-| --- | --- |
-| `@remember('1 minute')` / `@remember(60_000)` | 只定過期時間；key 用預設規則 |
-| `duration` | 必填（物件寫法裡）；快取多久 |
-| `key: '固定串'` | 整方法共用一個鍵（無參、全站單例結果）；**必須傳普通字串**，不要傳 `CacheKey` 例項 |
-| `key: (...args) => string` | 按引數拼鍵；`this` 仍是業務例項 |
-| `defaultValue` | 原方法返回 `null` 時，對外換成這個值（預設仍是 `null`） |
+| 寫法                                          | 幹什麼                                                                             |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `@remember('1 minute')` / `@remember(60_000)` | 只定過期時間；key 用預設規則                                                       |
+| `duration`                                    | 必填（物件寫法裡）；快取多久                                                       |
+| `key: '固定串'`                               | 整方法共用一個鍵（無參、全站單例結果）；**必須傳普通字串**，不要傳 `CacheKey` 例項 |
+| `key: (...args) => string`                    | 按引數拼鍵；`this` 仍是業務例項                                                    |
+| `defaultValue`                                | 原方法返回 `null` 時，對外換成這個值（預設仍是 `null`）                            |
 
 ### 預設 key 怎麼拼
 
@@ -317,7 +329,7 @@ class ReportService extends Service {
 
 ### 併發與空結果
 
-同一 key 打進來時，第一個用 `setNX` 佔位去跑原方法，佔位鍵大約 30 秒、執行中會續期；其它呼叫輪詢等到佔位消失，再讀快取（或拿到 `defaultValue`）。這是防快取擊穿用的，不是分散式鎖業務語義——別拿它當通用鎖。只要「這次併發共享、不長期快取」，直接用上面的 `singleFlight`。
+同一 key 打進來時，第一個用 `setIfNotExists` 佔位去跑原方法，佔位鍵大約 30 秒、執行中會續期；其它呼叫輪詢等到佔位消失，再讀快取（或拿到 `defaultValue`）。這是防快取擊穿用的，不是分散式鎖業務語義——別拿它當通用鎖。只要「這次併發共享、不長期快取」，直接用上面的 `singleFlight`。
 
 原方法返回 `null` 時**不會**把 `null` 寫進快取（避免把「沒有」鎖死太久）；呼叫方看到的是 `defaultValue`。真要快取「明確沒有」這類結果，需要你自己設計鍵或換手寫 `cache.set`。
 

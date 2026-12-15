@@ -15,7 +15,7 @@ export const cache = new Caching(new CacheMemoryAdapter()); // [!code highlight]
 export const remember = createRemember(cache);
 ```
 
-`get` / `set` / `delete` / `getAndDelete` / `singleFlight` и т.д. принимают **строку или `CacheKey`**. С generic `get<T>(key)` тип результата — `T | null`; TTL в `set` / `setNX` / `expire` — **`DurationInput`**: миллисекунды или строки вроде `'7 days'`, `'30m'`, `'1.5 hours'`, см. ниже.
+`get` / `set` / `delete` / `getAndDelete` / `singleFlight` и т.д. принимают **строку или `CacheKey`**. С generic `get<T>(key)` тип результата — `T | null`; TTL в `set` / `setIfNotExists` / `setIfExists` / `expire` — **`DurationInput`**: миллисекунды или строки вроде `'7 days'`, `'30m'`, `'1.5 hours'`, см. ниже.
 
 В плагины — тот же экземпляр:
 
@@ -23,8 +23,8 @@ export const remember = createRemember(cache);
 import { cache } from '@/cache';
 
 new Abuse({ store: cache, strategies: [/* … */] });
-new AuthSessionStrategy({ store: cache, /* … */ });
-new OAuth2Client({ store: cache, /* … */ });
+new AuthSessionStrategy({ store: cache /* … */ });
+new OAuth2Client({ store: cache /* … */ });
 ```
 
 ::: tip
@@ -132,12 +132,12 @@ cache.key('user', 1).toHash(); // <md5('user:1')>
 cache.keyHash('user', 1); // то же, хеш всего ключа
 ```
 
-| Запись | Что получаете |
-| --- | --- |
-| `cache.key('a', 1)` | читаемый ключ `a:1` |
-| `prefix.key(id)` | ещё сегмент к существующему префиксу `CacheKey` |
-| `cache.key('a').keyHash(id)` | префикс виден, **хешируется только аргумент** |
-| `cache.key(...).toHash()` / `cache.keyHash(...)` | **весь** ключ MD5, без читаемого префикса |
+| Запись                                           | Что получаете                                   |
+| ------------------------------------------------ | ----------------------------------------------- |
+| `cache.key('a', 1)`                              | читаемый ключ `a:1`                             |
+| `prefix.key(id)`                                 | ещё сегмент к существующему префиксу `CacheKey` |
+| `cache.key('a').keyHash(id)`                     | префикс виден, **хешируется только аргумент**   |
+| `cache.key(...).toHash()` / `cache.keyHash(...)` | **весь** ключ MD5, без читаемого префикса       |
 
 Хеш — для длинных кусков, странных символов, когда не хотите plaintext в Redis; для обычных бизнес-ключей читаемый префикс проще отлаживать. Старый отдельный `hash()` убран — только варианты выше.
 
@@ -151,7 +151,7 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 ## Длительность DurationInput
 
-Не обязательно писать `60_000` вручную. `set` / `setNX` / `expire` и `duration` у `@remember` принимают:
+Не обязательно писать `60_000` вручную. `set` / `setIfNotExists` / `setIfExists` / `expire` и `duration` у `@remember` принимают:
 
 - **number** — миллисекунды (как раньше)
 - **string** — число + единица, пробел опционален: `'30m'`, `'1 hour'`, `'7 days'`
@@ -160,7 +160,7 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 ```typescript
 await cache.set(key, session, '7 days');
-await cache.setNX(lockKey, '1', '30 seconds');
+await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
 ```
 
@@ -178,7 +178,7 @@ if (await cache.exists(key)) {
 Отличие от `get`: промах — `null` и полная десериализация; `exists` спрашивает адаптер «ключ ещё жив?». Маркеры, удержание lock, разведка перед тяжёлым `get`.
 
 ::: tip
-Между `exists` и `get` ключ могут удалить или изменить — не как строгое транзакционное условие. Lock и идемпотентность — `setNX` ниже; одноразовое потребление — `getAndDelete`.
+Между `exists` и `get` ключ могут удалить или изменить — не как строгое транзакционное условие. Lock и идемпотентность — `setIfNotExists` ниже; одноразовое потребление — `getAndDelete`.
 :::
 
 ## getAndDelete: прочитал и удалил
@@ -199,15 +199,25 @@ if (!ticket) {
 
 В отличие от `get` затем `delete`: между шагами ключ ещё читается; `getAndDelete` — один проход в адаптере. Второй аргумент — default при промахе (тип как у `get`).
 
-## setNX и счётчики
+## setIfNotExists / setIfExists и счётчики
 
-`setNX` пишет, если ключа нет — распределённый lock, идемпотентность «обработать один раз». TTL должен перекрывать худшее время задачи, иначе после истечения lock возьмёт другой worker. `increment` / `expire` — ошибки OTP, счётчики в фиксированном окне.
+`setIfNotExists` (Redis `SET … NX`) пишет только если ключа **нет** — распределённый lock, идемпотентность «обработать один раз». TTL должен перекрывать худшее время задачи, иначе после истечения lock возьмёт другой worker. `setIfExists` (`SET … XX`) наоборот: обновляет только если ключ **уже есть**; если нет — `false`, **не создаёт** — удобно обновлять существующую сессию или challenge, не «воскрешая» удалённый или просроченный ключ. `increment` / `expire` — ошибки OTP, счётчики в фиксированном окне.
 
 Lock / идемпотентность (TTL больше худшего времени задачи):
 
 ```typescript
-const ok = await cache.setNX(lockKey, '1', '30 seconds');
+const ok = await cache.setIfNotExists(lockKey, '1', '30 seconds');
 if (!ok) {
+  return;
+}
+```
+
+Только обновление существующего ключа (нет ключа — ошибка):
+
+```typescript
+const updated = await cache.setIfExists(sessionKey, nextPayload, '7 days');
+if (!updated) {
+  // ключ истёк или удалён — не считайте обновление успешным
   return;
 }
 ```
@@ -238,7 +248,8 @@ await cache.decrement(quotaKey);
 
 ```typescript
 async function loadJwks() {
-  return cache.singleFlight(cache.key('jwks'), async () => { // [!code focus:3]
+  return cache.singleFlight(cache.key('jwks'), async () => {
+    // [!code focus:3]
     return fetchJwksFromIdp();
   });
 }
@@ -286,7 +297,8 @@ class ReportService extends Service {
 
 ```typescript
 class ReportService extends Service {
-  @remember({ // [!code focus:8]
+  @remember({
+    // [!code focus:8]
     duration: '1 minute',
     key: (id) => {
       return `report:${id}`;
@@ -299,13 +311,13 @@ class ReportService extends Service {
 }
 ```
 
-| Запись | Назначение |
-| --- | --- |
-| `@remember('1 minute')` / `@remember(60_000)` | только TTL; ключ по умолчанию |
-| `duration` | обязателен в объектной форме; как долго хранить |
-| `key: 'строка'` | один ключ на весь метод (без аргументов, глобальный результат); **только обычная строка**, не экземпляр `CacheKey` |
-| `key: (...args) => string` | ключ из аргументов; `this` — экземпляр сервиса |
-| `defaultValue` | если метод вернул `null`, наружу это значение (по умолчанию `null`) |
+| Запись                                        | Назначение                                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `@remember('1 minute')` / `@remember(60_000)` | только TTL; ключ по умолчанию                                                                                      |
+| `duration`                                    | обязателен в объектной форме; как долго хранить                                                                    |
+| `key: 'строка'`                               | один ключ на весь метод (без аргументов, глобальный результат); **только обычная строка**, не экземпляр `CacheKey` |
+| `key: (...args) => string`                    | ключ из аргументов; `this` — экземпляр сервиса                                                                     |
+| `defaultValue`                                | если метод вернул `null`, наружу это значение (по умолчанию `null`)                                                |
 
 ### Ключ по умолчанию
 
@@ -317,7 +329,7 @@ class ReportService extends Service {
 
 ### Параллель и пустой результат
 
-На один ключ параллельно: первый ставит placeholder через `setNX` и гоняет метод (~30s, продление при работе); остальные ждут снятия placeholder и читают кэш (или `defaultValue`). Это против cache stampede, не семантика распределённого lock — не универсальная блокировка. «Только общий расчёт в этой волне, без долгого кэша» — `singleFlight` выше.
+На один ключ параллельно: первый ставит placeholder через `setIfNotExists` и гоняет метод (~30s, продление при работе); остальные ждут снятия placeholder и читают кэш (или `defaultValue`). Это против cache stampede, не семантика распределённого lock — не универсальная блокировка. «Только общий расчёт в этой волне, без долгого кэша» — `singleFlight` выше.
 
 Если метод вернул `null`, **`null` в кэш не пишется** (чтобы не зацементировать «нет»); снаружи — `defaultValue`. Кэшировать явное «ничего» — свой ключ или ручной `cache.set`.
 

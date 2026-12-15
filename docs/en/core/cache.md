@@ -15,7 +15,7 @@ export const cache = new Caching(new CacheMemoryAdapter()); // [!code highlight]
 export const remember = createRemember(cache);
 ```
 
-`get` / `set` / `delete` / `getAndDelete` / `singleFlight` accept **string or `CacheKey`**. `get<T>(key)` types as `T | null`; `set` / `setNX` / `expire` TTL is **`DurationInput`**: milliseconds or readable strings (`'7 days'`, `'30m'`, `'1.5 hours'`)—below.
+`get` / `set` / `delete` / `getAndDelete` / `singleFlight` accept **string or `CacheKey`**. `get<T>(key)` types as `T | null`; `set` / `setIfNotExists` / `setIfExists` / `expire` TTL is **`DurationInput`**: milliseconds or readable strings (`'7 days'`, `'30m'`, `'1.5 hours'`)—below.
 
 Pass the same instance to plugins:
 
@@ -23,8 +23,8 @@ Pass the same instance to plugins:
 import { cache } from '@/cache';
 
 new Abuse({ store: cache, strategies: [/* … */] });
-new AuthSessionStrategy({ store: cache, /* … */ });
-new OAuth2Client({ store: cache, /* … */ });
+new AuthSessionStrategy({ store: cache /* … */ });
+new OAuth2Client({ store: cache /* … */ });
 ```
 
 ::: tip
@@ -132,11 +132,11 @@ cache.key('user', 1).toHash(); // <md5('user:1')>
 cache.keyHash('user', 1); // full-key hash
 ```
 
-| Form | Result |
-| --- | --- |
-| `cache.key('a', 1)` | Readable `a:1` |
-| `prefix.key(id)` | Append to existing prefix |
-| `cache.key('a').keyHash(id)` | Hash **this** segment only |
+| Form                                             | Result                       |
+| ------------------------------------------------ | ---------------------------- |
+| `cache.key('a', 1)`                              | Readable `a:1`               |
+| `prefix.key(id)`                                 | Append to existing prefix    |
+| `cache.key('a').keyHash(id)`                     | Hash **this** segment only   |
 | `cache.key(...).toHash()` / `cache.keyHash(...)` | Full MD5, no readable prefix |
 
 Hash long or sensitive segments; keep readable prefixes for debugging. Legacy standalone `hash()` removed—use above.
@@ -151,7 +151,7 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 ## DurationInput
 
-No more hand-written `60_000`. `set` / `setNX` / `expire`, and `@remember` `duration`:
+No more hand-written `60_000`. `set` / `setIfNotExists` / `setIfExists` / `expire`, and `@remember` `duration`:
 
 - **number**: milliseconds
 - **string**: number + unit, optional space—`'30m'`, `'1 hour'`, `'7 days'`
@@ -160,7 +160,7 @@ Units: `ms` / `s` / `m` / `h` / `d` / `w` / `month` (30d) / `y` (365d). Or `impo
 
 ```typescript
 await cache.set(key, session, '7 days');
-await cache.setNX(lockKey, '1', '30 seconds');
+await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
 ```
 
@@ -175,10 +175,10 @@ if (await cache.exists(key)) {
 }
 ```
 
-Unlike `get` (`null` + deserialize), `exists` only asks the adapter. Not a transaction guard between exists and get—use `setNX` for locks; one-shot `getAndDelete`.
+Unlike `get` (`null` + deserialize), `exists` only asks the adapter. Not a transaction guard between exists and get—use `setIfNotExists` for locks; one-shot `getAndDelete`.
 
 ::: tip
-Between exists and get another client may delete the key—do not treat as strict condition. Locks/idempotency: `setNX`; consume-once: `getAndDelete`.
+Between exists and get another client may delete the key—do not treat as strict condition. Locks/idempotency: `setIfNotExists`; consume-once: `getAndDelete`.
 :::
 
 ## getAndDelete
@@ -199,13 +199,25 @@ if (!ticket) {
 
 Unlike get then delete—another reader can slip in between; optional second arg default on miss.
 
-## setNX and counters
+## setIfNotExists / setIfExists and counters
 
-`setNX` when key absent—distributed lock, idempotent “run once”; TTL must cover worst task time. `increment` / `expire` for OTP failures, fixed windows.
+`setIfNotExists` (Redis `SET … NX`) writes only when the key **does not exist**—distributed locks, idempotent “run once”. TTL must cover worst-case task time or another worker can take the lock after expiry. `setIfExists` (Redis `SET … XX`) is the opposite: updates only when the key **already exists**; returns `false` and **never creates** a missing key—good for refreshing an existing session or challenge without resurrecting deleted or expired keys. `increment` / `expire` suit OTP failure counts and fixed windows.
+
+Lock or idempotency (TTL longer than worst task time):
 
 ```typescript
-const ok = await cache.setNX(lockKey, '1', '30 seconds');
+const ok = await cache.setIfNotExists(lockKey, '1', '30 seconds');
 if (!ok) {
+  return;
+}
+```
+
+Update only when the key exists (fail if missing):
+
+```typescript
+const updated = await cache.setIfExists(sessionKey, nextPayload, '7 days');
+if (!updated) {
+  // key expired or deleted—do not treat as a successful refresh
   return;
 }
 ```
@@ -236,7 +248,8 @@ Many concurrent callers need one expensive compute (JWKS fetch) without long-ter
 
 ```typescript
 async function loadJwks() {
-  return cache.singleFlight(cache.key('jwks'), async () => { // [!code focus:3]
+  return cache.singleFlight(cache.key('jwks'), async () => {
+    // [!code focus:3]
     return fetchJwksFromIdp();
   });
 }
@@ -282,7 +295,8 @@ Object form for custom `key` / `defaultValue`:
 
 ```typescript
 class ReportService extends Service {
-  @remember({ // [!code focus:8]
+  @remember({
+    // [!code focus:8]
     duration: '1 minute',
     key: (id) => {
       return `report:${id}`;
@@ -295,13 +309,13 @@ class ReportService extends Service {
 }
 ```
 
-| Form | Purpose |
-| --- | --- |
-| `@remember('1 minute')` / `@remember(60_000)` | TTL only; default key rule |
-| `duration` | Required in object form |
-| `key: 'fixed'` | One key for whole method—**plain string**, not `CacheKey` |
-| `key: (...args) => string` | Per-args key; `this` is service instance |
-| `defaultValue` | Replace outward `null` from method (default `null`) |
+| Form                                          | Purpose                                                   |
+| --------------------------------------------- | --------------------------------------------------------- |
+| `@remember('1 minute')` / `@remember(60_000)` | TTL only; default key rule                                |
+| `duration`                                    | Required in object form                                   |
+| `key: 'fixed'`                                | One key for whole method—**plain string**, not `CacheKey` |
+| `key: (...args) => string`                    | Per-args key; `this` is service instance                  |
+| `defaultValue`                                | Replace outward `null` from method (default `null`)       |
 
 ### Default key rule
 
@@ -313,7 +327,7 @@ Without `key`:
 
 ### Concurrency and null
 
-First caller `setNX` placeholder ~30s with renewal; others poll then read cache or `defaultValue`. Anti-stampede—not a business distributed lock. Ephemeral sharing only: use `singleFlight`.
+First caller `setIfNotExists` placeholder ~30s with renewal; others poll then read cache or `defaultValue`. Anti-stampede—not a business distributed lock. Ephemeral sharing only: use `singleFlight`.
 
 Method returning `null` is **not** cached—callers see `defaultValue`. To cache “known absent”, design keys or manual `cache.set`.
 

@@ -56,6 +56,7 @@ type SidebarLabels = {
   apiKey: string;
   jwt: string;
   oauth2Client: string;
+  otpChallenge: string;
   docs: string;
   openapi: string;
   openapiTags: string;
@@ -149,6 +150,7 @@ const zhLabels: SidebarLabels = {
   apiKey: 'API Key 策略',
   jwt: 'JWT 策略',
   oauth2Client: 'OAuth2 客户端',
+  otpChallenge: '一次性验证码挑战',
   docs: '业务文档',
   openapi: '生成OpenAPI',
   openapiTags: 'Tags 分组',
@@ -242,6 +244,7 @@ const zhTWLabels: SidebarLabels = {
   apiKey: 'API Key 策略',
   jwt: 'JWT 策略',
   oauth2Client: 'OAuth2 用戶端',
+  otpChallenge: '一次性驗證碼挑戰',
   docs: '業務文件',
   openapi: '生成OpenAPI',
   openapiTags: 'Tags 分組',
@@ -335,6 +338,7 @@ const enLabels: SidebarLabels = {
   apiKey: 'API Key strategy',
   jwt: 'JWT strategy',
   oauth2Client: 'OAuth2 client',
+  otpChallenge: 'OTP challenge',
   docs: 'Business docs',
   openapi: 'Generate OpenAPI',
   openapiTags: 'Tags',
@@ -428,6 +432,7 @@ const jaLabels: SidebarLabels = {
   apiKey: 'API Key ストラテジー',
   jwt: 'JWT ストラテジー',
   oauth2Client: 'OAuth2 クライアント',
+  otpChallenge: 'ワンタイムコード挑戦',
   docs: '業務ドキュメント',
   openapi: 'OpenAPI を生成',
   openapiTags: 'タグ',
@@ -521,6 +526,7 @@ const ruLabels: SidebarLabels = {
   apiKey: 'API Key',
   jwt: 'JWT',
   oauth2Client: 'OAuth2-клиент',
+  otpChallenge: 'OTP-вызов',
   docs: 'Бизнес-документация',
   openapi: 'Генерация OpenAPI',
   openapiTags: 'Теги',
@@ -658,6 +664,7 @@ const makeSidebar = (
             { text: t.apiKey, link: p('/plugins/auth-api-key-strategy') },
             { text: t.jwt, link: p('/plugins/auth-jwt-strategy') },
             { text: t.oauth2Client, link: p('/plugins/oauth2-client') },
+            { text: t.otpChallenge, link: p('/plugins/otp-challenge') },
           ],
         },
         {

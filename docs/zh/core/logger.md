@@ -375,7 +375,7 @@ new TelegramTransport({
 
 默认**每条立即发送**。同一 fatal 在短时间狂打、把群刷爆时，再开 **`dedupe`**。
 
-最简单：`dedupe: true`——默认窗口 **60 秒**，指纹按 `level` + `message` + `exception`（**不含** bindings）。窗口内相同指纹合成一条：首条仍是完整正文；第 2 条起在下方追加 ISO 时间与 bindings（若有）。
+最简单：`dedupe: true`——默认窗口 **60 秒**，指纹按 `level` + `message` + `exception`（**不含** bindings）。窗口内相同指纹合成一条：首条仍是完整正文；其后先追加一行「还有 N 次」（语言跟应用 `language` 走），再逐条追加 ISO 时间与 bindings（若有）。计数行排在时间列表前，消息被 Telegram 长度截断时仍容易看见。
 
 ```typescript
 new TelegramTransport({

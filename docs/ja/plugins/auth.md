@@ -103,6 +103,8 @@ const token = auth.strategy('bearer').signature('sha256', user.id);
 
 未ログイン / token 無効は **401**。ログイン済みだがロール不足は **403**。同じ意味に混ぜない。OpenAPI 生成時は `generateOpenapi` に本番と同じ `app` を渡し、ドキュメントの security が実認証と揃うようにする。複数ストラテジーでは `authenticate('jwt')` などの名前を strategies のキーと一致させる。
 
+`authenticate` を掛けたルートはドキュメントに **401** を自動宣言する（`authorize` を足すと **403** も）。外側に [formatError](/ja/web/errors) があればエラー形状はグローバル封筒に揃う；なければ標準の状態文言。ルートで同じ状態の `response()` を既に書いていれば上書きしない。
+
 ## 関連
 
 - [Bearer ストラテジー](/ja/plugins/auth-bearer-strategy)
@@ -110,4 +112,5 @@ const token = auth.strategy('bearer').signature('sha256', user.id);
 - [API Key ストラテジー](/ja/plugins/auth-api-key-strategy)
 - [JWT ストラテジー](/ja/plugins/auth-jwt-strategy)
 - 第三者認可コードログイン：[OAuth2 クライアント](/ja/plugins/oauth2-client)
+- 登録 / パスワード再設定などの SMS・メールコード：[ワンタイムコード挑戦](/ja/plugins/otp-challenge)
 - プロトコルが特殊なとき：[上級：カスタム認証ストラテジー](/ja/advanced/auth-strategy)

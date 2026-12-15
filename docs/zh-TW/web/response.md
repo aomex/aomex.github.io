@@ -210,7 +210,7 @@ router.get('/users', {
 });
 ```
 
-只掛校驗類 400、不寫欄位形狀時，正文常跟全域性 formatError 對齊（僅 **4xx / 5xx** 會借用；成功碼不寫 content 時不會掛上錯誤信封）：
+錯誤狀態要進 OpenAPI，須在這裡顯式宣告。只掛校驗類 400、不寫欄位形狀時，正文常跟全域性 formatError 對齊（formatError 本身不寫文件槽，由本條 `response()` 借用；僅 **4xx / 5xx** 會借；成功碼不寫 content 時不會掛上錯誤信封）：
 
 ```typescript
 response({ statusCode: 400 }),

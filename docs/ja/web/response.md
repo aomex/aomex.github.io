@@ -210,7 +210,7 @@ router.get('/users', {
 });
 ```
 
-検証系 400 だけ掛け、フィールド形状を書かないとき、本文は多くグローバル `formatError` に揃う（借用は **4xx / 5xx** のみ。成功コードで `content` なしではエラー封筒を付けない）：
+エラー状態を OpenAPI に載せるには、ここで明示宣言する。検証系 400 だけ掛け、フィールド形状を書かないとき、本文は多くグローバル `formatError` に揃う（`formatError` 自体はドキュメント槽を書かず、この `response()` が借用；**4xx / 5xx** のみ借りる；成功コードで `content` なしではエラー封筒を付けない）：
 
 ```typescript
 response({ statusCode: 400 }),

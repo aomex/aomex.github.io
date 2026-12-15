@@ -103,6 +103,8 @@ Don’t force public routes into an already-authenticated Router: a separate Rou
 
 Use **401** for not logged in / invalid token; use **403** only when logged in but the role isn’t enough—don’t mix those meanings. When generating OpenAPI, pass the same `app` as production to `generateOpenapi` so document security matches real auth. With multiple strategies, names like `authenticate('jwt')` must match the keys in strategies.
 
+Routes with `authenticate` automatically declare **401** in the docs (`authorize` adds **403**): when outer [formatError](/en/web/errors) is present, the error shape follows the global envelope; otherwise standard status text is used. A manually written `response()` for the same status on the route is not overwritten.
+
 ## Related
 
 - [Bearer strategy](/en/plugins/auth-bearer-strategy)
@@ -110,4 +112,5 @@ Use **401** for not logged in / invalid token; use **403** only when logged in b
 - [API Key strategy](/en/plugins/auth-api-key-strategy)
 - [JWT strategy](/en/plugins/auth-jwt-strategy)
 - Third-party authorization-code login: [OAuth2 client](/en/plugins/oauth2-client)
+- Register / password reset SMS or email codes: [OTP challenge](/en/plugins/otp-challenge)
 - Unusual protocols: [Advanced: custom auth strategy](/en/advanced/auth-strategy)

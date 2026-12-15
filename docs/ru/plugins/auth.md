@@ -103,6 +103,8 @@ const token = auth.strategy('bearer').signature('sha256', user.id);
 
 Не вошли / невалидный token — **401**; вошли, но роли мало — **403**, не смешивайте смыслы. При генерации OpenAPI передайте в `generateOpenapi` тот же `app`, что в проде — тогда security в доке совпадёт с реальной аутентификацией. При нескольких стратегиях имена вроде `authenticate('jwt')` должны совпадать с ключами strategies.
 
+Маршруты с `authenticate` автоматически объявляют в документации **401** (с `authorize` добавляется **403**): если снаружи есть [formatError](/ru/web/errors), форма ошибки совпадает с глобальным конвертом; иначе — стандартный текст статуса. Уже написанный на маршруте `response()` с тем же статусом не перезаписывается.
+
 ## Связанное
 
 - [Стратегия Bearer](/ru/plugins/auth-bearer-strategy)
@@ -110,4 +112,5 @@ const token = auth.strategy('bearer').signature('sha256', user.id);
 - [Стратегия API Key](/ru/plugins/auth-api-key-strategy)
 - [Стратегия JWT](/ru/plugins/auth-jwt-strategy)
 - Сторонний authorization code: [OAuth2-клиент](/ru/plugins/oauth2-client)
+- Коды SMS/e-mail для регистрации и сброса пароля: [OTP-вызов](/ru/plugins/otp-challenge)
 - Особый протокол: [Продвинутое: своя стратегия аутентификации](/ru/advanced/auth-strategy)

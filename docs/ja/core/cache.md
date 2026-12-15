@@ -15,7 +15,7 @@ export const cache = new Caching(new CacheMemoryAdapter()); // [!code highlight]
 export const remember = createRemember(cache);
 ```
 
-`get` / `set` / `delete` / `getAndDelete` / `singleFlight` などは **文字列または `CacheKey`** を受け付けます。`get<T>(key)` にジェネリックを付けると戻り値の型は `T | null`；`set` / `setNX` / `expire` の TTL は **`DurationInput`**：ミリ秒または可読文字列（`'7 days'`、`'30m'`、`'1.5 hours'`）、下記参照。
+`get` / `set` / `delete` / `getAndDelete` / `singleFlight` などは **文字列または `CacheKey`** を受け付けます。`get<T>(key)` にジェネリックを付けると戻り値の型は `T | null`；`set` / `setIfNotExists` / `setIfExists` / `expire` の TTL は **`DurationInput`**：ミリ秒または可読文字列（`'7 days'`、`'30m'`、`'1.5 hours'`）、下記参照。
 
 プラグイン側はこのインスタンスをそのまま渡します：
 
@@ -23,8 +23,8 @@ export const remember = createRemember(cache);
 import { cache } from '@/cache';
 
 new Abuse({ store: cache, strategies: [/* … */] });
-new AuthSessionStrategy({ store: cache, /* … */ });
-new OAuth2Client({ store: cache, /* … */ });
+new AuthSessionStrategy({ store: cache /* … */ });
+new OAuth2Client({ store: cache /* … */ });
 ```
 
 ::: tip
@@ -132,12 +132,12 @@ cache.key('user', 1).toHash(); // <md5('user:1')>
 cache.keyHash('user', 1); // 同上，整键哈希
 ```
 
-| 書き方 | 結果 |
-| --- | --- |
-| `cache.key('a', 1)` | 可読キー `a:1` |
-| `prefix.key(id)` | 既存 `CacheKey` プレフィックスに連結 |
-| `cache.key('a').keyHash(id)` | プレフィックス維持、**今回の引数だけ**ハッシュ |
-| `cache.key(...).toHash()` / `cache.keyHash(...)` | **全体** MD5、可読プレフィックスなし |
+| 書き方                                           | 結果                                           |
+| ------------------------------------------------ | ---------------------------------------------- |
+| `cache.key('a', 1)`                              | 可読キー `a:1`                                 |
+| `prefix.key(id)`                                 | 既存 `CacheKey` プレフィックスに連結           |
+| `cache.key('a').keyHash(id)`                     | プレフィックス維持、**今回の引数だけ**ハッシュ |
+| `cache.key(...).toHash()` / `cache.keyHash(...)` | **全体** MD5、可読プレフィックスなし           |
 
 片段が長い・変な文字・Redis に平文を出したくないときはハッシュ；日常業務キーは可読プレフィックスの方が調査しやすい。旧単独 `hash()` は廃止、上記に統一。
 
@@ -151,7 +151,7 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 ## 期間 DurationInput
 
-TTL を `60_000` と手計算しなくてよい。`set` / `setNX` / `expire`、および `@remember` の `duration` は次を受け付けます：
+TTL を `60_000` と手計算しなくてよい。`set` / `setIfNotExists` / `setIfExists` / `expire`、および `@remember` の `duration` は次を受け付けます：
 
 - **number**：ミリ秒（従来どおり）
 - **string**：数字 + 単位、スペース任意 — `'30m'`、`'1 hour'`、`'7 days'`
@@ -160,7 +160,7 @@ TTL を `60_000` と手計算しなくてよい。`set` / `setNX` / `expire`、�
 
 ```typescript
 await cache.set(key, session, '7 days');
-await cache.setNX(lockKey, '1', '30 seconds');
+await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
 ```
 
@@ -178,7 +178,7 @@ if (await cache.exists(key)) {
 `get` との違い：未命中は `null`（自分で判定）し、値を逆シリアライズする；`exists` はアダプタに「キーはまだあるか」だけ聞く。プレースホルダ、ロック保持、大きいオブジェクトを get する前の確認向き。
 
 ::: tip
-「exists してから get」の間に他がキーを消したり変えたりする — 厳密なトランザクション条件にしない。ロック・冪等は下記 `setNX`；一度きり消費は `getAndDelete`。
+「exists してから get」の間に他がキーを消したり変えたりする — 厳密なトランザクション条件にしない。ロック・冪等は下記 `setIfNotExists`；一度きり消費は `getAndDelete`。
 :::
 
 ## getAndDelete：読んで即削除
@@ -199,15 +199,25 @@ if (!ticket) {
 
 「先 `get` 再 `delete`」との違い：その間にもう一度読める；`getAndDelete` はアダプタ層で 1 回。第 2 引数は default（未命中時、型は `get` と同様）。
 
-## setNX とカウント
+## setIfNotExists / setIfExists とカウント
 
-`setNX` はキーが無いときだけ書き込み — 分散ロック、冪等「一度だけ処理」。TTL はタスク最悪時間をカバーしないと、期限後に別 worker がロックを取る。`increment` / `expire` は OTP 失敗回数、固定窓カウント向き。
+`setIfNotExists`（Redis の `SET … NX`）は key が**無い**ときだけ書き込む — 分散ロック、冪等「一度だけ」。TTL はタスク最悪時間をカバーしないと、期限後に別 worker がロックを取る。`setIfExists`（`SET … XX`）は逆で、key が**既にある**ときだけ更新；無ければ `false`、**新規作成しない** — 既存セッション／挑戦の更新向き。削除・期限切れの key を蘇生させない。`increment` / `expire` は OTP 失敗回数、固定窓カウント向き。
 
 ロック・冪等（TTL > 最悪実行時間）：
 
 ```typescript
-const ok = await cache.setNX(lockKey, '1', '30 seconds');
+const ok = await cache.setIfNotExists(lockKey, '1', '30 seconds');
 if (!ok) {
+  return;
+}
+```
+
+既存 key のみ更新（無ければ失敗）：
+
+```typescript
+const updated = await cache.setIfExists(sessionKey, nextPayload, '7 days');
+if (!updated) {
+  // 期限切れまたは削除済み — 更新成功とみなさない
   return;
 }
 ```
@@ -238,7 +248,8 @@ await cache.decrement(quotaKey);
 
 ```typescript
 async function loadJwks() {
-  return cache.singleFlight(cache.key('jwks'), async () => { // [!code focus:3]
+  return cache.singleFlight(cache.key('jwks'), async () => {
+    // [!code focus:3]
     return fetchJwksFromIdp();
   });
 }
@@ -286,7 +297,8 @@ class ReportService extends Service {
 
 ```typescript
 class ReportService extends Service {
-  @remember({ // [!code focus:8]
+  @remember({
+    // [!code focus:8]
     duration: '1 minute',
     key: (id) => {
       return `report:${id}`;
@@ -299,13 +311,13 @@ class ReportService extends Service {
 }
 ```
 
-| 書き方 | 役割 |
-| --- | --- |
-| `@remember('1 minute')` / `@remember(60_000)` | TTL のみ；キーは既定規則 |
-| `duration` | 必須（オブジェクト）；キャッシュ期間 |
-| `key: '固定串'` | メソッド全体で 1 キー（無参・全站単一結果） |
-| `key: (...args) => string` | 引数でキー；`this` は業務インスタンス |
-| `defaultValue` | 元メソッドが `null` のとき外に返す値（既定 `null`） |
+| 書き方                                        | 役割                                                |
+| --------------------------------------------- | --------------------------------------------------- |
+| `@remember('1 minute')` / `@remember(60_000)` | TTL のみ；キーは既定規則                            |
+| `duration`                                    | 必須（オブジェクト）；キャッシュ期間                |
+| `key: '固定串'`                               | メソッド全体で 1 キー（無参・全站単一結果）         |
+| `key: (...args) => string`                    | 引数でキー；`this` は業務インスタンス               |
+| `defaultValue`                                | 元メソッドが `null` のとき外に返す値（既定 `null`） |
 
 ### 既定キーの組み立て
 
@@ -317,7 +329,7 @@ class ReportService extends Service {
 
 ### 並行と空結果
 
-同一キー並行時、最初が `setNX` でプレースホルダを置き元メソッド実行、プレースホルダ約 30 秒・実行中延長；他はポーリングでプレースホルダ消失を待ちキャッシュ読み（または `defaultValue`）。キャッシュ stampede 防止用であり、分散ロックの業務意味ではない — 汎用ロックにしない。「今回の並行共有・長期キャッシュなし」は上記 `singleFlight`。
+同一キー並行時、最初が `setIfNotExists` でプレースホルダを置き元メソッド実行、プレースホルダ約 30 秒・実行中延長；他はポーリングでプレースホルダ消失を待ちキャッシュ読み（または `defaultValue`）。キャッシュ stampede 防止用であり、分散ロックの業務意味ではない — 汎用ロックにしない。「今回の並行共有・長期キャッシュなし」は上記 `singleFlight`。
 
 元メソッドが `null` のとき **`null` はキャッシュに書かない**（「無い」を長く固定しない）；呼び出し側は `defaultValue`。「明確に無い」結果をキャッシュしたいなら自前キー設計か手動 `cache.set`。
 

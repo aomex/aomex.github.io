@@ -210,7 +210,7 @@ router.get('/users', {
 });
 ```
 
-Validation-only 400 without a field shape often follows the global `formatError` body (only **4xx / 5xx** borrow; success codes without `content` do not pick up the error envelope):
+Error statuses must be declared here explicitly to appear in OpenAPI. For validation-only 400 without a field shape, the body often matches global `formatError` (`formatError` does not write doc slots itself—this `response()` borrows; only **4xx / 5xx** borrow; success codes without `content` do not pick up the error envelope):
 
 ```typescript
 response({ statusCode: 400 }),

@@ -32,7 +32,9 @@ new WebApp({
 
 Mount `formatError` **outside and before** `routers` so throws from any route hit this handler unless caught deeper.
 
-Handler return shape must match `content`; `ctx.throw(403, { code: 'FORBIDDEN' })` puts business code on `err.code`, message on sanitized `err.message`. Without `statusCodes`, this layer handles **all** 4xx / 5xx; OpenAPI gets `4XX` / `5XX` slots (**not** `default`, so undeclared 2xx / 3xx stay clean). On routes, `response({ statusCode: 400 })` without `content` borrows the outer `formatError` shape in docs; **2xx / 3xx** (e.g. 204) do not borrow. Without `formatError`, clients get framework default plain-text errors.
+Handler return shape must match `content`; `ctx.throw(403, { code: 'FORBIDDEN' })` puts business code on `err.code`, message on sanitized `err.message`. Without `statusCodes`, this layer handles **all** 4xx / 5xx.
+
+For OpenAPI, `formatError` does **not** write `responses` slots itself—it only hangs temporary convention keys so route `response({ statusCode: 4xx/5xx })` (and auth middleware’s declared 401 / 403) can borrow the full error shape when `content` is omitted. **Error status codes must be declared explicitly** via `response()` (or auth) to appear in the doc; with only `formatError` and no route declaration for 400, the generated operation won’t get error responses out of thin air. **2xx / 3xx** (e.g. 204) do not borrow. With nested `formatError` layers, the inner layer restores outer keys after its `postMethod`—no permanent overwrite. Without `formatError`, clients still get framework default plain-text errors.
 
 The handler typically clears existing response headers, sets status from the error code, and `send`s the new body. Do not put `err.raw`, stacks, or SQL in the handler return—only sanitized fields outward.
 

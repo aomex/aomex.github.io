@@ -375,7 +375,7 @@ new TelegramTransport({
 
 既定は**各行を即送信**。同じ fatal が短時間に連打してグループを埋めるとき **`dedupe`** を有効に。
 
-最簡：`dedupe: true`——既定ウィンドウ **60 秒**、指紋は `level` + `message` + `exception`（**bindings 不含**）。ウィンドウ内の同指紋は 1 件に：先頭は全文；2 件目以降は下に ISO 時刻と bindings（あれば）を追記。
+最簡：`dedupe: true`——既定ウィンドウ **60 秒**、指紋は `level` + `message` + `exception`（**bindings 不含**）。ウィンドウ内の同指紋は 1 件に：先頭は全文；そのあとロケールに合わせた「あと N 回」行を追記し、続けて各繰り返しの ISO 時刻と bindings（あれば）。カウント行を時刻リストより前に置き、Telegram の長さ切り詰めでも見えやすくする。
 
 ```typescript
 new TelegramTransport({
