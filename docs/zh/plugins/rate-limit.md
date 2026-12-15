@@ -8,30 +8,32 @@ outline: deep
 
 **按 IP / 连接的全站限流，生产优先用 Nginx**（如 `limit_req_zone` / `limit_req`）：请求还没进 Node 就被挡住，多副本也不用先上 Redis。`@aomex/rate-limit` 更适合：**按用户 / API Key 等业务键**、登录短信等单路由收紧，或本地没有反代时先顶一阵。
 
-默认**进程内内存**计数——单机够用；多副本且必须在应用内计数时要换 Redis，否则总限额约等于 `limit × 实例数`。
+计数落在必填的 [`Caching`](/zh/core/cache) 上（滑动窗口用原子有序集合）。本地用 memory；多副本共享同一份挂了 Redis 的 `Caching`，否则总限额约等于 `limit × 实例数`。
 
 ```bash
 pnpm add @aomex/rate-limit
-# 多实例且必须在应用内共享计数：
-pnpm add @aomex/rate-limit-redis-store
 ```
 
 ## 挂上全站
 
 边缘已经按 IP 限过的话，应用里不必再挂一层全站 `rateLimit()`。需要按业务键、或本地直连时，把 `rateLimit()` 放在 mount 靠前：窗口内超限直接 **429**，不必在每个 action 里数次数。
 
+`store` **必填**——传组合根那份 [`Caching`](/zh/core/cache)（本地 memory / 生产 Redis 都由组合根决定）：
+
 ```typescript
 import { rateLimit } from '@aomex/rate-limit';
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
+import { cache } from '@/cache';
 
 const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:7]
+    // [!code focus:8]
     rateLimit({
+      store: cache,
       limit: 100,
       window: 60_000, // [!code highlight]
     }),
@@ -46,6 +48,7 @@ const app = new WebApp({
 
 ```typescript
 rateLimit({
+  store: cache,
   limit: 100,
   window: 60_000,
   headers: false, // [!code highlight]
@@ -58,7 +61,8 @@ rateLimit({
 
 ```typescript
 rateLimit({
-  // [!code focus:18]
+  // [!code focus:19]
+  store: cache,
   limit: 60,
   window: 60_000,
   id: (ctx) => {
@@ -89,10 +93,15 @@ rateLimit({
 ```typescript
 import { body } from '@aomex/web';
 import { rule } from '@aomex/common';
+import { cache } from '@/cache';
 
 router.post('/login', {
   mount: [
-    rateLimit({ limit: 10, window: 60_000 }), // [!code highlight]
+    rateLimit({
+      store: cache,
+      limit: 10,
+      window: 60_000,
+    }), // [!code highlight]
     body({ email: rule.email(), password: rule.string() }),
   ],
   action: async (ctx) => {
@@ -101,21 +110,18 @@ router.post('/login', {
 });
 ```
 
-## 生产多副本：换 Redis
+密码撞库更适合按账号的尝试次数 + 撞线冷却，见 [尝试次数限制](/zh/plugins/attempt-limit)。
 
-多 Pod 仍用默认内存 store，各实例各算各的，总配额会翻倍。共享计数时换成 `@aomex/rate-limit-redis-store`。
+## 生产多副本：共享 Caching
 
-构造时只传 `RedisOptions`（`host` / `port` 等；类型可从本包引入），不要传入已建好的 `Redis` 实例。`ioredis` 已随包装好，不必再单独加依赖。store 内部会 `lazyConnect`，由 `rateLimit()` 经 [`registerLifecycle`](/zh/core/service#生命周期钩子) 在进程侧连上 / 断开。
+多 Pod 仍各用一份 memory，总配额会翻倍。把组合根挂了 Redis 的同一份 [`Caching`](/zh/core/cache) 传给 `store`——和 Session / Abuse / OTP 共用即可；限流键前缀是 `aomex-rate-limit:…`，不会和别的业务键混在一起。
 
 ```typescript
-import { RateLimitRedisStore } from '@aomex/rate-limit-redis-store';
+import { rateLimit } from '@aomex/rate-limit';
+import { cache } from '@/cache';
 
 rateLimit({
-  store: new RateLimitRedisStore({
-    // [!code highlight]
-    host: '127.0.0.1',
-    port: 6379,
-  }),
+  store: cache, // [!code highlight]
   limit: 500,
   window: 3_600_000,
   id: (ctx) => {
@@ -128,7 +134,7 @@ rateLimit({
 });
 ```
 
-默认内存 store 也可从 `@aomex/rate-limit/memory` 显式引入；关停时会清空进程内计数。自建存储需实现包内 `RateLimitStore` 的原子 `getAndSet`；需要连库 / 关连接时可覆盖 `onInit` / `onDestroy`（`rateLimit()` 会自动登记）。签名以类型定义为准。
+本地组合根用 memory 适配器即可；多副本换成 Redis。
 
 ::: tip
 生产有 Nginx 时：**优先** `limit_req` 等做 IP / 连接限流；应用层留给登录、短信、按 Key 的配额。别和网关用同一套过紧的 IP 限额叠到误伤。
@@ -136,8 +142,10 @@ rateLimit({
 
 ## 下一步
 
+- 登录口令撞库冷却：[尝试次数限制](/zh/plugins/attempt-limit)
 - 蜜罐 / 错误累计 / 封 IP：[滥用防护](/zh/plugins/abuse)
 - WebSocket 入站消息限速：[请求限速（WebSocket）](/zh/websocket/rate-limit)
+- 共享存储：[缓存](/zh/core/cache)
 - 真实 IP（限流键）：[Web 应用入口](/zh/web/) 里 proxyIP
 - 身份维度：[Auth](/zh/plugins/auth)
 - 错误形态：[错误格式](/zh/web/errors)

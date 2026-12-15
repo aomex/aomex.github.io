@@ -69,6 +69,7 @@ export const ZH_SIDEBAR_LABELS = {
   jwt: 'JWT 策略',
   oauth2Client: 'OAuth2 客户端',
   otpChallenge: '一次性验证码挑战',
+  attemptLimit: '尝试次数限制',
   docs: '业务文档',
   openapi: '生成OpenAPI',
   openapiTags: 'Tags 分组',

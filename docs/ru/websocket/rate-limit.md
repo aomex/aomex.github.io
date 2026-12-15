@@ -6,28 +6,31 @@ outline: deep
 
 На WebSocket лимитируется **каждое входящее сообщение**, не число соединений. `websocketRateLimit()` из `@aomex/rate-limit/websocket` — **перед** `channels()`: при превышении push `event: 'error'`, в бизнес не заходим, соединение открыто (не рвём, чтобы не устроить шторм переподключений).
 
+Счёт как на HTTP — на обязательном [`Caching`](/ru/core/cache). Локально memory; несколько реплик — один экземпляр с Redis-адаптером.
+
 ```bash
 pnpm add @aomex/rate-limit
-# для общего счёта между репликами:
-pnpm add @aomex/rate-limit-redis-store
 ```
 
 ## Сначала остановить спам
 
-Окно — `window` (мс или `'10s'` / `'1 minute'`), число — `limit`. По умолчанию счётчик по `ctx.client.request.ip` — несколько соединений с одного IP делят квоту. `ctx.client.request` есть с handshake:
+`store` **обязателен**. Окно — `window` (мс или `'10s'` / `'1 minute'`), число — `limit`. По умолчанию счётчик по `ctx.client.request.ip` — несколько соединений с одного IP делят квоту. `ctx.client.request` есть с handshake, пустым не будет:
 
 ```typescript
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { WebsocketApp, channels } from '@aomex/websocket';
 import { WsTransport } from '@aomex/websocket-ws-transport';
 import { logger } from '@/services/logger.service';
+import { cache } from '@/cache';
 
 new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   transport: new WsTransport(),
-  mount: [ // [!code focus:6]
+  mount: [
+    // [!code focus:7]
     websocketRateLimit({
+      store: cache,
       limit: 30,
       window: '10s', // [!code highlight]
     }),
@@ -43,7 +46,9 @@ new WebsocketApp({
 Свой `id` для учёта по логину; `false` — сообщение без лимита. `allowList` для отладки из внутренней сети; `denyList` для уже забаненных. Текст при превышении — `errorMessage` (иначе i18n «слишком часто»):
 
 ```typescript
-websocketRateLimit({ // [!code focus:18]
+websocketRateLimit({
+  // [!code focus:19]
+  store: cache,
   limit: 60,
   window: '1 minute',
   id: (ctx) => {
@@ -63,25 +68,27 @@ websocketRateLimit({ // [!code focus:18]
 });
 ```
 
-## Реплики: Redis
+## Несколько реплик: общий Caching
 
-Тот же `RateLimitRedisStore`, что на HTTP. Даже в одном store префикс ключей другой (`aomex-rate-limit:ws:…`), квота не смешивается с HTTP. Реальный IP — `proxyIP` Web-приложения.
+Передайте тот же [`Caching`](/ru/core/cache), что и на HTTP. Даже в одном store префикс ключей другой (`aomex-rate-limit:ws:…` vs `aomex-rate-limit:…`), квота не смешивается с HTTP. Реальный IP — `proxyIP` Web-приложения.
 
 ```typescript
-import { RateLimitRedisStore } from '@aomex/rate-limit-redis-store';
+import { websocketRateLimit } from '@aomex/rate-limit/websocket';
+import { cache } from '@/cache';
 
-websocketRateLimit({ // [!code focus:8]
-  store: new RateLimitRedisStore({
-    host: '127.0.0.1',
-    port: 6379,
-  }),
+websocketRateLimit({
+  // [!code focus:5]
+  store: cache,
   limit: 30,
   window: '10s',
 });
 ```
 
+Локально — memory `Caching` из корня композиции; для нескольких реплик — общий Redis.
+
 ## Дальше
 
 - [Abuse](/ru/websocket/abuse)
+- [HTTP rate limit](/ru/plugins/rate-limit)
 - [Вход](/ru/websocket/)
 - [Каналы](/ru/websocket/channel)

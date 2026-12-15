@@ -8,30 +8,32 @@ outline: deep
 
 **По IP / соединению в проде лучше Nginx** (`limit_req_zone` / `limit_req`): запрос не доходит до Node, реплики без Redis. `@aomex/rate-limit` — когда нужен **ключ по пользователю / API Key**, жёстче на отдельных маршрутах (SMS, логин) или временно без прокси.
 
-По умолчанию **память процесса** — одна машина; несколько реплик с общим лимитом в приложении — Redis, иначе лимит ≈ `limit × число инстансов`.
+Счёт на обязательном [`Caching`](/ru/core/cache) (скользящее окно — атомарные sorted set). Локально memory; несколько реплик должны делить один `Caching` с Redis, иначе лимит ≈ `limit × число инстансов`.
 
 ```bash
 pnpm add @aomex/rate-limit
-# Несколько инстансов и общий счётчик в приложении:
-pnpm add @aomex/rate-limit-redis-store
 ```
 
 ## На весь сайт
 
-Если edge уже режет по IP, второй глобальный `rateLimit()` не обязателен. Иначе повесьте в начале mount: сверх лимита — **429** без ручного подсчёта в action.
+Если edge уже режет по IP, второй глобальный `rateLimit()` не обязателен. Для бизнес-ключей или прямого локального доступа повесьте `rateLimit()` в начале mount: сверх лимита — **429** без ручного подсчёта в action.
+
+`store` **обязателен** — передайте [`Caching`](/ru/core/cache) из корня композиции (memory локально / Redis в проде — решает корень):
 
 ```typescript
 import { rateLimit } from '@aomex/rate-limit';
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
+import { cache } from '@/cache';
 
 const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:7]
+    // [!code focus:8]
     rateLimit({
+      store: cache,
       limit: 100,
       window: 60_000, // [!code highlight]
     }),
@@ -46,6 +48,7 @@ const app = new WebApp({
 
 ```typescript
 rateLimit({
+  store: cache,
   limit: 100,
   window: 60_000,
   headers: false, // [!code highlight]
@@ -58,7 +61,8 @@ rateLimit({
 
 ```typescript
 rateLimit({
-  // [!code focus:18]
+  // [!code focus:19]
+  store: cache,
   limit: 60,
   window: 60_000,
   id: (ctx) => {
@@ -89,10 +93,15 @@ rateLimit({
 ```typescript
 import { body } from '@aomex/web';
 import { rule } from '@aomex/common';
+import { cache } from '@/cache';
 
 router.post('/login', {
   mount: [
-    rateLimit({ limit: 10, window: 60_000 }), // [!code highlight]
+    rateLimit({
+      store: cache,
+      limit: 10,
+      window: 60_000,
+    }), // [!code highlight]
     body({ email: rule.email(), password: rule.string() }),
   ],
   action: async (ctx) => {
@@ -101,21 +110,18 @@ router.post('/login', {
 });
 ```
 
-## Прод, несколько реплик: Redis
+Подбор пароля по аккаунту и охлаждение — [лимит попыток](/ru/plugins/attempt-limit).
 
-Память по инстансам — суммарная квота растёт. Общий счётчик — `@aomex/rate-limit-redis-store`.
+## Прод, несколько реплик: общий Caching
 
-В конструктор только `RedisOptions` (`host` / `port`; типы из пакета), не готовый `Redis`. `ioredis` в зависимостях. `lazyConnect`; `rateLimit()` через [`registerLifecycle`](/ru/core/service#хуки-жизненного-цикла) подключает store.
+Несколько Pod с memory удваивают квоту. Передайте тот же [`Caching`](/ru/core/cache) с Redis из корня — Session / Abuse / OTP на том же экземпляре; префикс ключей rate limit — `aomex-rate-limit:…`, не смешивается с другими.
 
 ```typescript
-import { RateLimitRedisStore } from '@aomex/rate-limit-redis-store';
+import { rateLimit } from '@aomex/rate-limit';
+import { cache } from '@/cache';
 
 rateLimit({
-  store: new RateLimitRedisStore({
-    // [!code highlight]
-    host: '127.0.0.1',
-    port: 6379,
-  }),
+  store: cache, // [!code highlight]
   limit: 500,
   window: 3_600_000,
   id: (ctx) => {
@@ -128,7 +134,7 @@ rateLimit({
 });
 ```
 
-Память явно: `@aomex/rate-limit/memory`; при остановке счётчик обнуляется. Свой store — атомарный `getAndSet` по `RateLimitStore`; при необходимости `onInit` / `onDestroy`. Сигнатуры — в типах.
+Локально в корне композиции — memory-адаптер; для нескольких реплик — Redis.
 
 ::: tip
 С Nginx: **сначала** `limit_req` по IP; в приложении — логин, SMS, квоты по ключу. Не дублируйте одинаково жёсткий IP-лимит на шлюзе и в Node.
@@ -136,8 +142,10 @@ rateLimit({
 
 ## Дальше
 
+- Охлаждение при переборе пароля: [лимит попыток](/ru/plugins/attempt-limit)
 - Honeypot / бан IP: [Защита от злоупотреблений](/ru/plugins/abuse)
 - WebSocket: [Ограничение (WebSocket)](/ru/websocket/rate-limit)
+- Общее хранилище: [Кэш](/ru/core/cache)
 - Реальный IP: [Вход Web](/ru/web/) · proxyIP
 - Идентичность: [Auth](/ru/plugins/auth)
 - Ошибки: [Формат ошибок](/ru/web/errors)

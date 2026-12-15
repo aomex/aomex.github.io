@@ -158,10 +158,17 @@ TTL を `60_000` と手計算しなくてよい。`set` / `setIfNotExists` / `se
 
 よく使う単位：`ms` / `s`（`sec` / `second`）/ `m`（`min` / `minute`）/ `h`（`hr` / `hour`）/ `d`（`day`）/ `w`（`week`）/ `month` / `y`（`year`）。`month` は 30 日、`year` は 365 日。他处でも `import { parseDuration } from '@aomex/common'` で可読時間を ms に変換可。
 
+第 2 引数は任意の丸め：既定 `false` で精密な値のまま；`'ceil'` / `'floor'` / `'round'` でミリ秒を切り上げ・切り捨て・四捨五入。アトミックな期限やレート制限窓など正の整数だけが要るときは `'ceil'` を渡します。
+
 ```typescript
 await cache.set(key, session, '7 days');
 await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
+
+import { parseDuration } from '@aomex/common';
+
+parseDuration('1.5ms'); // 1.5
+parseDuration('1.5ms', 'ceil'); // 2
 ```
 
 ## exists：在否だけ知りたい
@@ -241,6 +248,43 @@ if (n > 5) {
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
+
+単一キーの `increment` + `expire` のあいだに他が割り込むことがある；**複数キーを一度に確定**（振替式の減算、スライディング窓のレート制限、試行回数 + lockout）には下記 `atomic` を使います。
+
+## atomic：複数キーのアトミック処理
+
+`cache.atomic(flow, keys, argv?)` はスクリプト全体を 1 往復で実行：最後まで成功したときだけコミット、途中で throw ならロールバック。memory / file / Redis アダプタすべて対応。読み書きはアダプタの**生文字列**（`increment` と同様）で、本ファサードの JSON コーデックは**通しません**——数値は自前で `String` / `Number` してください。
+
+まず `defineAtomicFlow` でキー名・引数名・ステップを宣言；実行時は宣言した名前をすべて `keys` / `argv` に渡します。例：一度だけロックを取る（`SET NX` + TTL）：
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/cache';
+
+const takeLock = defineAtomicFlow({
+  keys: ['lock'],
+  argv: ['owner', 'ttlMs'],
+  steps: (step) => [
+    // [!code focus:3]
+    step.setNx('lock', step.argv('owner'), step.num(step.argv('ttlMs')), 'ok'),
+    step.return({ ok: step.ref('ok') }),
+  ],
+});
+
+const raw = await cache.atomic(
+  takeLock,
+  { lock: cache.key('job-lock', jobId) },
+  { owner: workerId, ttlMs: 30_000 },
+);
+const { ok } = JSON.parse(raw) as { ok: boolean };
+if (!ok) {
+  return; // 他プロセスがロック保持中
+}
+```
+
+ステップには `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`、ソート済み集合の `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（スライディング窓のレート制限はこれ）もあります。触れるのは `keys` で宣言したキーだけ；戻り値は文字列必須（オブジェクトは `step.return({ … })` でシリアライズ）。
+
+業務では多くの場合、既にラップされた [リクエストレート制限](/ja/plugins/rate-limit)、[試行回数制限](/ja/plugins/attempt-limit)、[悪用対策](/ja/plugins/abuse) をそのまま使います——内部で既に `atomic` を使っています。自前で flow を組む前に、単一キーの `setIfNotExists` / `getAndDelete` で足りないか確認してください。
 
 ## singleFlight：並行は 1 回だけ実行
 
@@ -356,6 +400,6 @@ class ConfigService extends Service {
 
 - サービス登録とライフサイクル：[サービス層](/ja/core/service)
 - OAuth `state` と `store`：[OAuth2 クライアント](/ja/plugins/oauth2-client)
-- 悪用カウントの `store`：[悪用対策](/ja/plugins/abuse)
+- レート制限 / 試行回数 / 悪用の `store`：[リクエストレート制限](/ja/plugins/rate-limit) · [試行回数制限](/ja/plugins/attempt-limit) · [悪用対策](/ja/plugins/abuse)
 - 認証での session：[統一 Auth](/ja/plugins/auth)
 - Bearer と token 戦略：[Bearer 戦略](/ja/plugins/auth-bearer-strategy)

@@ -2,32 +2,35 @@
 outline: deep
 ---
 
-# Rate limiting
+# Rate limit
 
-Someone stays connected and hammers `send`—WebSocket limits **each inbound message** (not connection count). Use `websocketRateLimit()` from `@aomex/rate-limit/websocket`: mount **before** `channels()`; over limit pushes `{ event: 'error', … }`, **skips** business handlers, and keeps the connection open (no disconnect that would trigger immediate reconnect spam).
+Someone stays connected and floods `send`—WebSocket limits **each inbound message** (not connection count). Use `websocketRateLimit()` from `@aomex/rate-limit/websocket`: mount **before** `channels()`, over limit pushes `event: 'error'`, skips business handlers, keeps the connection open (no disconnect → instant reconnect storm).
+
+Counts use required [`Caching`](/en/core/cache), same as HTTP. Memory locally; multi-replica share one Redis-backed instance.
 
 ```bash
 pnpm add @aomex/rate-limit
-# Shared counts across replicas:
-pnpm add @aomex/rate-limit-redis-store
 ```
 
-## Blunt spam first
+## Stop spam first
 
-Window via `window` (milliseconds or readable durations like `'10s'` / `'1 minute'`), count via `limit`. Default identity is `ctx.client.request.ip`—multiple connections from one IP share the quota. `ctx.client.request` exists from handshake, so it is never empty:
+`store` is **required**. Window via `window` (ms or `'10s'` / `'1 minute'`); count via `limit`. Default id is `ctx.client.request.ip`—multiple connections from the same IP share quota. `ctx.client.request` exists from handshake:
 
 ```typescript
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { WebsocketApp, channels } from '@aomex/websocket';
 import { WsTransport } from '@aomex/websocket-ws-transport';
 import { logger } from '@/services/logger.service';
+import { cache } from '@/cache';
 
 new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   transport: new WsTransport(),
-  mount: [ // [!code focus:6]
+  mount: [
+    // [!code focus:7]
     websocketRateLimit({
+      store: cache,
       limit: 30,
       window: '10s', // [!code highlight]
     }),
@@ -36,14 +39,16 @@ new WebsocketApp({
 });
 ```
 
-Defaults without options are 1 hour / 2500—loose for most chat; “30 in 10 seconds” is better against spam bots.
+Defaults are 1 hour / 2500—loose for chat; “30 per 10s” fits spam bots better.
 
-## Count by logged-in user, allow lists
+## By logged-in user; allow / deny lists
 
-To count by user, write your own `id`; return `false` to skip this message. Intranet debugging can use `allowList` to skip; banned accounts can use `denyList` to reject outright. Override the over-limit copy with `errorMessage` (default is the i18n “too many requests” string):
+Custom `id` for users; return `false` to skip. `allowList` for local debug; `denyList` to reject banned accounts. Override `errorMessage` (default i18n “too many requests”):
 
 ```typescript
-websocketRateLimit({ // [!code focus:18]
+websocketRateLimit({
+  // [!code focus:19]
+  store: cache,
   limit: 60,
   window: '1 minute',
   id: (ctx) => {
@@ -63,25 +68,27 @@ websocketRateLimit({ // [!code focus:18]
 });
 ```
 
-## Multi-replica: Redis
+## Multi-replica: shared Caching
 
-Same `RateLimitRedisStore` as HTTP. Even if you reuse one store instance, key prefixes differ (`aomex-rate-limit:ws:…`), so quotas do not eat each other. Real IP depends on `proxyIP` on the Web app (handshake uses the same chain).
+Pass the same [`Caching`](/en/core/cache) as HTTP. Even on one instance, key prefixes differ (`aomex-rate-limit:ws:…` vs `aomex-rate-limit:…`), so quotas do not eat each other. Real IP depends on Web `proxyIP` (handshake uses the same chain).
 
 ```typescript
-import { RateLimitRedisStore } from '@aomex/rate-limit-redis-store';
+import { websocketRateLimit } from '@aomex/rate-limit/websocket';
+import { cache } from '@/cache';
 
-websocketRateLimit({ // [!code focus:8]
-  store: new RateLimitRedisStore({
-    host: '127.0.0.1',
-    port: 6379,
-  }),
+websocketRateLimit({
+  // [!code focus:5]
+  store: cache,
   limit: 30,
   window: '10s',
 });
 ```
 
+Locally use a memory `Caching` from the composition root; multi-replica should share Redis.
+
 ## Next
 
-- [Abuse protection](/en/websocket/abuse)
+- [Abuse](/en/websocket/abuse)
+- [HTTP rate limit](/en/plugins/rate-limit)
 - [App entry](/en/websocket/)
-- [Event channels](/en/websocket/channel)
+- [Channels](/en/websocket/channel)

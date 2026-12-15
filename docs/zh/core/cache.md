@@ -158,10 +158,17 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 常用单位：`ms` / `s`（`sec` / `second`）/ `m`（`min` / `minute`）/ `h`（`hr` / `hour`）/ `d`（`day`）/ `w`（`week`）/ `month` / `y`（`year`）。`month` 按 30 天、`year` 按 365 天。也可直接 `import { parseDuration } from '@aomex/common'`，在别处把可读时长换成毫秒。
 
+第二参数是可选取整：默认 `false` 保持精确值；`'ceil'` / `'floor'` / `'round'` 分别向上、向下、四舍五入到整数毫秒。原子过期、限流窗口这类只要正整数时，传 `'ceil'` 即可。
+
 ```typescript
 await cache.set(key, session, '7 days');
 await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
+
+import { parseDuration } from '@aomex/common';
+
+parseDuration('1.5ms'); // 1.5
+parseDuration('1.5ms', 'ceil'); // 2
 ```
 
 ## exists：只要有没有
@@ -241,6 +248,43 @@ if (n > 5) {
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
+
+单键 `increment` + `expire` 两步之间别人可能插进来；要**多键一次提交**（转账式扣减、限流滑动窗口、尝试次数 + lockout）用下面的 `atomic`。
+
+## atomic：多键原子流程
+
+`cache.atomic(flow, keys, argv?)` 一次往返跑完一整段脚本：整段成功才提交，中途抛错则回滚。memory / file / Redis 适配器都支持。读写的是适配器**原始字符串**（与 `increment` 一致），**不**走本门面的 JSON 编解码——数字请自己 `String` / `Number`。
+
+先用 `defineAtomicFlow` 声明键名、参数名和步骤；执行时 `keys` / `argv` 必须带上声明过的每个名字。例如一次性抢锁（`SET NX` + TTL）：
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/cache';
+
+const takeLock = defineAtomicFlow({
+  keys: ['lock'],
+  argv: ['owner', 'ttlMs'],
+  steps: (step) => [
+    // [!code focus:3]
+    step.setNx('lock', step.argv('owner'), step.num(step.argv('ttlMs')), 'ok'),
+    step.return({ ok: step.ref('ok') }),
+  ],
+});
+
+const raw = await cache.atomic(
+  takeLock,
+  { lock: cache.key('job-lock', jobId) },
+  { owner: workerId, ttlMs: 30_000 },
+);
+const { ok } = JSON.parse(raw) as { ok: boolean };
+if (!ok) {
+  return; // 别人正握着锁
+}
+```
+
+步骤里还能用 `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`，以及有序集合 `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（限流滑动窗口就靠这套）。只能碰 `keys` 里声明过的键；返回值必须是字符串（对象用 `step.return({ … })`，框架会序列化）。
+
+业务上更常见的是直接用已封装好的 [请求限速](/zh/plugins/rate-limit)、[尝试次数限制](/zh/plugins/attempt-limit)、[滥用防护](/zh/plugins/abuse)——它们内部已经走 `atomic`。自己拼流程前，先确认单键 `setIfNotExists` / `getAndDelete` 够不够用。
 
 ## singleFlight：并发只跑一次
 
@@ -356,6 +400,6 @@ class ConfigService extends Service {
 
 - 服务注册与生命周期：[服务层](/zh/core/service)
 - OAuth `state` 与 `store`：[OAuth2 客户端](/zh/plugins/oauth2-client)
-- 滥用计数的 `store`：[滥用防护](/zh/plugins/abuse)
+- 请求限速 / 尝试次数 / 滥用的 `store`：[请求限速](/zh/plugins/rate-limit) · [尝试次数限制](/zh/plugins/attempt-limit) · [滥用防护](/zh/plugins/abuse)
 - 鉴权里怎么用 session：[统一入口 Auth](/zh/plugins/auth)
 - Bearer 与 token 策略：[Bearer 策略](/zh/plugins/auth-bearer-strategy)

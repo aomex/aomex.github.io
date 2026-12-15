@@ -158,10 +158,17 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 Единицы: `ms` / `s` (`sec` / `second`) / `m` (`min` / `minute`) / `h` (`hr` / `hour`) / `d` (`day`) / `w` (`week`) / `month` / `y` (`year`). `month` = 30 дней, `year` = 365. Или `import { parseDuration } from '@aomex/common'` где нужно перевести строку в миллисекунды.
 
+Второй аргумент — необязательное округление: по умолчанию `false` сохраняет точное значение; `'ceil'` / `'floor'` / `'round'` округляют миллисекунды вверх, вниз или до ближайшего. Для атомарного TTL или окон rate limit, где нужны целые мс, передайте `'ceil'`.
+
 ```typescript
 await cache.set(key, session, '7 days');
 await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
+
+import { parseDuration } from '@aomex/common';
+
+parseDuration('1.5ms'); // 1.5
+parseDuration('1.5ms', 'ceil'); // 2
 ```
 
 ## exists: только «есть ли ключ»
@@ -241,6 +248,43 @@ if (n > 5) {
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
+
+Между `increment` и `expire` на одном ключе может вклиниться другой клиент; для **фиксации нескольких ключей за раз** (списание как перевод, скользящее окно rate limit, попытки + lockout) используйте `atomic` ниже.
+
+## atomic: атомарный сценарий по нескольким ключам
+
+`cache.atomic(flow, keys, argv?)` выполняет весь сценарий за один round-trip: коммит только при полном успехе, при throw — откат. Поддерживают memory / file / Redis. Читается/пишется **сырая строка** адаптера (как у `increment`), **без** JSON-кодека фасада — числа сами приводите через `String` / `Number`.
+
+Сначала `defineAtomicFlow` объявляет имена ключей, argv и шаги; при вызове передайте каждое имя в `keys` / `argv`. Пример: разовый захват lock (`SET NX` + TTL):
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/cache';
+
+const takeLock = defineAtomicFlow({
+  keys: ['lock'],
+  argv: ['owner', 'ttlMs'],
+  steps: (step) => [
+    // [!code focus:3]
+    step.setNx('lock', step.argv('owner'), step.num(step.argv('ttlMs')), 'ok'),
+    step.return({ ok: step.ref('ok') }),
+  ],
+});
+
+const raw = await cache.atomic(
+  takeLock,
+  { lock: cache.key('job-lock', jobId) },
+  { owner: workerId, ttlMs: 30_000 },
+);
+const { ok } = JSON.parse(raw) as { ok: boolean };
+if (!ok) {
+  return; // lock у другого воркера
+}
+```
+
+В шагах также `setNx` / `setXx`, `compareAndSet` / `compareAndDel`, `incr` / `decr`, `pttl` / `pexpire` и sorted set `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank` (скользящие окна rate limit). Доступны только ключи из `keys`; возврат — строка (`step.return({ … })` сериализует объект).
+
+В повседневной работе чаще вызывают готовые [ограничение запросов](/ru/plugins/rate-limit), [лимит попыток](/ru/plugins/attempt-limit) и [защита от злоупотреблений](/ru/plugins/abuse) — внутри уже `atomic`. Перед своим flow убедитесь, что не хватает одноключевых `setIfNotExists` / `getAndDelete`.
 
 ## singleFlight: при параллели считать один раз
 
@@ -356,6 +400,6 @@ class ConfigService extends Service {
 
 - Регистрация сервисов и lifecycle: [слой сервисов](/ru/core/service)
 - OAuth `state` и `store`: [OAuth2-клиент](/ru/plugins/oauth2-client)
-- `store` для abuse-счётчиков: [защита от злоупотреблений](/ru/plugins/abuse)
+- `store` для rate limit / attempt limit / abuse: [ограничение запросов](/ru/plugins/rate-limit) · [лимит попыток](/ru/plugins/attempt-limit) · [защита от злоупотреблений](/ru/plugins/abuse)
 - session в auth: [единая точка Auth](/ru/plugins/auth)
 - Bearer и token: [стратегия Bearer](/ru/plugins/auth-bearer-strategy)

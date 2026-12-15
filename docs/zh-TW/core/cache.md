@@ -158,10 +158,17 @@ protected readonly loginTokenKey = cache.key('login-token', 'v2');
 
 常用單位：`ms` / `s`（`sec` / `second`）/ `m`（`min` / `minute`）/ `h`（`hr` / `hour`）/ `d`（`day`）/ `w`（`week`）/ `month` / `y`（`year`）。`month` 按 30 天、`year` 按 365 天。也可直接 `import { parseDuration } from '@aomex/common'`，在別處把可讀時長換成毫秒。
 
+第二引數是可選取整：預設 `false` 保持精確值；`'ceil'` / `'floor'` / `'round'` 分別向上、向下、四捨五入到整數毫秒。原子過期、限流視窗這類只要正整數時，傳 `'ceil'` 即可。
+
 ```typescript
 await cache.set(key, session, '7 days');
 await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
+
+import { parseDuration } from '@aomex/common';
+
+parseDuration('1.5ms'); // 1.5
+parseDuration('1.5ms', 'ceil'); // 2
 ```
 
 ## exists：只要有沒有
@@ -171,7 +178,7 @@ await cache.expire(key, '1 hour');
 ```typescript
 const key = loginTokenKey.key(token);
 if (await cache.exists(key)) {
-  // 会话还在，再决定要不要 get 详情
+  // 會話還在，再決定要不要 get 詳情
 }
 ```
 
@@ -201,7 +208,7 @@ if (!ticket) {
 
 ## setIfNotExists / setIfExists 與計數
 
-`setIfNotExists`（對齊 Redis `SET … NX`）僅在 key **不存在**時寫入，用來做分散式鎖、冪等「只處理一次」；TTL 要覆蓋任務最壞耗時，否則鎖過期後可能被第二個 worker 搶走。`setIfExists`（對齊 `SET … XX`）相反：只有 key **已存在**才更新，不存在則返回 `false`、**不會新建**——適合「重新整理已有工作階段 / 挑戰」，避免把已刪或已過期的鍵復活。`increment` / `expire` 適合驗證碼錯誤次數、固定視窗計數。
+`setIfNotExists`（對齊 Redis `SET … NX`）僅在 key **不存在**時寫入，用來做分散式鎖、冪等「只處理一次」；TTL 要覆蓋任務最壞耗時，否則鎖過期後可能被第二個 worker 搶走。`setIfExists`（對齊 `SET … XX`）相反：只有 key **已存在**才更新，不存在則返回 `false`、**不會新建**——適合「重新整理已有會話 / 挑戰」，避免把已刪或已過期的鍵復活。`increment` / `expire` 適合驗證碼錯誤次數、固定視窗計數。
 
 搶鎖、冪等（TTL 要大於任務最壞耗時）：
 
@@ -217,7 +224,7 @@ if (!ok) {
 ```typescript
 const updated = await cache.setIfExists(sessionKey, nextPayload, '7 days');
 if (!updated) {
-  // 鍵已過期或被刪，別當成重新整理成功
+  // 键已过期或被删，别当成刷新成功
   return;
 }
 ```
@@ -241,6 +248,43 @@ if (n > 5) {
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
+
+單鍵 `increment` + `expire` 兩步之間別人可能插進來；要**多鍵一次提交**（轉賬式扣減、限流滑動視窗、嘗試次數 + lockout）用下面的 `atomic`。
+
+## atomic：多鍵原子流程
+
+`cache.atomic(flow, keys, argv?)` 一次往返跑完一整段指令碼：整段成功才提交，中途拋錯則回滾。memory / file / Redis 介面卡都支援。讀寫的是介面卡**原始字串**（與 `increment` 一致），**不**走本門面的 JSON 編解碼——數字請自己 `String` / `Number`。
+
+先用 `defineAtomicFlow` 宣告鍵名、引數名和步驟；執行時 `keys` / `argv` 必須帶上宣告過的每個名字。例如一次性搶鎖（`SET NX` + TTL）：
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/cache';
+
+const takeLock = defineAtomicFlow({
+  keys: ['lock'],
+  argv: ['owner', 'ttlMs'],
+  steps: (step) => [
+    // [!code focus:3]
+    step.setNx('lock', step.argv('owner'), step.num(step.argv('ttlMs')), 'ok'),
+    step.return({ ok: step.ref('ok') }),
+  ],
+});
+
+const raw = await cache.atomic(
+  takeLock,
+  { lock: cache.key('job-lock', jobId) },
+  { owner: workerId, ttlMs: 30_000 },
+);
+const { ok } = JSON.parse(raw) as { ok: boolean };
+if (!ok) {
+  return; // 别人正握着锁
+}
+```
+
+步驟裡還能用 `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`，以及有序集合 `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（限流滑動視窗就靠這套）。只能碰 `keys` 裡宣告過的鍵；返回值必須是字串（物件用 `step.return({ … })`，框架會序列化）。
+
+業務上更常見的是直接用已封裝好的 [請求限速](/zh-TW/plugins/rate-limit)、[嘗試次數限制](/zh-TW/plugins/attempt-limit)、[濫用防護](/zh-TW/plugins/abuse)——它們內部已經走 `atomic`。自己拼流程前，先確認單鍵 `setIfNotExists` / `getAndDelete` 夠不夠用。
 
 ## singleFlight：併發只跑一次
 
@@ -323,7 +367,7 @@ class ReportService extends Service {
 
 沒寫 `key` 時，框架用：
 
-`類名或 displayName` + `-` + `方法名` + `-` + `JSON.stringify(引數)`
+`类名或 displayName` + `-` + `方法名` + `-` + `JSON.stringify(参数)`
 
 繼承 `Service` 且類名以 `Service` 結尾時，會用去掉字尾的 `displayName`（`ReportService` → `Report`），避免鍵裡一長串字尾。引數會進 JSON，**別塞不可序列化或會抖的值**（`Date`、迴圈引用、每次不同的物件字面量），否則 key 對不上、等於沒快取。引數多或結構亂時，自己寫 `key` 更穩。
 
@@ -356,6 +400,6 @@ class ConfigService extends Service {
 
 - 服務註冊與生命週期：[服務層](/zh-TW/core/service)
 - OAuth `state` 與 `store`：[OAuth2 客戶端](/zh-TW/plugins/oauth2-client)
-- 濫用計數的 `store`：[濫用防護](/zh-TW/plugins/abuse)
+- 請求限速 / 嘗試次數 / 濫用的 `store`：[請求限速](/zh-TW/plugins/rate-limit) · [嘗試次數限制](/zh-TW/plugins/attempt-limit) · [濫用防護](/zh-TW/plugins/abuse)
 - 鑑權裡怎麼用 session：[統一入口 Auth](/zh-TW/plugins/auth)
 - Bearer 與 token 策略：[Bearer 策略](/zh-TW/plugins/auth-bearer-strategy)

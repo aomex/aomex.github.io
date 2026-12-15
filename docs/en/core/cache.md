@@ -158,10 +158,17 @@ No more hand-written `60_000`. `set` / `setIfNotExists` / `setIfExists` / `expir
 
 Units: `ms` / `s` / `m` / `h` / `d` / `w` / `month` (30d) / `y` (365d). Or `import { parseDuration } from '@aomex/common'`.
 
+Optional second argument rounds milliseconds: default `false` keeps the exact value; `'ceil'` / `'floor'` / `'round'` round up, down, or to nearest integer ms. Use `'ceil'` when atomic expiry or rate-limit windows need positive integers.
+
 ```typescript
 await cache.set(key, session, '7 days');
 await cache.setIfNotExists(lockKey, '1', '30 seconds');
 await cache.expire(key, '1 hour');
+
+import { parseDuration } from '@aomex/common';
+
+parseDuration('1.5ms'); // 1.5
+parseDuration('1.5ms', 'ceil'); // 2
 ```
 
 ## exists
@@ -241,6 +248,43 @@ if (n > 5) {
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
+
+Between single-key `increment` + `expire`, another client can sneak in; for **multi-key commit** (transfer-style debit, sliding rate windows, attempts + lockout) use `atomic` below.
+
+## atomic: multi-key flows
+
+`cache.atomic(flow, keys, argv?)` runs a whole script in one round-trip: commit only on full success, roll back on throw. Works on memory / file / Redis adapters. Values are adapter **raw strings** (same as `increment`)—**not** the facade’s JSON codec; stringify / parse numbers yourself.
+
+Declare key names, argv names, and steps with `defineAtomicFlow`; at run time pass every declared name. Example: take a lock once (`SET NX` + TTL):
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/cache';
+
+const takeLock = defineAtomicFlow({
+  keys: ['lock'],
+  argv: ['owner', 'ttlMs'],
+  steps: (step) => [
+    // [!code focus:3]
+    step.setNx('lock', step.argv('owner'), step.num(step.argv('ttlMs')), 'ok'),
+    step.return({ ok: step.ref('ok') }),
+  ],
+});
+
+const raw = await cache.atomic(
+  takeLock,
+  { lock: cache.key('job-lock', jobId) },
+  { owner: workerId, ttlMs: 30_000 },
+);
+const { ok } = JSON.parse(raw) as { ok: boolean };
+if (!ok) {
+  return; // someone else holds the lock
+}
+```
+
+Steps also include `setXx`, `compareAndSet` / `compareAndDel`, `incr` / `decr`, `pttl` / `pexpire`, and sorted-set `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank` (sliding rate windows use these). Only declared `keys` are reachable; return values must be strings (`step.return({ … })` serializes objects).
+
+Day-to-day you usually call packaged [rate limit](/en/plugins/rate-limit), [attempt limit](/en/plugins/attempt-limit), and [abuse](/en/plugins/abuse)—they already use `atomic`. Prefer single-key `setIfNotExists` / `getAndDelete` before hand-rolling a flow.
 
 ## singleFlight
 
@@ -354,6 +398,6 @@ Only **read-heavy, briefly stale** queries. No side effects (writes, SMS, invent
 
 - Registration and lifecycle: [Service layer](/en/core/service)
 - OAuth `state` and `store`: [OAuth2 client](/en/plugins/oauth2-client)
-- Abuse `store`: [Abuse protection](/en/plugins/abuse)
+- Rate limit / attempt limit / abuse `store`: [Rate limit](/en/plugins/rate-limit) · [Attempt limit](/en/plugins/attempt-limit) · [Abuse](/en/plugins/abuse)
 - Auth sessions: [Auth](/en/plugins/auth)
 - Bearer tokens: [Bearer strategy](/en/plugins/auth-bearer-strategy)
