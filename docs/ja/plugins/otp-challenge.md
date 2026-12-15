@@ -85,17 +85,15 @@ router.post('/auth/register/verify-code', {
   mount: [
     body({
       challengeId: rule.string(),
-      email: rule.email(),
       code: rule.string(),
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:13]
+    // [!code focus:12]
     const result = await otp.verify(ctx.body.challengeId, {
       code: ctx.body.code,
       expected: {
         action: 'register',
-        destination: ctx.body.email, // create と同じ正規化文字列
         ip: ctx.request.ip, // create で IP を紐付けた場合、ここも同じであること
       },
     });
@@ -114,7 +112,7 @@ router.post('/auth/register/verify-code', {
 
 ブラウザ IP が無い（キュー、CLI）場合は `create` で `ip: null`；そのとき `verify` の `expected` に **ip を付けない**——付けると `ip_mismatch` になります。
 
-`verify` の第 2 引数：`code` はユーザー入力の平文（文字列、先頭ゼロを保持）；`expected.action` / `expected.destination` は `create` 登録と一致（destination は同じ正規化）；`expected.ip` は任意——create で IP を紐付けた場合は一致必須。
+`verify` の第 2 引数：`code` はユーザー入力の平文（文字列）；`expected.action` は必須；`expected.destination` / `expected.ip` は任意——渡した場合は `create` 登録と一致すること（destination は同じ正規化）。destination を省略すれば照合をスキップし、成功時も `result.destination` は得られます。
 
 ## 送信しないときの見せかけ成功：touchCooldown
 
@@ -239,7 +237,7 @@ export const otp = new OtpChallenge({
 
 ### codeLength
 
-**役割：** 数字コードの桁数。既定 **`6`**、**4～12**（整数）。`0 … 10^n - 1` から一様に取り左ゼロ埋めするため**先頭ゼロあり**（例 `000042`）。フロントで `Number(code)` にしないこと。
+**役割：** 数字コードの桁数。既定 **`6`**、**4～12**（整数）。既定では**先頭ゼロなし**（先頭 1～9、一様に `10^(n-1) … 10^n - 1`）——JSON / 数値検証で `000042` が `42` になるのを避けます。固定 n 桁で先頭ゼロを含めたいときは下の `leadingZero` を有効にします。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -250,6 +248,21 @@ export const otp = new OtpChallenge({
 ```
 
 桁が短いほど `maxAttempts` / `cooldown` / `ttl` を厳しく。4～12 外は構築時に例外。
+
+### leadingZero
+
+**役割：** 先頭ゼロを許すか。既定 **`false`**：常に n 桁で先頭は 0 以外。**`true`** のとき `0 … 10^n - 1` から一様に取り左ゼロ埋め（例 `000042`）——ルートでは `rule.string()` で受け、`Number(code)` は使わないこと。
+
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+  codeLength: 6,
+  leadingZero: true, // [!code highlight]
+});
+```
+
+多くの SMS / メールでは既定のままで足ります。製品が「常に n 桁表示（先頭ゼロ含む）」を要求するときだけ有効にしてください。
 
 ### keyPrefix
 
@@ -271,7 +284,7 @@ export const otp = new OtpChallenge({
 
 ### destination
 
-配送先（メール、電話など）——**あなた**が正規化してから渡す（大小文字、国番号、空白除去）。空文字は例外。冷却鍵は destination のハッシュ——同一論理宛先には常に同じ正規化文字列を渡さないと冷却が無意味になります。`verify` でも同じ文字列を渡し、不一致なら `destination_mismatch` です。
+配送先（メール、電話など）——**あなた**が正規化してから渡す（大小文字、国番号、空白除去）。空文字は例外。冷却鍵は destination のハッシュ——同一論理宛先には常に同じ正規化文字列を渡さないと冷却が無意味になります。`verify` で `expected.destination` を渡して二重確認できます；不一致は `destination_mismatch`、省略すれば照合をスキップします。
 
 ### payload
 

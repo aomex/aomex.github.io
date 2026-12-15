@@ -82,17 +82,15 @@ router.post('/auth/register/verify-code', {
   mount: [
     body({
       challengeId: rule.string(),
-      email: rule.email(),
       code: rule.string(),
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:13]
+    // [!code focus:12]
     const result = await otp.verify(ctx.body.challengeId, {
       code: ctx.body.code,
       expected: {
         action: 'register',
-        destination: ctx.body.email, // та же нормализованная строка, что при create
         ip: ctx.request.ip, // если при create привязали IP — здесь тот же
       },
     });
@@ -114,7 +112,7 @@ router.post('/auth/register/verify-code', {
 
 Без IP браузера (очередь, CLI) передайте `ip: null` в `create`; тогда в `expected` при `verify` **не** передавайте `ip`, иначе будет `ip_mismatch`.
 
-Второй аргумент `verify`: `code` — ввод пользователя в открытом виде (строка, сохраняйте ведущие нули); `expected.action` / `expected.destination` должны совпасть с регистрацией при `create` (та же нормализация destination); `expected.ip` необязателен — если при create привязали IP, должен совпасть.
+Второй аргумент `verify`: `code` — ввод пользователя в открытом виде (строка); `expected.action` обязателен; `expected.destination` / `expected.ip` необязательны — если переданы, должны совпасть с регистрацией при `create` (та же нормализация destination). Без destination сравнение пропускается; при успехе в ответе всё равно есть `result.destination`.
 
 ## Ложный успех без отправки: touchCooldown
 
@@ -239,7 +237,7 @@ export const otp = new OtpChallenge({
 
 ### codeLength
 
-**Зачем:** число цифр в коде. По умолчанию **`6`**, допустимо **4–12** (целое). Равномерно из `0 … 10^n - 1`, с дополнением нулями слева, поэтому **ведущие нули возможны** (напр. `000042`). На фронте не делайте `Number(code)`.
+**Зачем:** число цифр в коде. По умолчанию **`6`**, допустимо **4–12** (целое). По умолчанию **без ведущих нулей** (первая цифра 1–9, равномерно `10^(n-1) … 10^n - 1`) — чтобы JSON / числовая валидация не превращала `000042` в `42`. Если нужна фиксированная n-значная строка с ведущими нулями, включите `leadingZero` ниже.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -250,6 +248,21 @@ export const otp = new OtpChallenge({
 ```
 
 Короче код — строже `maxAttempts` / `cooldown` / `ttl`. Вне 4–12 — исключение при создании.
+
+### leadingZero
+
+**Зачем:** разрешать ли ведущие нули. По умолчанию **`false`**: код всегда из n цифр, первая не 0. При **`true`** — равномерно `0 … 10^n - 1` с дополнением слева (напр. `000042`). В маршрутах принимайте код через `rule.string()`, не как number, и не используйте `Number(code)`.
+
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+  codeLength: 6,
+  leadingZero: true, // [!code highlight]
+});
+```
+
+Для большинства SMS / email оставьте по умолчанию; включайте только если продукт требует «всегда n цифр, включая ведущие нули».
 
 ### keyPrefix
 
@@ -271,7 +284,7 @@ export const otp = new OtpChallenge({
 
 ### destination
 
-Цель доставки (email, телефон и т.д.) — **вы** нормализуете до передачи (регистр, код страны, пробелы). Пустая строка — исключение. Ключи cooldown хэшируют destination — для одной логической цели всегда одна и та же нормализованная строка, иначе cooldown бесполезен. При `verify` передайте ту же строку; несовпадение даёт `destination_mismatch`.
+Цель доставки (email, телефон и т.д.) — **вы** нормализуете до передачи (регистр, код страны, пробелы). Пустая строка — исключение. Ключи cooldown хэшируют destination — для одной логической цели всегда одна и та же нормализованная строка, иначе cooldown бесполезен. При `verify` можно передать `expected.destination` для повторной проверки; несовпадение — `destination_mismatch`, без destination сравнение пропускается.
 
 ### payload
 

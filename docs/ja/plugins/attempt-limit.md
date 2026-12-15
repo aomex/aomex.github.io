@@ -6,7 +6,7 @@ outline: deep
 
 ログインでパスワードを間違える、再紐付け前に旧パスワードを確認する——こうした場面では、時間窓内に数回だけ試させ、上限に達したらしばらく冷却する必要があります。カウントは**業務キー**（メール、ユーザー ID、`user:1:ip:…`）単位で、HTTP のインターフェース刷り用 [リクエストレート制限](/ja/plugins/rate-limit) とは別物です。
 
-`@aomex/attempt-limit` が管轄するのは枠と冷却だけ（共有 [`Caching`](/ja/core/cache) 上）で、**パスワード検証そのものはしません**。流れは：検証の前に `consume` → 照合 → 成功したら `clear`。
+`@aomex/attempt-limit` が管轄するのは枠と冷却だけ（共有 [`Caching`](/ja/core/cache) 上）で、**パスワード検証そのものはしません**。順序は **`consume` → 業務照合 → 成功時 `clear`** が必須です。先にパスワードを検証してから成否で `consume` する、という順番は禁止です。
 
 ```bash
 pnpm add @aomex/attempt-limit
@@ -79,17 +79,7 @@ router.post('/auth/login', {
 - 既に lockout 中、または並行で枠を使い切った：`allowed: false` と `retryAfter`——このとき**パスワード照合はしない**。
 - `count === limit` になる consume はまだ `allowed: true`（このラウンドは照合可）で lockout を書き込む；成功なら `clear`、失敗なら冷却が効く。
 - 失敗経路で別の「失敗を記録」は**不要**——枠は `consume` の時点で既に減っている。
-
-## 読み取り専用の確認：check
-
-`check(key)` はキャッシュに書きません：まだ試せるか、残り回数、冷却残りを見ます。サーバーログや信頼できる管理画面向き；**匿名クライアントに `remaining` をそのまま返さない**。また `consume` の代わりのゲートには**ならない**。
-
-```typescript
-const snapshot = await loginAttempts.check(email);
-if (!snapshot.allowed) {
-  logger.info({ email, retryAfter: snapshot.retryAfter }, 'login locked');
-}
-```
+- ログイン成功以外でも、パスワード変更・管理画面でのロック解除・OAuth など、チャネルを跨いだ能動的リセットに `clear` を使えます。
 
 ## 構築オプション
 
@@ -123,7 +113,7 @@ new AttemptLimit({
 
 ### lockout
 
-上限到達後の封鎖時間。カウント窓とは**別**。lockout が有効な間は `consume` / `check` は拒否します。
+上限到達後の封鎖時間。カウント窓とは**別**。lockout が有効な間は `consume` は拒否されます。
 
 ### keyPrefix
 

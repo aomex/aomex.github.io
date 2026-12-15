@@ -6,7 +6,7 @@ outline: deep
 
 登录输错密码、换绑前校验旧口令这类场景：需要「窗口内只许试几次，撞线后再冷却一段时间」，并按**业务键**（邮箱、用户 ID、`user:1:ip:…`）计数——不是按 HTTP 请求刷接口的 [请求限速](/zh/plugins/rate-limit)。
 
-`@aomex/attempt-limit` 只管额度与冷却（落在共享 [`Caching`](/zh/core/cache)），**不负责**验密码本身。流程是：验凭证前 `consume` → 比对 → 成功再 `clear`。
+`@aomex/attempt-limit` 只管额度与冷却（落在共享 [`Caching`](/zh/core/cache)），**不负责**验密码本身。顺序必须是 **`consume` → 业务比对 → 成功 `clear`**；禁止先验密码再按成败决定是否 `consume`。
 
 ```bash
 pnpm add @aomex/attempt-limit
@@ -79,17 +79,7 @@ router.post('/auth/login', {
 - 已在 lockout，或并发把次数耗穿：`allowed: false`，带 `retryAfter`——此时**不要**再比对密码。
 - `count === limit` 的那一次消耗仍 `allowed: true`（允许本轮比对），同时写入 lockout；比对成功就要 `clear`，失败则冷却生效。
 - 失败路径**不必**再调什么「记失败」——额度在 `consume` 时已经扣过。
-
-## 只读探测：check
-
-`check(key)` 不写缓存：看是否还能试、剩余次数或冷却剩余。给服务端日志 / 受信管理端用；**别**把 `remaining` 原样回给匿名客户端，也**不能**代替 `consume` 当闸门。
-
-```typescript
-const snapshot = await loginAttempts.check(email);
-if (!snapshot.allowed) {
-  logger.info({ email, retryAfter: snapshot.retryAfter }, 'login locked');
-}
-```
+- `clear` 除登录成功外，也可用于改密、管理端解锁、OAuth 等跨通道主动重置。
 
 ## 构造选项
 
@@ -105,10 +95,10 @@ if (!snapshot.allowed) {
 
 消耗计数窗口：
 
-| `mode` | 行为 |
-| --- | --- |
-| `fixed` | 首次 `consume` 开窗，窗内累加，到期整窗清零（中途消耗**不**续期） |
-| `sliding` | 每次 `consume` 都把过期拨回 `duration` |
+| `mode`    | 行为                                                              |
+| --------- | ----------------------------------------------------------------- |
+| `fixed`   | 首次 `consume` 开窗，窗内累加，到期整窗清零（中途消耗**不**续期） |
+| `sliding` | 每次 `consume` 都把过期拨回 `duration`                            |
 
 ```typescript
 new AttemptLimit({
@@ -123,7 +113,7 @@ new AttemptLimit({
 
 ### lockout
 
-撞线后的封禁时长，与计数窗**分开**。写上 lockout 后，在冷却结束前 `consume` / `check` 都会拒绝。
+撞线后的封禁时长，与计数窗**分开**。写上 lockout 后，在冷却结束前 `consume` 都会拒绝。
 
 ### keyPrefix
 
@@ -149,19 +139,23 @@ new AttemptLimit({
   limit: 5,
   window: { mode: 'fixed', duration: '15m' },
   lockout: '30m',
-  onLock: async (key, detail) => { // [!code focus:4]
-    logger.warn({ key, count: detail.count, lockoutMs: detail.lockoutMs }, 'account locked');
+  onLock: async (key, detail) => {
+    // [!code focus:4]
+    logger.warn(
+      { key, count: detail.count, lockoutMs: detail.lockoutMs },
+      'account locked',
+    );
   },
 });
 ```
 
 ## 和限流、OTP 怎么分工
 
-| 场景 | 用什么 |
-| --- | --- |
-| 接口被刷、按 IP / API Key 卡 QPS | [请求限速](/zh/plugins/rate-limit) |
-| 同一账号密码试错、撞线冷却 | **本页** `AttemptLimit` |
-| 短信 / 邮件验证码挑战 | [一次性验证码挑战](/zh/plugins/otp-challenge) |
+| 场景                             | 用什么                                        |
+| -------------------------------- | --------------------------------------------- |
+| 接口被刷、按 IP / API Key 卡 QPS | [请求限速](/zh/plugins/rate-limit)            |
+| 同一账号密码试错、撞线冷却       | **本页** `AttemptLimit`                       |
+| 短信 / 邮件验证码挑战            | [一次性验证码挑战](/zh/plugins/otp-challenge) |
 
 三者都依赖共享 `Caching`；键空间不同，可挂同一实例。
 

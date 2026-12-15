@@ -85,17 +85,15 @@ router.post('/auth/register/verify-code', {
   mount: [
     body({
       challengeId: rule.string(),
-      email: rule.email(),
       code: rule.string(),
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:13]
+    // [!code focus:12]
     const result = await otp.verify(ctx.body.challengeId, {
       code: ctx.body.code,
       expected: {
         action: 'register',
-        destination: ctx.body.email, // same normalized string as create
         ip: ctx.request.ip, // if IP was bound at create, must match here
       },
     });
@@ -117,7 +115,7 @@ router.post('/auth/register/verify-code', {
 
 Without a browser IP (queue, CLI), pass `ip: null` at `create`; then do **not** pass `ip` in `verify` `expected`, or you get `ip_mismatch`.
 
-The second argument to `verify`: `code` is the user’s plaintext input (string; keep leading zeros); `expected.action` / `expected.destination` must match `create` registration (same destination normalization); `expected.ip` is optional—required to match when create bound an IP.
+The second argument to `verify`: `code` is the user’s plaintext input (string); `expected.action` is required; `expected.destination` / `expected.ip` are optional—when passed they must match `create` registration (same destination normalization). Omitting destination skips comparison; on success you still get `result.destination`.
 
 ## Fake success without sending: touchCooldown
 
@@ -242,7 +240,7 @@ After exhaustion, further verify on that challenge only returns `too_many_attemp
 
 ### codeLength
 
-**What it does:** Digits in the numeric code. Default **`6`**, allowed **4–12** (integer). Values are uniform in `0 … 10^n - 1`, then left-padded, so **leading zeros are valid** (e.g. `000042`). Do not use `Number(code)` on the frontend or you drop leading zeros.
+**What it does:** Digits in the numeric code. Default **`6`**, allowed **4–12** (integer). By default codes have **no leading zeros** (first digit 1–9, uniform in `10^(n-1) … 10^n - 1`), avoiding JSON / numeric validation turning `000042` into `42`. Enable `leadingZero` below if you need a fixed n-digit string with leading zeros.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -253,6 +251,21 @@ export const otp = new OtpChallenge({
 ```
 
 Shorter codes need stricter `maxAttempts` / `cooldown` / `ttl`. Outside 4–12 throws at construction.
+
+### leadingZero
+
+**What it does:** Whether leading zeros are allowed. Default **`false`**: codes are always n digits with a non-zero first digit. When **`true`**, values are uniform in `0 … 10^n - 1` then left-padded (e.g. `000042`)—collect codes with `rule.string()` on routes, not as numbers, and do not use `Number(code)`.
+
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+  codeLength: 6,
+  leadingZero: true, // [!code highlight]
+});
+```
+
+For most SMS / email flows keep the default; turn this on only when the product requires “always n digits, including leading zeros.”
 
 ### keyPrefix
 
@@ -274,7 +287,7 @@ Changing prefix is a new key namespace: challenges under the old prefix are invi
 
 ### destination
 
-Delivery target (email, phone, etc.)—**you** normalize before passing (case, country code, strip spaces). Empty string throws. Cooldown keys hash `destination`; always pass the same normalized string for the same logical target or cooldown is ineffective. Pass the same string at `verify`; mismatch yields `destination_mismatch`.
+Delivery target (email, phone, etc.)—**you** normalize before passing (case, country code, strip spaces). Empty string throws. Cooldown keys hash `destination`; always pass the same normalized string for the same logical target or cooldown is ineffective. At `verify` you may pass `expected.destination` for a double-check; mismatch yields `destination_mismatch`, omitting it skips comparison.
 
 ### payload
 

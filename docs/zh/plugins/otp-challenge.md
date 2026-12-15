@@ -82,17 +82,15 @@ router.post('/auth/register/verify-code', {
   mount: [
     body({
       challengeId: rule.string(),
-      email: rule.email(),
       code: rule.string(),
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:13]
+    // [!code focus:12]
     const result = await otp.verify(ctx.body.challengeId, {
       code: ctx.body.code,
       expected: {
         action: 'register',
-        destination: ctx.body.email, // 与 create 时同一规范化字符串
         ip: ctx.request.ip, // 登记时绑了 IP，这里必须相同
       },
     });
@@ -111,7 +109,7 @@ router.post('/auth/register/verify-code', {
 
 无浏览器 IP 的场景（队列、CLI）在 `create` 时显式传 `ip: null`；那时 `verify` 的 `expected` **不要**带 `ip`，否则会 `ip_mismatch`。
 
-`verify` 第二个参数：`code` 是用户输入的明文码（字符串，保留前导零）；`expected.action` / `expected.destination` 须与 `create` 登记一致（destination 同一套规范化）；`expected.ip` 可选——登记绑了 IP 时必须相同。
+`verify` 第二个参数：`code` 是用户输入的明文码（字符串）；`expected.action` 必填；`expected.destination` / `expected.ip` 可选——传了须与 `create` 登记一致（destination 同一套规范化）。省略 destination 时跳过比对，成功结果里仍有 `result.destination`。
 
 ## 不想发信时的假成功：touchCooldown
 
@@ -236,7 +234,7 @@ export const otp = new OtpChallenge({
 
 ### codeLength
 
-**是干什么的：** 数字验证码位数。默认 **`6`**，允许范围 **4～12**（整数）。取值均匀落在 `0 … 10^n - 1`，再左补零，因此**可以含前导零**（如 `000042`）。前端输入框别用 `Number(code)` 丢掉前导零。
+**是干什么的：** 数字验证码位数。默认 **`6`**，允许范围 **4～12**（整数）。默认不带前导零（首位 1～9，均匀取自 `10^(n-1) … 10^n - 1`），避免 JSON / 数字校验把 `000042` 收成 `42`。若必须固定含前导零的 n 位串，再开下面的 `leadingZero`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -247,6 +245,21 @@ export const otp = new OtpChallenge({
 ```
 
 位数越短越要配更严的 `maxAttempts` / `cooldown` / `ttl`。超出 4～12 会在构造时抛错。
+
+### leadingZero
+
+**是干什么的：** 是否允许前导零。默认 **`false`**：码恒为 n 位且首位非 0。设为 **`true`** 时均匀取自 `0 … 10^n - 1` 再左补零（如 `000042`）——路由上请用 `rule.string()` 收码，别用 number，也别 `Number(code)`。
+
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+  codeLength: 6,
+  leadingZero: true, // [!code highlight]
+});
+```
+
+多数短信 / 邮件场景保持默认即可；只有产品强制「始终显示 n 位、含前导零」时再打开。
 
 ### keyPrefix
 
@@ -268,7 +281,7 @@ export const otp = new OtpChallenge({
 
 ### destination
 
-投递目标（邮箱 / 手机号等），由**你**先规范化再传入（大小写、区号、去空格）。空串会抛错。冷却键按 destination 的哈希计——同一逻辑目标请始终传同一规范化字符串，否则冷却形同虚设。`verify` 时传入同一字符串，不一致则 `destination_mismatch`。
+投递目标（邮箱 / 手机号等），由**你**先规范化再传入（大小写、区号、去空格）。空串会抛错。冷却键按 destination 的哈希计——同一逻辑目标请始终传同一规范化字符串，否则冷却形同虚设。`verify` 时可再传 `expected.destination` 做二次确认；不一致则 `destination_mismatch`，省略则跳过比对。
 
 ### payload
 

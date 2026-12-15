@@ -6,7 +6,7 @@ outline: deep
 
 Wrong password on login, checking the old PIN before rebinding—cases where you allow only a few tries in a window, then cool down for a while, keyed by a **business key** (email, user id, `user:1:ip:…`). This is not HTTP QPS limiting ([rate limit](/en/plugins/rate-limit)).
 
-`@aomex/attempt-limit` only tracks quota and lockout on shared [`Caching`](/en/core/cache). It does **not** verify credentials. Flow: `consume` before verify → compare → `clear` on success.
+`@aomex/attempt-limit` only tracks quota and lockout on shared [`Caching`](/en/core/cache). It does **not** verify credentials. Order must be **`consume` → compare credentials → `clear` on success**; do not verify the password first and only `consume` on failure or success.
 
 ```bash
 pnpm add @aomex/attempt-limit
@@ -82,17 +82,7 @@ Semantics:
 - Already in lockout, or concurrency exhausted the quota: `allowed: false` with `retryAfter`—do **not** compare the password.
 - The consume that reaches `count === limit` is still `allowed: true` (this round may compare) and writes lockout; success must `clear`, failure leaves cooldown in effect.
 - On failure you do **not** call a separate “record failure”—quota was already taken in `consume`.
-
-## Read-only probe: check
-
-`check(key)` does not write cache: whether you can still try, remaining count, or lockout remaining. For server logs / trusted admin UIs; do **not** return `remaining` to anonymous clients, and it **cannot** replace `consume` as the gate.
-
-```typescript
-const snapshot = await loginAttempts.check(email);
-if (!snapshot.allowed) {
-  logger.info({ email, retryAfter: snapshot.retryAfter }, 'login locked');
-}
-```
+- Besides login success, `clear` also fits password change, admin unlock, OAuth, and other cross-channel resets.
 
 ## Constructor options
 
@@ -126,7 +116,7 @@ Password login usually uses `fixed` (e.g. 5 tries / 15 minutes); use `sliding` w
 
 ### lockout
 
-Ban duration after hitting the limit, separate from the count window. While lockout is active, `consume` / `check` deny.
+Ban duration after hitting the limit, separate from the count window. While lockout is active, `consume` is rejected.
 
 ### keyPrefix
 

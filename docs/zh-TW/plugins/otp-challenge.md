@@ -12,7 +12,7 @@ pnpm add @aomex/otp-challenge
 
 依賴一份共享的 [`Caching`](/zh-TW/core/cache)（生產多用 Redis），以及伺服器側的 **pepper**（HMAC 金鑰）：快取裡只存碼的雜湊，明文碼只在 `issue` 成功時返回一次。
 
-## 組合根建一份實例
+## 組合根建一份例項
 
 在服務層（或 `src/services`）建立一次，全站共用。先能跑的最小配置只要 **`store` + `pepper`**；其餘選項有預設值，下面一節再逐項配。
 
@@ -82,27 +82,25 @@ router.post('/auth/register/verify-code', {
   mount: [
     body({
       challengeId: rule.string(),
-      email: rule.email(),
       code: rule.string(),
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:13]
+    // [!code focus:12]
     const result = await otp.verify(ctx.body.challengeId, {
       code: ctx.body.code,
       expected: {
         action: 'register',
-        destination: ctx.body.email, // 與 create 時同一規範化字串
-        ip: ctx.request.ip, // 登記時綁了 IP，這裡必須相同
+        ip: ctx.request.ip, // 登记时绑了 IP，这里必须相同
       },
     });
 
     if (!result.ok) {
-      // reason 供日誌 / 分支；對外別列舉，防探測
-      ctx.throw(400, { code: 'OTP_INVALID', message: '驗證碼無效' });
+      // reason 供日志 / 分支；对外别枚举，防探测
+      ctx.throw(400, { code: 'OTP_INVALID', message: '验证码无效' });
     }
 
-    // result.payload.action 已收窄為 'register'
+    // result.payload.action 已收窄为 'register'
     await registerUser(result.destination);
     ctx.send({ ok: true });
   },
@@ -111,7 +109,7 @@ router.post('/auth/register/verify-code', {
 
 無瀏覽器 IP 的場景（佇列、CLI）在 `create` 時顯式傳 `ip: null`；那時 `verify` 的 `expected` **不要**帶 `ip`，否則會 `ip_mismatch`。
 
-`verify` 第二個引數：`code` 是使用者輸入的明文碼（字串，保留前導零）；`expected.action` / `expected.destination` 須與 `create` 登記一致（destination 同一套規範化）；`expected.ip` 可選——登記綁了 IP 時必須相同。
+`verify` 第二個引數：`code` 是使用者輸入的明文碼（字串）；`expected.action` 必填；`expected.destination` / `expected.ip` 可選——傳了須與 `create` 登記一致（destination 同一套規範化）。省略 destination 時跳過比對，成功結果裡仍有 `result.destination`。
 
 ## 不想發信時的假成功：touchCooldown
 
@@ -125,7 +123,7 @@ if (skipSend) {
 }
 ```
 
-查詢冷卻：`isCoolingDown(destination)` / `cooldownRemaining(destination)`；實例上的 `otp.cooldown` / `otp.ttl` 是預設毫秒值，方便假成功響應對齊倒計時。
+查詢冷卻：`isCoolingDown(destination)` / `cooldownRemaining(destination)`；例項上的 `otp.cooldown` / `otp.ttl` 是預設毫秒值，方便假成功響應對齊倒計時。
 
 `get(challengeId)` 讀檢視（不含雜湊）；`delete(challengeId)` 刪挑戰與失敗計數，**不**動 destination 冷卻。
 
@@ -135,7 +133,7 @@ if (skipSend) {
 
 **是幹什麼的：** 挑戰、失敗次數、destination 冷卻都落在這份 [`Caching`](/zh-TW/core/cache) 上。多程序 / 多副本必須共享同一套後端（常見 Redis），否則冷卻與「一碼一用」只在本機生效。
 
-**怎麼寫：** 組合根先 `new Caching(adapter)`，再傳給 `store`——和 Session / Abuse 用**同一實例**，別另起一份 memory。
+**怎麼寫：** 組合根先 `new Caching(adapter)`，再傳給 `store`——和 Session / Abuse 用**同一例項**，別另起一份 memory。
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -189,7 +187,7 @@ export const otp = new OtpChallenge({
 
 **是幹什麼的：** 挑戰在快取裡能活多久（登記後到自動消失）。預設 **`10 minutes`**，可寫毫秒或 `'10m'` / `'15 minutes'` 這類 [`DurationInput`](/zh-TW/core/cache#時長-durationinput)。必須大於 0，否則構造拋錯。
 
-**什麼時候改：** 簡訊延遲大、使用者填碼慢 → 略加大（如 `'15 minutes'`）；安全要求更緊、碼應儘快作廢 → 略減小。實例上的 `otp.ttl` 是解析後的毫秒數。
+**什麼時候改：** 簡訊延遲大、使用者填碼慢 → 略加大（如 `'15 minutes'`）；安全要求更緊、碼應儘快作廢 → 略減小。例項上的 `otp.ttl` 是解析後的毫秒數。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -236,7 +234,7 @@ export const otp = new OtpChallenge({
 
 ### codeLength
 
-**是幹什麼的：** 數字驗證碼位數。預設 **`6`**，允許範圍 **4～12**（整數）。取值均勻落在 `0 … 10^n - 1`，再左補零，因此**可以含前導零**（如 `000042`）。前端輸入框別用 `Number(code)` 丟掉前導零。
+**是幹什麼的：** 數字驗證碼位數。預設 **`6`**，允許範圍 **4～12**（整數）。預設不帶前導零（首位 1～9，均勻取自 `10^(n-1) … 10^n - 1`），避免 JSON / 數字校驗把 `000042` 收成 `42`。若必須固定含前導零的 n 位串，再開下面的 `leadingZero`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -247,6 +245,21 @@ export const otp = new OtpChallenge({
 ```
 
 位數越短越要配更嚴的 `maxAttempts` / `cooldown` / `ttl`。超出 4～12 會在構造時拋錯。
+
+### leadingZero
+
+**是幹什麼的：** 是否允許前導零。預設 **`false`**：碼恆為 n 位且首位非 0。設為 **`true`** 時均勻取自 `0 … 10^n - 1` 再左補零（如 `000042`）——路由上請用 `rule.string()` 收碼，別用 number，也別 `Number(code)`。
+
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+  codeLength: 6,
+  leadingZero: true, // [!code highlight]
+});
+```
+
+多數簡訊 / 郵件場景保持預設即可；只有產品強制「始終顯示 n 位、含前導零」時再開啟。
 
 ### keyPrefix
 
@@ -260,7 +273,7 @@ export const otp = new OtpChallenge({
 });
 ```
 
-改字首等於換了一套鍵空間：舊字首下未過期的挑戰不會被新實例讀到。上線改名要當遷移做，或等舊 TTL 自然掉光。
+改字首等於換了一套鍵空間：舊字首下未過期的挑戰不會被新例項讀到。上線改名要當遷移做，或等舊 TTL 自然掉光。
 
 ## create 入參
 
@@ -268,7 +281,7 @@ export const otp = new OtpChallenge({
 
 ### destination
 
-投遞目標（郵箱 / 手機號等），由**你**先規範化再傳入（大小寫、區號、去空格）。空串會拋錯。冷卻鍵按 destination 的雜湊計——同一邏輯目標請始終傳同一規範化字串，否則冷卻形同虛設。`verify` 時傳入同一字串，不一致則 `destination_mismatch`。
+投遞目標（郵箱 / 手機號等），由**你**先規範化再傳入（大小寫、區號、去空格）。空串會拋錯。冷卻鍵按 destination 的雜湊計——同一邏輯目標請始終傳同一規範化字串，否則冷卻形同虛設。`verify` 時可再傳 `expected.destination` 做二次確認；不一致則 `destination_mismatch`，省略則跳過比對。
 
 ### payload
 
@@ -278,9 +291,9 @@ export const otp = new OtpChallenge({
 
 客戶端 IP 繫結。有瀏覽器請求時傳 `ctx.request.ip`（先配好 [`proxyIP`](/zh-TW/web/#proxyip)）；佇列 / CLI 等無 IP 場景顯式傳 **`null`**。登記了 IP 後，`verify` 的 `expected.ip` 必須相同（漏傳也失敗）；登記為 `null` 時若仍傳 `expected.ip` 會 `ip_mismatch`。
 
-### ttl（可選，覆蓋實例預設）
+### ttl（可選，覆蓋例項預設）
 
-只拉長 / 縮短**這一次**挑戰的存活，不影響實例預設，也不影響 cooldown。
+只拉長 / 縮短**這一次**挑戰的存活，不影響例項預設，也不影響 cooldown。
 
 ```typescript
 const { challengeId } = await otp.create({

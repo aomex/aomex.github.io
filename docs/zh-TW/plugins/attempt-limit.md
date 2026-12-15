@@ -6,7 +6,7 @@ outline: deep
 
 登入輸錯密碼、換綁前校驗舊口令這類場景：需要「視窗內只許試幾次，撞線後再冷卻一段時間」，並按**業務鍵**（郵箱、使用者 ID、`user:1:ip:…`）計數——不是按 HTTP 請求刷介面的 [請求限速](/zh-TW/plugins/rate-limit)。
 
-`@aomex/attempt-limit` 只管額度與冷卻（落在共享 [`Caching`](/zh-TW/core/cache)），**不負責**驗密碼本身。流程是：驗憑證前 `consume` → 比對 → 成功再 `clear`。
+`@aomex/attempt-limit` 只管額度與冷卻（落在共享 [`Caching`](/zh-TW/core/cache)），**不負責**驗密碼本身。順序必須是 **`consume` → 業務比對 → 成功 `clear`**；禁止先驗密碼再按成敗決定是否 `consume`。
 
 ```bash
 pnpm add @aomex/attempt-limit
@@ -79,17 +79,7 @@ router.post('/auth/login', {
 - 已在 lockout，或併發把次數耗穿：`allowed: false`，帶 `retryAfter`——此時**不要**再比對密碼。
 - `count === limit` 的那一次消耗仍 `allowed: true`（允許本輪比對），同時寫入 lockout；比對成功就要 `clear`，失敗則冷卻生效。
 - 失敗路徑**不必**再調什麼「記失敗」——額度在 `consume` 時已經扣過。
-
-## 只讀探測：check
-
-`check(key)` 不寫快取：看是否還能試、剩餘次數或冷卻剩餘。給服務端日誌 / 受信管理端用；**別**把 `remaining` 原樣回給匿名客戶端，也**不能**代替 `consume` 當閘門。
-
-```typescript
-const snapshot = await loginAttempts.check(email);
-if (!snapshot.allowed) {
-  logger.info({ email, retryAfter: snapshot.retryAfter }, 'login locked');
-}
-```
+- `clear` 除登入成功外，也可用於改密、管理端解鎖、OAuth 等跨通道主動重置。
 
 ## 構造選項
 
@@ -123,7 +113,7 @@ new AttemptLimit({
 
 ### lockout
 
-撞線後的封禁時長，與計數窗**分開**。寫上 lockout 後，在冷卻結束前 `consume` / `check` 都會拒絕。
+撞線後的封禁時長，與計數窗**分開**。寫上 lockout 後，在冷卻結束前 `consume` 都會拒絕。
 
 ### keyPrefix
 
