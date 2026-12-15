@@ -38,6 +38,7 @@ type SidebarLabels = {
   errors: string;
   envelope: string;
   middlewares: string;
+  webSecurity: string;
   cors: string;
   csrf: string;
   compress: string;
@@ -133,6 +134,7 @@ const zhLabels: SidebarLabels = {
   errors: '错误格式',
   envelope: '响应体套壳',
   middlewares: '常用中间件',
+  webSecurity: 'Web 安全',
   cors: '跨域 CORS',
   csrf: 'CSRF 防护',
   compress: '压缩 Compress',
@@ -228,6 +230,7 @@ const zhTWLabels: SidebarLabels = {
   errors: '錯誤格式',
   envelope: '響應體套殼',
   middlewares: '常用中介軟體',
+  webSecurity: 'Web 安全',
   cors: '跨域 CORS',
   csrf: 'CSRF 防護',
   compress: '壓縮 Compress',
@@ -323,6 +326,7 @@ const enLabels: SidebarLabels = {
   errors: 'Error format',
   envelope: 'Response envelope',
   middlewares: 'Common middleware',
+  webSecurity: 'Web security',
   cors: 'CORS',
   csrf: 'CSRF',
   compress: 'Compress',
@@ -418,6 +422,7 @@ const jaLabels: SidebarLabels = {
   errors: 'エラー形式',
   envelope: 'レスポンスのエンベロープ',
   middlewares: 'よく使うミドルウェア',
+  webSecurity: 'Web セキュリティ',
   cors: 'CORS',
   csrf: 'CSRF',
   compress: 'Compress',
@@ -513,6 +518,7 @@ const ruLabels: SidebarLabels = {
   errors: 'Формат ошибок',
   envelope: 'Обёртка ответа',
   middlewares: 'Частые middleware',
+  webSecurity: 'Web-безопасность',
   cors: 'CORS',
   csrf: 'CSRF',
   compress: 'Compress',
@@ -648,16 +654,24 @@ const makeSidebar = (
           collapsed: true,
           items: [
             { text: t.cors, link: p('/plugins/cors') },
-            { text: t.csrf, link: p('/plugins/csrf') },
             { text: t.compress, link: p('/plugins/compress') },
-            { text: t.helmet, link: p('/plugins/helmet') },
             { text: t.etag, link: p('/plugins/etag') },
             { text: t.accessLog, link: p('/plugins/access-log') },
             { text: t.prettyJson, link: p('/plugins/pretty-json') },
-            { text: t.rateLimit, link: p('/plugins/rate-limit') },
-            { text: t.abuse, link: p('/plugins/abuse') },
             { text: t.responseTime, link: p('/plugins/response-time') },
             { text: t.serveStatic, link: p('/plugins/serve-static') },
+          ],
+        },
+        {
+          text: t.webSecurity,
+          collapsed: true,
+          items: [
+            { text: t.abuse, link: p('/plugins/abuse') },
+            { text: t.attemptLimit, link: p('/plugins/attempt-limit') },
+            { text: t.rateLimit, link: p('/plugins/rate-limit') },
+            { text: t.csrf, link: p('/plugins/csrf') },
+            { text: t.otpChallenge, link: p('/plugins/otp-challenge') },
+            { text: t.helmet, link: p('/plugins/helmet') },
           ],
         },
         {
@@ -670,8 +684,6 @@ const makeSidebar = (
             { text: t.apiKey, link: p('/plugins/auth-api-key-strategy') },
             { text: t.jwt, link: p('/plugins/auth-jwt-strategy') },
             { text: t.oauth2Client, link: p('/plugins/oauth2-client') },
-            { text: t.otpChallenge, link: p('/plugins/otp-challenge') },
-            { text: t.attemptLimit, link: p('/plugins/attempt-limit') },
           ],
         },
         {

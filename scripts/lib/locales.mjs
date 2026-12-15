@@ -50,6 +50,7 @@ export const ZH_SIDEBAR_LABELS = {
   errors: '错误格式',
   envelope: '响应体套壳',
   middlewares: '常用中间件',
+  webSecurity: 'Web 安全',
   cors: '跨域 CORS',
   csrf: 'CSRF 防护',
   compress: '压缩 Compress',
