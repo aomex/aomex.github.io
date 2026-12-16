@@ -151,13 +151,15 @@ new AttemptLimit({
 | --- | --- |
 | インターフェース刷り、IP / API Key で QPS | [リクエストレート制限](/ja/plugins/rate-limit) |
 | 同一アカウントのパスワード試行＋冷却 | **本ページ** `AttemptLimit` |
+| 業務期間クォータ（日次 SMS、トライアルポイント） | [期間業務クォータ](/ja/plugins/quota) |
 | SMS / メールのワンタイムコード挑戦 | [ワンタイムコード挑戦](/ja/plugins/otp-challenge) |
 
-3 つとも共有 `Caching` に依存；キー空間は別なので 1 インスタンスで足ります。
+いずれも共有 `Caching` に依存；キー空間は別なので 1 インスタンスで足ります。
 
 ## 次のステップ
 
 - [リクエストレート制限](/ja/plugins/rate-limit)
+- [期間業務クォータ](/ja/plugins/quota)
 - [ワンタイムコード挑戦](/ja/plugins/otp-challenge)
 - [キャッシュ](/ja/core/cache)
 - [統一 Auth](/ja/plugins/auth)

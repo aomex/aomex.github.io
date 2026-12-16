@@ -143,6 +143,7 @@ rateLimit({
 ## 次のステップ
 
 - ログインパスワード撞庫の冷却：[試行回数制限](/ja/plugins/attempt-limit)
+- 業務期間クォータ：[期間業務クォータ](/ja/plugins/quota)
 - ハニーポット / エラー累計 / IP ブロック：[悪用対策](/ja/plugins/abuse)
 - WebSocket 入站メッセージ制限：[レート制限（WebSocket）](/ja/websocket/rate-limit)
 - 共有ストレージ：[キャッシュ](/ja/core/cache)

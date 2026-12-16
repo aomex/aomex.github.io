@@ -151,13 +151,15 @@ new AttemptLimit({
 | --- | --- |
 | Залив интерфейса, QPS по IP / API Key | [Ограничение запросов](/ru/plugins/rate-limit) |
 | Перебор пароля по аккаунту + охлаждение | **эта страница** `AttemptLimit` |
+| Бизнес-квота за период (SMS в день, триал-баллы) | [Квота за период](/ru/plugins/quota) |
 | SMS / email OTP | [OTP challenge](/ru/plugins/otp-challenge) |
 
-Все три требуют общий `Caching`; пространства ключей разные — один экземпляр подходит.
+Все требуют общий `Caching`; пространства ключей разные — один экземпляр подходит.
 
 ## Дальше
 
 - [Ограничение запросов](/ru/plugins/rate-limit)
+- [Квота за период](/ru/plugins/quota)
 - [OTP challenge](/ru/plugins/otp-challenge)
 - [Кэш](/ru/core/cache)
 - [Auth](/ru/plugins/auth)

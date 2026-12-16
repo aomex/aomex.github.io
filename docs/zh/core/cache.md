@@ -282,9 +282,32 @@ if (!ok) {
 }
 ```
 
+同一键上要存多个字段（计数、凭证、日历桶元数据）用哈希步骤。`hSet` 没有该键时会创建哈希；已有键的 TTL 不变。`hGet` / `hGetDel` 字段不存在为 `null`，也不会凭空建键：
+
+```typescript
+const writeField = defineAtomicFlow({
+  keys: ['slot'],
+  argv: ['field', 'value'],
+  steps: (step) => [
+    // [!code focus:4]
+    step.hSet('slot', step.argv('field'), step.argv('value')),
+    step.hGet('slot', step.argv('field'), 'got'),
+    step.return({ got: step.ref('got') }),
+  ],
+});
+
+await cache.atomic(
+  writeField,
+  { slot: cache.key('quota', userId) },
+  { field: 'count', value: '1' },
+);
+```
+
+`hGetDel` 取走并删除该字段；删掉**最后一个**字段时整键消失（对齐 Redis `HDEL`）。键上已经是普通字符串时再做哈希读写，会抛类型错误并回滚整段流程。
+
 步骤里还能用 `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`，以及有序集合 `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（限流滑动窗口就靠这套）。只能碰 `keys` 里声明过的键；返回值必须是字符串（对象用 `step.return({ … })`，框架会序列化）。
 
-业务上更常见的是直接用已封装好的 [请求限速](/zh/plugins/rate-limit)、[尝试次数限制](/zh/plugins/attempt-limit)、[滥用防护](/zh/plugins/abuse)——它们内部已经走 `atomic`。自己拼流程前，先确认单键 `setIfNotExists` / `getAndDelete` 够不够用。
+业务上更常见的是直接用已封装好的 [请求限速](/zh/plugins/rate-limit)、[尝试次数限制](/zh/plugins/attempt-limit)、[时段业务额度](/zh/plugins/quota)、[滥用防护](/zh/plugins/abuse)——它们内部已经走 `atomic`。自己拼流程前，先确认单键 `setIfNotExists` / `getAndDelete` 够不够用。
 
 ## singleFlight：并发只跑一次
 
@@ -400,6 +423,6 @@ class ConfigService extends Service {
 
 - 服务注册与生命周期：[服务层](/zh/core/service)
 - OAuth `state` 与 `store`：[OAuth2 客户端](/zh/plugins/oauth2-client)
-- 请求限速 / 尝试次数 / 滥用的 `store`：[请求限速](/zh/plugins/rate-limit) · [尝试次数限制](/zh/plugins/attempt-limit) · [滥用防护](/zh/plugins/abuse)
+- 请求限速 / 尝试次数 / 时段额度 / 滥用的 `store`：[请求限速](/zh/plugins/rate-limit) · [尝试次数限制](/zh/plugins/attempt-limit) · [时段业务额度](/zh/plugins/quota) · [滥用防护](/zh/plugins/abuse)
 - 鉴权里怎么用 session：[统一入口 Auth](/zh/plugins/auth)
 - Bearer 与 token 策略：[Bearer 策略](/zh/plugins/auth-bearer-strategy)

@@ -158,13 +158,15 @@ new AttemptLimit({
 | --------------------------------------- | ------------------------------------------ |
 | Interface flooding, QPS by IP / API Key | [Rate limit](/en/plugins/rate-limit)       |
 | Password tries per account + lockout    | **This page** `AttemptLimit`               |
+| Business period quota (daily SMS, trial credits) | [Period quota](/en/plugins/quota)   |
 | SMS / email OTP challenge               | [OTP challenge](/en/plugins/otp-challenge) |
 
-All three need shared `Caching`; key spaces differ, so one instance is fine.
+All need shared `Caching`; key spaces differ, so one instance is fine.
 
 ## Next
 
 - [Rate limit](/en/plugins/rate-limit)
+- [Period quota](/en/plugins/quota)
 - [OTP challenge](/en/plugins/otp-challenge)
 - [Cache](/en/core/cache)
 - [Auth](/en/plugins/auth)

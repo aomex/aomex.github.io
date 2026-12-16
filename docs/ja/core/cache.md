@@ -282,9 +282,32 @@ if (!ok) {
 }
 ```
 
+同一キーに複数フィールド（カウンタ、レシート、カレンダー桶メタ）を置くときはハッシュステップ。`hSet` はキーが無ければハッシュを作り、既存キーの TTL は保ちます。`hGet` / `hGetDel` はフィールドが無ければ `null` で、キーを勝手に作りません：
+
+```typescript
+const writeField = defineAtomicFlow({
+  keys: ['slot'],
+  argv: ['field', 'value'],
+  steps: (step) => [
+    // [!code focus:4]
+    step.hSet('slot', step.argv('field'), step.argv('value')),
+    step.hGet('slot', step.argv('field'), 'got'),
+    step.return({ got: step.ref('got') }),
+  ],
+});
+
+await cache.atomic(
+  writeField,
+  { slot: cache.key('quota', userId) },
+  { field: 'count', value: '1' },
+);
+```
+
+`hGetDel` はフィールドを取得して削除；**最後の**フィールドを消すとキー全体が消えます（Redis `HDEL` と同じ）。既に普通の文字列キーへハッシュ操作すると型エラーになり、フロー全体がロールバックします。
+
 ステップには `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`、ソート済み集合の `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（スライディング窓のレート制限はこれ）もあります。触れるのは `keys` で宣言したキーだけ；戻り値は文字列必須（オブジェクトは `step.return({ … })` でシリアライズ）。
 
-業務では多くの場合、既にラップされた [リクエストレート制限](/ja/plugins/rate-limit)、[試行回数制限](/ja/plugins/attempt-limit)、[悪用対策](/ja/plugins/abuse) をそのまま使います——内部で既に `atomic` を使っています。自前で flow を組む前に、単一キーの `setIfNotExists` / `getAndDelete` で足りないか確認してください。
+業務では多くの場合、既にラップされた [リクエストレート制限](/ja/plugins/rate-limit)、[試行回数制限](/ja/plugins/attempt-limit)、[期間業務クォータ](/ja/plugins/quota)、[悪用対策](/ja/plugins/abuse) をそのまま使います——内部で既に `atomic` を使っています。自前で flow を組む前に、単一キーの `setIfNotExists` / `getAndDelete` で足りないか確認してください。
 
 ## singleFlight：並行は 1 回だけ実行
 
@@ -400,6 +423,6 @@ class ConfigService extends Service {
 
 - サービス登録とライフサイクル：[サービス層](/ja/core/service)
 - OAuth `state` と `store`：[OAuth2 クライアント](/ja/plugins/oauth2-client)
-- レート制限 / 試行回数 / 悪用の `store`：[リクエストレート制限](/ja/plugins/rate-limit) · [試行回数制限](/ja/plugins/attempt-limit) · [悪用対策](/ja/plugins/abuse)
+- レート制限 / 試行回数 / 期間クォータ / 悪用の `store`：[リクエストレート制限](/ja/plugins/rate-limit) · [試行回数制限](/ja/plugins/attempt-limit) · [期間業務クォータ](/ja/plugins/quota) · [悪用対策](/ja/plugins/abuse)
 - 認証での session：[統一 Auth](/ja/plugins/auth)
 - Bearer と token 戦略：[Bearer 戦略](/ja/plugins/auth-bearer-strategy)

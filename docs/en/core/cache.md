@@ -282,9 +282,32 @@ if (!ok) {
 }
 ```
 
-Steps also include `setXx`, `compareAndSet` / `compareAndDel`, `incr` / `decr`, `pttl` / `pexpire`, and sorted-set `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank` (sliding rate windows use these). Only declared `keys` are reachable; return values must be strings (`step.return({ … })` serializes objects).
+Store several fields on one key (counters, receipts, calendar-bucket metadata) with hash steps. `hSet` creates the hash if missing and keeps an existing TTL. `hGet` / `hGetDel` return `null` when the field is absent and never create a key by themselves:
 
-Day-to-day you usually call packaged [rate limit](/en/plugins/rate-limit), [attempt limit](/en/plugins/attempt-limit), and [abuse](/en/plugins/abuse)—they already use `atomic`. Prefer single-key `setIfNotExists` / `getAndDelete` before hand-rolling a flow.
+```typescript
+const writeField = defineAtomicFlow({
+  keys: ['slot'],
+  argv: ['field', 'value'],
+  steps: (step) => [
+    // [!code focus:4]
+    step.hSet('slot', step.argv('field'), step.argv('value')),
+    step.hGet('slot', step.argv('field'), 'got'),
+    step.return({ got: step.ref('got') }),
+  ],
+});
+
+await cache.atomic(
+  writeField,
+  { slot: cache.key('quota', userId) },
+  { field: 'count', value: '1' },
+);
+```
+
+`hGetDel` reads and deletes that field; removing the **last** field drops the whole key (same idea as Redis `HDEL`). Hash ops on a plain string key throw a type error and roll back the whole flow.
+
+Steps also include `setNx` / `setXx`, `compareAndSet` / `compareAndDel`, `incr` / `decr`, `pttl` / `pexpire`, and sorted-set `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank` (sliding rate windows use these). Only declared `keys` are reachable; return values must be strings (`step.return({ … })` serializes objects).
+
+Day-to-day you usually call packaged [rate limit](/en/plugins/rate-limit), [attempt limit](/en/plugins/attempt-limit), [period quota](/en/plugins/quota), and [abuse](/en/plugins/abuse)—they already use `atomic`. Prefer single-key `setIfNotExists` / `getAndDelete` before hand-rolling a flow.
 
 ## singleFlight
 
@@ -398,6 +421,6 @@ Only **read-heavy, briefly stale** queries. No side effects (writes, SMS, invent
 
 - Registration and lifecycle: [Service layer](/en/core/service)
 - OAuth `state` and `store`: [OAuth2 client](/en/plugins/oauth2-client)
-- Rate limit / attempt limit / abuse `store`: [Rate limit](/en/plugins/rate-limit) · [Attempt limit](/en/plugins/attempt-limit) · [Abuse](/en/plugins/abuse)
+- Rate limit / attempt limit / period quota / abuse `store`: [Rate limit](/en/plugins/rate-limit) · [Attempt limit](/en/plugins/attempt-limit) · [Period quota](/en/plugins/quota) · [Abuse](/en/plugins/abuse)
 - Auth sessions: [Auth](/en/plugins/auth)
 - Bearer tokens: [Bearer strategy](/en/plugins/auth-bearer-strategy)

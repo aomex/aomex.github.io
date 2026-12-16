@@ -59,6 +59,7 @@ type SidebarLabels = {
   oauth2Client: string;
   otpChallenge: string;
   attemptLimit: string;
+  quota: string;
   docs: string;
   openapi: string;
   openapiTags: string;
@@ -155,6 +156,7 @@ const zhLabels: SidebarLabels = {
   oauth2Client: 'OAuth2 客户端',
   otpChallenge: '一次性验证码挑战',
   attemptLimit: '尝试次数限制',
+  quota: '时段业务额度',
   docs: '业务文档',
   openapi: '生成OpenAPI',
   openapiTags: 'Tags 分组',
@@ -251,6 +253,7 @@ const zhTWLabels: SidebarLabels = {
   oauth2Client: 'OAuth2 用戶端',
   otpChallenge: '一次性驗證碼挑戰',
   attemptLimit: '嘗試次數限制',
+  quota: '時段業務額度',
   docs: '業務文件',
   openapi: '生成OpenAPI',
   openapiTags: 'Tags 分組',
@@ -347,6 +350,7 @@ const enLabels: SidebarLabels = {
   oauth2Client: 'OAuth2 client',
   otpChallenge: 'OTP challenge',
   attemptLimit: 'Attempt limit',
+  quota: 'Period quota',
   docs: 'Business docs',
   openapi: 'Generate OpenAPI',
   openapiTags: 'Tags',
@@ -443,6 +447,7 @@ const jaLabels: SidebarLabels = {
   oauth2Client: 'OAuth2 クライアント',
   otpChallenge: 'ワンタイムコード挑戦',
   attemptLimit: '試行回数制限',
+  quota: '期間業務クォータ',
   docs: '業務ドキュメント',
   openapi: 'OpenAPI を生成',
   openapiTags: 'タグ',
@@ -539,6 +544,7 @@ const ruLabels: SidebarLabels = {
   oauth2Client: 'OAuth2-клиент',
   otpChallenge: 'OTP-вызов',
   attemptLimit: 'Лимит попыток',
+  quota: 'Квота за период',
   docs: 'Бизнес-документация',
   openapi: 'Генерация OpenAPI',
   openapiTags: 'Теги',
@@ -668,6 +674,7 @@ const makeSidebar = (
           items: [
             { text: t.abuse, link: p('/plugins/abuse') },
             { text: t.attemptLimit, link: p('/plugins/attempt-limit') },
+            { text: t.quota, link: p('/plugins/quota') },
             { text: t.rateLimit, link: p('/plugins/rate-limit') },
             { text: t.csrf, link: p('/plugins/csrf') },
             { text: t.otpChallenge, link: p('/plugins/otp-challenge') },

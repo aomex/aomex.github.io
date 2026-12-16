@@ -282,9 +282,32 @@ if (!ok) {
 }
 ```
 
+同一鍵上要存多個欄位（計數、憑證、日曆桶中繼資料）用雜湊步驟。`hSet` 沒有該鍵時會建立雜湊；已有鍵的 TTL 不變。`hGet` / `hGetDel` 欄位不存在為 `null`，也不會憑空建鍵：
+
+```typescript
+const writeField = defineAtomicFlow({
+  keys: ['slot'],
+  argv: ['field', 'value'],
+  steps: (step) => [
+    // [!code focus:4]
+    step.hSet('slot', step.argv('field'), step.argv('value')),
+    step.hGet('slot', step.argv('field'), 'got'),
+    step.return({ got: step.ref('got') }),
+  ],
+});
+
+await cache.atomic(
+  writeField,
+  { slot: cache.key('quota', userId) },
+  { field: 'count', value: '1' },
+);
+```
+
+`hGetDel` 取走並刪除該欄位；刪掉**最後一個**欄位時整鍵消失（對齊 Redis `HDEL`）。鍵上已經是普通字串時再做雜湊讀寫，會拋型別錯誤並回滾整段流程。
+
 步驟裡還能用 `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`，以及有序集合 `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（限流滑動視窗就靠這套）。只能碰 `keys` 裡宣告過的鍵；返回值必須是字串（物件用 `step.return({ … })`，框架會序列化）。
 
-業務上更常見的是直接用已封裝好的 [請求限速](/zh-TW/plugins/rate-limit)、[嘗試次數限制](/zh-TW/plugins/attempt-limit)、[濫用防護](/zh-TW/plugins/abuse)——它們內部已經走 `atomic`。自己拼流程前，先確認單鍵 `setIfNotExists` / `getAndDelete` 夠不夠用。
+業務上更常見的是直接用已封裝好的 [請求限速](/zh-TW/plugins/rate-limit)、[嘗試次數限制](/zh-TW/plugins/attempt-limit)、[時段業務額度](/zh-TW/plugins/quota)、[濫用防護](/zh-TW/plugins/abuse)——它們內部已經走 `atomic`。自己拼流程前，先確認單鍵 `setIfNotExists` / `getAndDelete` 夠不夠用。
 
 ## singleFlight：併發只跑一次
 
@@ -400,6 +423,6 @@ class ConfigService extends Service {
 
 - 服務註冊與生命週期：[服務層](/zh-TW/core/service)
 - OAuth `state` 與 `store`：[OAuth2 客戶端](/zh-TW/plugins/oauth2-client)
-- 請求限速 / 嘗試次數 / 濫用的 `store`：[請求限速](/zh-TW/plugins/rate-limit) · [嘗試次數限制](/zh-TW/plugins/attempt-limit) · [濫用防護](/zh-TW/plugins/abuse)
+- 請求限速 / 嘗試次數 / 時段額度 / 濫用的 `store`：[請求限速](/zh-TW/plugins/rate-limit) · [嘗試次數限制](/zh-TW/plugins/attempt-limit) · [時段業務額度](/zh-TW/plugins/quota) · [濫用防護](/zh-TW/plugins/abuse)
 - 鑑權裡怎麼用 session：[統一入口 Auth](/zh-TW/plugins/auth)
 - Bearer 與 token 策略：[Bearer 策略](/zh-TW/plugins/auth-bearer-strategy)

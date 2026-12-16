@@ -155,13 +155,15 @@ new AttemptLimit({
 | -------------------------------- | --------------------------------------------- |
 | 接口被刷、按 IP / API Key 卡 QPS | [请求限速](/zh/plugins/rate-limit)            |
 | 同一账号密码试错、撞线冷却       | **本页** `AttemptLimit`                       |
+| 业务时段额度（日发信、试用积分） | [时段业务额度](/zh/plugins/quota)             |
 | 短信 / 邮件验证码挑战            | [一次性验证码挑战](/zh/plugins/otp-challenge) |
 
-三者都依赖共享 `Caching`；键空间不同，可挂同一实例。
+都依赖共享 `Caching`；键空间不同，可挂同一实例。
 
 ## 下一步
 
 - [请求限速](/zh/plugins/rate-limit)
+- [时段业务额度](/zh/plugins/quota)
 - [一次性验证码挑战](/zh/plugins/otp-challenge)
 - [缓存](/zh/core/cache)
 - [统一入口 Auth](/zh/plugins/auth)

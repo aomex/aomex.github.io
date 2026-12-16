@@ -282,9 +282,32 @@ if (!ok) {
 }
 ```
 
+Несколько полей на одном ключе (счётчик, квитанция, метаданные календарного ведра) — шаги хэша. `hSet` создаёт хэш, если ключа нет, и сохраняет TTL. `hGet` / `hGetDel` дают `null`, если поля нет, и сами ключ не создают:
+
+```typescript
+const writeField = defineAtomicFlow({
+  keys: ['slot'],
+  argv: ['field', 'value'],
+  steps: (step) => [
+    // [!code focus:4]
+    step.hSet('slot', step.argv('field'), step.argv('value')),
+    step.hGet('slot', step.argv('field'), 'got'),
+    step.return({ got: step.ref('got') }),
+  ],
+});
+
+await cache.atomic(
+  writeField,
+  { slot: cache.key('quota', userId) },
+  { field: 'count', value: '1' },
+);
+```
+
+`hGetDel` читает и удаляет поле; удаление **последнего** поля снимает весь ключ (как Redis `HDEL`). Хэш-операции по обычному строковому ключу дают ошибку типа и откатывают весь flow.
+
 В шагах также `setNx` / `setXx`, `compareAndSet` / `compareAndDel`, `incr` / `decr`, `pttl` / `pexpire` и sorted set `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank` (скользящие окна rate limit). Доступны только ключи из `keys`; возврат — строка (`step.return({ … })` сериализует объект).
 
-В повседневной работе чаще вызывают готовые [ограничение запросов](/ru/plugins/rate-limit), [лимит попыток](/ru/plugins/attempt-limit) и [защита от злоупотреблений](/ru/plugins/abuse) — внутри уже `atomic`. Перед своим flow убедитесь, что не хватает одноключевых `setIfNotExists` / `getAndDelete`.
+В повседневной работе чаще вызывают готовые [ограничение запросов](/ru/plugins/rate-limit), [лимит попыток](/ru/plugins/attempt-limit), [квота за период](/ru/plugins/quota) и [защита от злоупотреблений](/ru/plugins/abuse) — внутри уже `atomic`. Перед своим flow убедитесь, что не хватает одноключевых `setIfNotExists` / `getAndDelete`.
 
 ## singleFlight: при параллели считать один раз
 
@@ -400,6 +423,6 @@ class ConfigService extends Service {
 
 - Регистрация сервисов и lifecycle: [слой сервисов](/ru/core/service)
 - OAuth `state` и `store`: [OAuth2-клиент](/ru/plugins/oauth2-client)
-- `store` для rate limit / attempt limit / abuse: [ограничение запросов](/ru/plugins/rate-limit) · [лимит попыток](/ru/plugins/attempt-limit) · [защита от злоупотреблений](/ru/plugins/abuse)
+- `store` для rate limit / attempt limit / квота за период / abuse: [ограничение запросов](/ru/plugins/rate-limit) · [лимит попыток](/ru/plugins/attempt-limit) · [квота за период](/ru/plugins/quota) · [защита от злоупотреблений](/ru/plugins/abuse)
 - session в auth: [единая точка Auth](/ru/plugins/auth)
 - Bearer и token: [стратегия Bearer](/ru/plugins/auth-bearer-strategy)

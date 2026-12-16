@@ -143,6 +143,7 @@ rateLimit({
 ## Дальше
 
 - Охлаждение при переборе пароля: [лимит попыток](/ru/plugins/attempt-limit)
+- Бизнес-квота за период: [квота за период](/ru/plugins/quota)
 - Honeypot / бан IP: [Защита от злоупотреблений](/ru/plugins/abuse)
 - WebSocket: [Ограничение (WebSocket)](/ru/websocket/rate-limit)
 - Общее хранилище: [Кэш](/ru/core/cache)

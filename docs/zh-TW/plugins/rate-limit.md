@@ -143,6 +143,7 @@ rateLimit({
 ## 下一步
 
 - 登入口令撞庫冷卻：[嘗試次數限制](/zh-TW/plugins/attempt-limit)
+- 業務時段額度：[時段業務額度](/zh-TW/plugins/quota)
 - 蜜罐 / 錯誤累計 / 封 IP：[濫用防護](/zh-TW/plugins/abuse)
 - WebSocket 入站訊息限速：[請求限速（WebSocket）](/zh-TW/websocket/rate-limit)
 - 共享儲存：[快取](/zh-TW/core/cache)

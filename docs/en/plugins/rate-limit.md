@@ -143,6 +143,7 @@ With Nginx in production: **prefer** `limit_req` for IP / connection limits; lea
 ## Next
 
 - Password stuffing cooldown: [Attempt limit](/en/plugins/attempt-limit)
+- Business period quota: [Period quota](/en/plugins/quota)
 - Honeypot / error tally / IP ban: [Abuse](/en/plugins/abuse)
 - WebSocket inbound rate limit: [Rate limit (WebSocket)](/en/websocket/rate-limit)
 - Shared store: [Cache](/en/core/cache)

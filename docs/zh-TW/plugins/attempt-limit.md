@@ -151,13 +151,15 @@ new AttemptLimit({
 | --- | --- |
 | 介面被刷、按 IP / API Key 卡 QPS | [請求限速](/zh-TW/plugins/rate-limit) |
 | 同一賬號密碼試錯、撞線冷卻 | **本頁** `AttemptLimit` |
+| 業務時段額度（日發信、試用積分） | [時段業務額度](/zh-TW/plugins/quota) |
 | 簡訊 / 郵件驗證碼挑戰 | [一次性驗證碼挑戰](/zh-TW/plugins/otp-challenge) |
 
-三者都依賴共享 `Caching`；鍵空間不同，可掛同一例項。
+都依賴共享 `Caching`；鍵空間不同，可掛同一例項。
 
 ## 下一步
 
 - [請求限速](/zh-TW/plugins/rate-limit)
+- [時段業務額度](/zh-TW/plugins/quota)
 - [一次性驗證碼挑戰](/zh-TW/plugins/otp-challenge)
 - [快取](/zh-TW/core/cache)
 - [統一入口 Auth](/zh-TW/plugins/auth)
