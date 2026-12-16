@@ -128,7 +128,7 @@ if (skipSend) {
 
 Проверка cooldown: `isCoolingDown(destination)` / `cooldownRemaining(destination)`; `otp.cooldown` / `otp.ttl` на экземпляре — значения по умолчанию в миллисекундах для ответов «как будто отправили».
 
-`get(challengeId)` — представление без хэша; `delete(challengeId)` удаляет challenge и счётчик ошибок, **не** cooldown destination.
+`view(challengeId)` — только чтение представления challenge (без хэша; `null`, если нет или истёк) — не выдаёт, не проверяет и не потребляет код. `delete(challengeId)` удаляет challenge и счётчик ошибок, **не** cooldown destination.
 
 ## Параметры конструктора по одному
 

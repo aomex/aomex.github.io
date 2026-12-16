@@ -125,7 +125,7 @@ if (skipSend) {
 
 查詢冷卻：`isCoolingDown(destination)` / `cooldownRemaining(destination)`；例項上的 `otp.cooldown` / `otp.ttl` 是預設毫秒值，方便假成功響應對齊倒計時。
 
-`get(challengeId)` 讀檢視（不含雜湊）；`delete(challengeId)` 刪挑戰與失敗計數，**不**動 destination 冷卻。
+`view(challengeId)` 只讀挑戰檢視（不含雜湊；不存在或已過期為 `null`）——不簽發、不校驗、不消費。`delete(challengeId)` 刪挑戰與失敗計數，**不**動 destination 冷卻。
 
 ## 構造引數：逐項怎麼配
 

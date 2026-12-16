@@ -131,7 +131,7 @@ if (skipSend) {
 
 Query cooldown: `isCoolingDown(destination)` / `cooldownRemaining(destination)`; `otp.cooldown` / `otp.ttl` on the instance are default millisecond values for aligning fake-success responses.
 
-`get(challengeId)` reads a view (no hash); `delete(challengeId)` removes the challenge and failure counter, **not** destination cooldown.
+`view(challengeId)` is a read-only challenge view (no hash; `null` if missing or expired)—does not issue, verify, or consume. `delete(challengeId)` removes the challenge and failure counter, **not** destination cooldown.
 
 ## Constructor options, one by one
 

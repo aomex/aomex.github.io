@@ -6,7 +6,7 @@ outline: deep
 
 「每个用户每天发 10 条短信」「试用账号 1 小时内只能调 API 100 次」——按**业务键**在一段时间内扣额度，满了等到窗 / 日历桶过期再放开。这和按 IP 卡 QPS 的 [请求限速](/zh/plugins/rate-limit)、登录撞库冷却的 [尝试次数限制](/zh/plugins/attempt-limit) 不是同一层。
 
-`@aomex/quota` 只管计数（落在共享 [`Caching`](/zh/core/cache)），**不负责**真正发信或调下游。流程是：先 `consume` → 再做业务；业务失败用返回的 `refund()` 退回这一笔。
+`@aomex/quota` 只管计数（落在共享 [`Caching`](/zh/core/cache)），**不负责**真正发信或调下游。流程是：先 `consume` → 再做业务；业务失败用返回的 `refund()` 退回这一笔。要展示剩余额度用只读的 `usage`，别拿它当闸门。
 
 ```bash
 pnpm add @aomex/quota
@@ -91,16 +91,17 @@ const gate = await smsQuota.consume(userId, 3);
 
 要和时区日历对齐（「上海时区每天 0 点换桶」）用 `mode: 'calendar'`：
 
-| `unit` | 行为 |
-| --- | --- |
-| `day` | 该时区自然日 0:00 分桶，次日 0:00 换桶 |
-| `hour` | 该时区当前整点小时分桶，下一整点换桶 |
+| `unit` | 行为                                   |
+| ------ | -------------------------------------- |
+| `day`  | 该时区自然日 0:00 分桶，次日 0:00 换桶 |
+| `hour` | 该时区当前整点小时分桶，下一整点换桶   |
 
 ```typescript
 export const dailyApiQuota = new Quota({
   store: cache,
   limit: 1000,
-  window: { // [!code focus:4]
+  window: {
+    // [!code focus:4]
     mode: 'calendar',
     unit: 'day',
     timeZone: 'Asia/Shanghai',
@@ -111,6 +112,34 @@ export const dailyApiQuota = new Quota({
 `timeZone` 省略时固定为**构造瞬间**的运行环境时区（`Temporal.Now.timeZoneId()` / `TZ`）。换环境部署时显式传 IANA 名更稳。非法时区构造会抛错。
 
 日历模式下缓存键按主体 + unit + timeZone 固定，当前桶写在哈希字段里——跨日不换键，额度到点自动切桶。
+
+## 展示剩余：usage（只读）
+
+查当前窗 / 当前日历桶已经用了多少、还剩多少、多久清零——**不扣额**。适合仪表盘、「今日还可发 N 条」这类展示；**不能**代替 `consume` 做闸门，也不要「先 `usage` 再决定是否 `consume`」（并发会穿）。
+
+```typescript
+router.get('/sms/quota', {
+  action: async (ctx) => {
+    // [!code focus:6]
+    const view = await smsQuota.usage(ctx.auth.user.phone);
+    ctx.send({
+      count: view.count,
+      remaining: view.remaining,
+      resetAfter: view.resetAfter,
+    });
+  },
+});
+```
+
+返回字段：
+
+| 字段         | 含义                                                                   |
+| ------------ | ---------------------------------------------------------------------- |
+| `count`      | 当前窗 / 当前日历桶内已消耗次数                                        |
+| `remaining`  | 剩余可消耗（`limit - count`，下限 0）                                  |
+| `resetAfter` | 预计清零前的剩余毫秒；相对窗尚未开窗时为 **0**；日历窗为当前桶剩余时长 |
+
+不含 `allowed`——要不要放行只看 `consume` 的结果。
 
 ## 管理端清零：reset
 
@@ -134,10 +163,10 @@ await dailyApiQuota.reset(userId);
 
 ### window
 
-| `mode` | 什么时候用 |
-| --- | --- |
+| `mode`     | 什么时候用                         |
+| ---------- | ---------------------------------- |
 | `relative` | 从首次消耗起算固定时长，窗内不续期 |
-| `calendar` | 对齐时区自然日 / 整点小时 |
+| `calendar` | 对齐时区自然日 / 整点小时          |
 
 ### keyPrefix
 
@@ -154,11 +183,11 @@ new Quota({
 
 ## 和限流、尝试次数怎么分工
 
-| 场景 | 用什么 |
-| --- | --- |
-| 接口被刷、按 IP / API Key 卡 QPS | [请求限速](/zh/plugins/rate-limit) |
-| 同一账号密码试错、撞线冷却 | [尝试次数限制](/zh/plugins/attempt-limit) |
-| 业务时段额度（日发信、试用积分） | **本页** `Quota` |
+| 场景                             | 用什么                                    |
+| -------------------------------- | ----------------------------------------- |
+| 接口被刷、按 IP / API Key 卡 QPS | [请求限速](/zh/plugins/rate-limit)        |
+| 同一账号密码试错、撞线冷却       | [尝试次数限制](/zh/plugins/attempt-limit) |
+| 业务时段额度（日发信、试用积分） | **本页** `Quota`                          |
 
 三者都依赖共享 `Caching`；键空间不同，可挂同一实例。
 

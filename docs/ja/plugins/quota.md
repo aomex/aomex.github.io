@@ -6,7 +6,7 @@ outline: deep
 
 「ユーザーあたり 1 日 10 通の SMS」「トライアルは 1 時間に API 100 回まで」——**業務キー**単位で一定期間の枠を消費し、尽きたら窓 / カレンダーバケットが切り替わるまで待つ。IP 単位の QPS [リクエストレート制限](/ja/plugins/rate-limit) やログイン撞庫冷却の [試行回数制限](/ja/plugins/attempt-limit) とは別レイヤーです。
 
-`@aomex/quota` が管轄するのはカウントだけ（共有 [`Caching`](/ja/core/cache) 上）で、**実際の送信や下流呼び出しはしません**。流れは `consume` → 業務；失敗時は返却の `refund()` でその 1 回分を戻します。
+`@aomex/quota` が管轄するのはカウントだけ（共有 [`Caching`](/ja/core/cache) 上）で、**実際の送信や下流呼び出しはしません**。流れは `consume` → 業務；失敗時は返却の `refund()` でその 1 回分を戻します。残枠の表示には読み取り専用の `usage` を使い、ゲートにはしないでください。
 
 ```bash
 pnpm add @aomex/quota
@@ -91,16 +91,17 @@ const gate = await smsQuota.consume(userId, 3);
 
 タイムゾーンのカレンダーに揃える（「上海タイムゾーンで毎日 0 時にバケット交代」）には `mode: 'calendar'`：
 
-| `unit` | 動作 |
-| --- | --- |
-| `day` | そのゾーンの自然日 0:00 でバケット、翌 0:00 に交代 |
+| `unit` | 動作                                               |
+| ------ | -------------------------------------------------- |
+| `day`  | そのゾーンの自然日 0:00 でバケット、翌 0:00 に交代 |
 | `hour` | そのゾーンの現在の時単位バケット、次の時境界で交代 |
 
 ```typescript
 export const dailyApiQuota = new Quota({
   store: cache,
   limit: 1000,
-  window: { // [!code focus:4]
+  window: {
+    // [!code focus:4]
     mode: 'calendar',
     unit: 'day',
     timeZone: 'Asia/Shanghai',
@@ -111,6 +112,34 @@ export const dailyApiQuota = new Quota({
 `timeZone` 省略時は**構築時点**の実行環境タイムゾーンで固定（`Temporal.Now.timeZoneId()` / `TZ`）。環境を変えてデプロイするなら IANA 名を明示した方が安全。不正なゾーンは構築時に例外。
 
 カレンダーモードではキャッシュキーは主体 + unit + timeZone で固定、現在バケットはハッシュフィールドに——日付が変わってもキーは変わらず、枠は時刻どおりバケット切替。
+
+## 残枠表示：`usage`（読み取り専用）
+
+現在窓 / 現在カレンダーバケットの使用量・残量・リセットまでの時間を見る——**減額しない**。ダッシュボードや「本日あと N 通」向け；**`consume` の代わりにゲートしてはいけない**し、「先に `usage` してから `consume` するか決める」もやらない（並行で抜ける）。
+
+```typescript
+router.get('/sms/quota', {
+  action: async (ctx) => {
+    // [!code focus:6]
+    const view = await smsQuota.usage(ctx.auth.user.phone);
+    ctx.send({
+      count: view.count,
+      remaining: view.remaining,
+      resetAfter: view.resetAfter,
+    });
+  },
+});
+```
+
+戻りフィールド：
+
+| フィールド   | 意味                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `count`      | 現在窓 / 現在カレンダーバケット内の消費回数                                                  |
+| `remaining`  | 残消費可能（`limit - count`、下限 0）                                                        |
+| `resetAfter` | リセットまでの残りミリ秒；相対窓が未オープンなら **0**；カレンダー窓は現在バケットの残り時間 |
+
+`allowed` は無い——通してよいかは `consume` の結果だけを見る。
 
 ## 管理側リセット：`reset`
 
@@ -134,10 +163,10 @@ await dailyApiQuota.reset(userId);
 
 ### window
 
-| `mode` | いつ使うか |
-| --- | --- |
+| `mode`     | いつ使うか                           |
+| ---------- | ------------------------------------ |
 | `relative` | 初回消費から固定時間、窓内は延長なし |
-| `calendar` | タイムゾーンの自然日 / 時単位に整列 |
+| `calendar` | タイムゾーンの自然日 / 時単位に整列  |
 
 ### keyPrefix
 
@@ -154,11 +183,11 @@ new Quota({
 
 ## レート制限・試行回数との役割分担
 
-| 場面 | 使うもの |
-| --- | --- |
-| インターフェース刷り、IP / API Key で QPS | [リクエストレート制限](/ja/plugins/rate-limit) |
-| 同一アカウントのパスワード試行＋冷却 | [試行回数制限](/ja/plugins/attempt-limit) |
-| 業務期間クォータ（日次 SMS、トライアルポイント） | **本ページ** `Quota` |
+| 場面                                             | 使うもの                                       |
+| ------------------------------------------------ | ---------------------------------------------- |
+| インターフェース刷り、IP / API Key で QPS        | [リクエストレート制限](/ja/plugins/rate-limit) |
+| 同一アカウントのパスワード試行＋冷却             | [試行回数制限](/ja/plugins/attempt-limit)      |
+| 業務期間クォータ（日次 SMS、トライアルポイント） | **本ページ** `Quota`                           |
 
 3 つとも共有 `Caching` に依存；キー空間は別なので 1 インスタンスで足ります。
 

@@ -125,7 +125,7 @@ if (skipSend) {
 
 查询冷却：`isCoolingDown(destination)` / `cooldownRemaining(destination)`；实例上的 `otp.cooldown` / `otp.ttl` 是默认毫秒值，方便假成功响应对齐倒计时。
 
-`get(challengeId)` 读视图（不含哈希）；`delete(challengeId)` 删挑战与失败计数，**不**动 destination 冷却。
+`view(challengeId)` 只读挑战视图（不含哈希；不存在或已过期为 `null`）——不签发、不校验、不消费。`delete(challengeId)` 删挑战与失败计数，**不**动 destination 冷却。
 
 ## 构造参数：逐项怎么配
 

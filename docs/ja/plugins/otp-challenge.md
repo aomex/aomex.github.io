@@ -128,7 +128,7 @@ if (skipSend) {
 
 冷却の確認：`isCoolingDown(destination)` / `cooldownRemaining(destination)`。インスタンスの `otp.cooldown` / `otp.ttl` は既定のミリ秒値で、見せかけ成功の応答を揃えるのに使えます。
 
-`get(challengeId)` はビュー（ハッシュ不含）；`delete(challengeId)` は挑戦と失敗回数を削除し、destination 冷却は**動かしません**。
+`view(challengeId)` は読み取り専用の挑戦ビュー（ハッシュ不含；無い／期限切れは `null`）——発行・検証・消費はしません。`delete(challengeId)` は挑戦と失敗回数を削除し、destination 冷却は**動かしません**。
 
 ## コンストラクタ引数：1 項目ずつ
 
