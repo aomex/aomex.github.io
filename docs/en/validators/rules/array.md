@@ -91,6 +91,6 @@ rule.array(rule.string()).forceToArray('block');
 // 'news' → ['news']
 ```
 
-Without `forceToArray` on query arrays, single vs multiple shapes diverge and 400s are easy to hit.
+Without `forceToArray` on query arrays, single vs multiple shapes diverge and **422**s are easy to hit.
 
 For shared chains see [Common chains](../chain); see also [tuple](./tuple), [object](./object), [string](./string), [int](./int).

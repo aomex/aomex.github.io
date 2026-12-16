@@ -32,7 +32,7 @@ const app = new WebApp({
 ```
 
 ::: warning
-CORS を routers の**後ろ**に載せると、404 や検証 400 にヘッダが無く、ブラウザの「クロスオリジン」が真因を隠す。
+CORS を routers の**後ろ**に載せると、404 や検証 422 にヘッダが無く、ブラウザの「クロスオリジン」が真因を隠す。
 :::
 
 ローカルで前後端が別ポートで** Cookie を使わない**なら、引数なし `cors()` が Origin を反射するので多くは足りる。クロスオリジンで Cookie を載せる（[Session](/ja/plugins/auth-session-strategy)）なら本番ドメインを `origin` に書く（ローカルは `allowLocalhost` で加算可）。次の節。

@@ -4,7 +4,7 @@ outline: deep
 
 # Query string
 
-Declare `?page=1&keyword=` parameters for GET (or other verbs with a querystring): mount `query()` on the route with [validators](/en/validators/). After validation use `ctx.query` in the action; failures → **400**, action does not run.
+Declare `?page=1&keyword=` parameters for GET (or other verbs with a querystring): mount `query()` on the route with [validators](/en/validators/). After validation use `ctx.query` in the action; failures → **422**, action does not run.
 
 The `query()` on this page is the **query-string middleware**, not an HTTP verb. When complex filters belong in the body and must stay safe/idempotent, use [`router.query` on the route](/en/web/router#http-methods) (HTTP QUERY).
 
@@ -31,7 +31,7 @@ router.get('/users', { // [!code focus:13]
 
 Example: `GET /users?page=2&size=20&keyword=ada`.
 
-With `query()`, `ctx.query` only has declared keys; `default()` makes missing params typed as required values (e.g. `page` is always `number`). `optional()` fields include `undefined`. Without `query()`, only wider types like `ctx.request.query` exist—do not treat them as validated. Validation failure skips the action with **400**.
+With `query()`, `ctx.query` only has declared keys; `default()` makes missing params typed as required values (e.g. `page` is always `number`). `optional()` fields include `undefined`. Without `query()`, only wider types like `ctx.request.query` exist—do not treat them as validated. Validation failure skips the action with **422**.
 
 Do not hand-roll `Number(ctx.request.query.page)`—breaks OpenAPI and error shaping, and types will not narrow.
 
@@ -91,7 +91,7 @@ Keep roles separate: **query** for filters and pagination (idempotent GET), **pa
 Huge JSON filters in query blow URL length and cache keys—consider POST + `body()` and accept non-idempotent GET caching. Creating via POST but stuffing large JSON into query also breaks conventions.
 
 ::: tip
-List UIs often send extra tracking params—avoid overly strict or unnecessary required query fields or B2B integrations hit 400. `default()` types defaults in, but access logs may not show `?page=1` in the raw URL.
+List UIs often send extra tracking params—avoid overly strict or unnecessary required query fields or B2B integrations hit 422. `default()` types defaults in, but access logs may not show `?page=1` in the raw URL.
 :::
 
 ## Next steps

@@ -4,7 +4,7 @@ outline: deep
 
 # Path parameters
 
-After a route like `/users/:id` matches, segments land in `ctx.request.params` as **strings**. Use `params()` in `mount` for type and range checks; use clean `ctx.params` in the action. Bad shape → **400**; missing resource → **404**.
+After a route like `/users/:id` matches, segments land in `ctx.request.params` as **strings**. Use `params()` in `mount` for type and range checks; use clean `ctx.params` in the action. Bad shape → **422**; missing resource → **404**.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -29,9 +29,9 @@ router.get('/users/:id', { // [!code focus:15]
 });
 ```
 
-`:id` matching any string does not make a valid ID—ranges and UUIDs belong in validators. Wrong shape → **400**; not found → **404**, or monitoring treats typos as missing resources.
+`:id` matching any string does not make a valid ID—ranges and UUIDs belong in validators. Wrong shape → **422**; not found → **404**, or monitoring treats typos as missing resources.
 
-After `params({ id: rule.int().min(1) })`, `ctx.params.id` is `number`. Template `:userId` must match schema key `userId`. Without `params()`, only strings—`"42"` vs `42` confuses business logic. If the path never matched a route, `params()` does not run—that is 404, not validation 400.
+After `params({ id: rule.int().min(1) })`, `ctx.params.id` is `number`. Template `:userId` must match schema key `userId`. Without `params()`, only strings—`"42"` vs `42` confuses business logic. If the path never matched a route, `params()` does not run—that is 404, not validation 422.
 
 `:userId` in the path but `params({ id: ... })` misaligns keys. Do not duplicate `id` in query and prefer query—path/query mismatch breaks cache, auth, and logs.
 
@@ -89,7 +89,7 @@ With `params()` mounted, OpenAPI path parameters get `in: path` and `required` a
 
 ## Optional segments and multi-segment wildcards
 
-When the route template uses `:id?` or `:path*`, the match result **may omit that key**. Mark the corresponding schema field `.optional()` (or give a default), or legitimate requests “without this segment” become **400** at validation.
+When the route template uses `:id?` or `:path*`, the match result **may omit that key**. Mark the corresponding schema field `.optional()` (or give a default), or legitimate requests “without this segment” become **422** at validation.
 
 ```typescript
 router.get('/users/:id?', {

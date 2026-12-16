@@ -32,7 +32,7 @@ const app = new WebApp({
 ```
 
 ::: warning
-CORS 挂在 routers **后面** 时，404 和校验 400 可能缺头，浏览器报「跨域」会把真因盖住。
+CORS 挂在 routers **后面** 时，404 和校验 422 可能缺头，浏览器报「跨域」会把真因盖住。
 :::
 
 本地前后端不同端口、**又不带 Cookie** 时，无参 `cors()` 会反射请求头里的 Origin，一般够用。一旦要跨域带 Cookie（[Session](/zh/plugins/auth-session-strategy)），就必须把线上域名写进 `origin`（本机可用 `allowLocalhost` 加成），见下一节。

@@ -4,7 +4,7 @@ outline: deep
 
 # Request body
 
-Describe JSON or form bodies for POST / PUT / PATCH and for HTTP [QUERY](/en/web/router#http-methods) with a request body: mount `body()` with validators. After validation `ctx.body` narrows; bad shape → **400**, oversized payload → **413** (configure `body.payload` / `body.formData` on [Web app entry](/en/web/)). QUERY without `Content-Type` is also **400** (RFC 10008).
+Describe JSON or form bodies for POST / PUT / PATCH and for HTTP [QUERY](/en/web/router#http-methods) with a request body: mount `body()` with validators. After validation `ctx.body` narrows; bad field shape → **422**, oversized payload → **413** (configure `body.payload` / `body.formData` on [Web app entry](/en/web/)). Upload parse failures pass through formidable client status codes (often **400** / **413**), separate from field validation **422**. QUERY without `Content-Type` is also **400** (RFC 10008).
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -65,7 +65,7 @@ router.post('/batch-delete', {
 
 ## oneOf discriminated shapes
 
-One URL may accept several JSON shapes branched by `type`, but only one at a time. `rule.oneOf([...])` tries branches in order—exactly one must pass; two matches or none → **400**.
+One URL may accept several JSON shapes branched by `type`, but only one at a time. `rule.oneOf([...])` tries branches in order—exactly one must pass; two matches or none → **422**.
 
 ```typescript
 router.post('/events', { // [!code focus:13]

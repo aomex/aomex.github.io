@@ -6,15 +6,15 @@ outline: deep
 
 工号、带校验位的单号、内部枚举码——同一种形态会在 body、query、schema、OpenAPI 里反复出现。每次写 `rule.string().match(/^E\d{6}$/)` 能跑，但：
 
-- 报错文案各写各的，联调对不齐  
-- OpenAPI 里只剩泛型 string，看不出格式  
-- 改规则要全局搜正则  
+- 报错文案各写各的，联调对不齐
+- OpenAPI 里只剩泛型 string，看不出格式
+- 改规则要全局搜正则
 
 这一页带着你做成 **`rule.employeeId()`**：校验、类型、文档同一处维护。一次性字段仍用 [验证器列表](/zh/validators/builtins) + [通用链式](/zh/validators/chain) 即可。
 
 ## 目标长什么样
 
-成功时字段是 `string`；失败自动 400；文档里带 `pattern` 和示例。路由上最终是：
+成功时字段是 `string`；失败自动 422；文档里带 `pattern` 和示例。路由上最终是：
 
 ```typescript
 mount: [body({ employeeId: rule.employeeId() })];
@@ -42,7 +42,7 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 }
 ```
 
-`ValidateResult.accept(value)` 表示通过，并且**以这里返回的值**进入后续（可做规范化）；`deny` 的字符串会进 400 信封。
+`ValidateResult.accept(value)` 表示通过，并且**以这里返回的值**进入后续（可做规范化）；`deny` 的字符串会进 422 信封。
 
 用 [手动校验](/zh/validators/validate) 先单测一把，不必起 HTTP：
 
@@ -77,7 +77,9 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
     mode?: Validator.DocumentMergeMode,
   ) => this;
   declare public optional: () => EmployeeIdValidator<T | Validator.TOptional>;
-  declare public required: () => EmployeeIdValidator<Exclude<T, Validator.TOptional>>;
+  declare public required: () => EmployeeIdValidator<
+    Exclude<T, Validator.TOptional>
+  >;
   declare public nullable: () => EmployeeIdValidator<T | null>;
   declare public default: (
     value: Validator.ParameterOrFn<T>,
@@ -107,8 +109,8 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 
 两步缺一不可：
 
-1. `declare module '@aomex/common'` 增强 `Rule` 接口 → 编辑器才认 `rule.employeeId()`  
-2. `Rule.register('employeeId', EmployeeIdValidator)` → 运行时才有这个工厂  
+1. `declare module '@aomex/common'` 增强 `Rule` 接口 → 编辑器才认 `rule.employeeId()`
+2. `Rule.register('employeeId', EmployeeIdValidator)` → 运行时才有这个工厂
 
 ```typescript
 import { Rule } from '@aomex/common';
@@ -173,7 +175,7 @@ router.post('/staff', {
 });
 ```
 
-这时再试：合法工号进 action；`employeeId=abc` 应 400，且文案来自你的 `deny`。
+这时再试：合法工号进 action；`employeeId=abc` 应 422，且文案来自你的 `deny`。
 
 ## 第六步（可选）：专属链式方法
 
@@ -218,8 +220,8 @@ protected validateValue(value: unknown, _key: string, label: string) {
 
 同套路可参考：
 
-- [rule.file()](/zh/validators/rules/file)（`@aomex/web`，带 maxSize 等）  
-- [Mongoose](/zh/plugins/mongoose) 的 `rule.mongoObjectId()`  
+- [rule.file()](/zh/validators/rules/file)（`@aomex/web`，带 maxSize 等）
+- [Mongoose](/zh/plugins/mongoose) 的 `rule.mongoObjectId()`
 
 ## 相关
 

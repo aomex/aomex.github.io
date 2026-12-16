@@ -32,7 +32,7 @@ const app = new WebApp({
 ```
 
 ::: warning
-CORS **после** routers: у 404 и validation 400 может не быть заголовков — в консоли «CORS», а не настоящая причина.
+CORS **после** routers: у 404 и validation 422 может не быть заголовков — в консоли «CORS», а не настоящая причина.
 :::
 
 Локально разные порты **без Cookie** — без аргументов `cors()` отражает Origin из запроса, обычно хватает. Для cross-origin Cookie ([Session](/ru/plugins/auth-session-strategy)) боевые домены пишите в `origin` (локально можно добавить `allowLocalhost`) — см. ниже.

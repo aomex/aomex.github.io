@@ -14,7 +14,7 @@ pnpm add @aomex/access-log
 
 ## Mount before routers
 
-Put `httpAccessLog()` **before** `routers`. After the full onion, one line is written; 404 and validation 400 still count. Mount too late and duration / early exits will not match a full-site audit.
+Put `httpAccessLog()` **before** `routers`. After the full onion, one line is written; 404 and validation **422** still count. Mount too late and duration / early exits will not match a full-site audit.
 
 ```typescript
 import { httpAccessLog } from '@aomex/access-log';

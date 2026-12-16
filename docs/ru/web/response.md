@@ -129,7 +129,7 @@ router.post('/users', {
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     const user = await createUser(ctx.body);
@@ -210,10 +210,10 @@ router.get('/users', {
 });
 ```
 
-Чтобы коды ошибок попали в OpenAPI, объявите их здесь явно. Только валидационный 400 без формы полей часто совпадает с глобальным `formatError` (сам formatError не пишет слоты в доке — заимствует эта запись `response()`; только **4xx / 5xx**; успешные коды без `content` не получают error-конверт):
+Чтобы коды ошибок попали в OpenAPI, объявите их здесь явно. Только валидационный 422 без формы полей часто совпадает с глобальным `formatError` (сам formatError не пишет слоты в доке — заимствует эта запись `response()`; только **4xx / 5xx**; успешные коды без `content` не получают error-конверт):
 
 ```typescript
-response({ statusCode: 400 }),
+response({ statusCode: 422 }),
 ```
 
 Для SSE: `contentType: 'sse'` (или `text/event-stream`); `content` как **имя события → правило data** сужает `ctx.sse().send`. Подробности: [SSE](/ru/web/sse).
@@ -253,7 +253,7 @@ router.get('/report.pdf', {
 
 Страницы документации и сырой OpenAPI JSON можно также пометить через `ctx.response.skipEnvelope = true` в action (безусловный пропуск этой записи). На бизнес-маршрутах лучше опция выше, чтобы документация не пропускала статус.
 
-Без `response()` `ctx.send` тоже работает; перед продом добавьте успех и типичные 400/404, иначе OpenAPI и типы пустые. Объявили 200, а в action `send(201)` — ошибка типов: поправьте код или объявление `response()`.
+Без `response()` `ctx.send` тоже работает; перед продом добавьте успех и типичные 422/404, иначе OpenAPI и типы пустые. Объявили 200, а в action `send(201)` — ошибка типов: поправьте код или объявление `response()`.
 
 ## Дальше
 

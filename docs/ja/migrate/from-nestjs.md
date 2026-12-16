@@ -338,7 +338,7 @@ Interceptor でリクエスト/レスポンスを変えるのも通常の `middl
 
 ## 検証：DTO → schema
 
-Nest の DTO クラスは aomex の **schema ファイル**へ：`CreateUserDto` → `src/schemas/` で `schema({ … })` としてフィールド表を export し、`query()` / `body()` / `params()` に掛ける。`ValidationPipe` 自体は移さなくてよい——mount 上のバリデータが先に検証し、失敗は自動 **400**。
+Nest の DTO クラスは aomex の **schema ファイル**へ：`CreateUserDto` → `src/schemas/` で `schema({ … })` としてフィールド表を export し、`query()` / `body()` / `params()` に掛ける。`ValidationPipe` 自体は移さなくてよい——mount 上のバリデータが先に検証し、失敗は自動 **422**。
 
 Nest + class-validator：
 

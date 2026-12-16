@@ -307,7 +307,7 @@ exports.index = async (ctx) => {
 };
 ```
 
-aomex puts rules on mount; failures are automatic 400:
+aomex puts rules on mount; failures are automatic **422**:
 
 ```typescript
 import { rule } from '@aomex/common';

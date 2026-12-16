@@ -144,7 +144,7 @@ export const listQuerySchema = schema({
 
 `page` / `pageSize` defaults mean clients may omit them; logs may show defaults for “missing” query keys.
 
-On Web routes prefer `body` / `query` over hand `validate` + custom 400—types and error envelopes stay aligned.
+On Web routes prefer `body` / `query` over hand `validate` + custom 422—types and error envelopes stay aligned.
 
 Error message language follows app `language`—see [Web](/en/web/#language) · [Console](/en/console/#language).
 

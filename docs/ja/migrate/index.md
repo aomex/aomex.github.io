@@ -83,7 +83,7 @@ pnpm start
 
 そのルートに `query()` / `params()`（POST なら `body()`）を掛け、action 内の `Number(req.query.page)`、`parseInt`、手書き if を消す。
 
-チェックポイント：欠落や型違いで **400** になり action に入らない；正当なリクエストでは `ctx.query.page` が number。
+チェックポイント：欠落や型違いで **422** になり action に入らない；正当なリクエストでは `ctx.query.page` が number。
 
 ### 4. サービス層と書き込み API
 
@@ -165,7 +165,7 @@ router.post('/', {
 });
 ```
 
-誤設定時：検証失敗は **400**；JSON が大きすぎると **413**（アプリ級 `body.payload.maxSize`）になりうる。[クエリ文字列](/ja/web/query) · [リクエストボディ](/ja/web/body)。
+誤設定時：検証失敗は **422**；JSON が大きすぎると **413**（アプリ級 `body.payload.maxSize`）になりうる。[クエリ文字列](/ja/web/query) · [リクエストボディ](/ja/web/body)。
 
 ## レスポンスとエラー：明示して書く
 

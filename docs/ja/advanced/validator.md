@@ -14,7 +14,7 @@ outline: deep
 
 ## 完成イメージ
 
-成功時フィールドは `string`；失敗は自動 400；ドキュメントに `pattern` と example。ルート上は最終的に：
+成功時フィールドは `string`；失敗は自動 422；ドキュメントに `pattern` と example。ルート上は最終的に：
 
 ```typescript
 mount: [body({ employeeId: rule.employeeId() })];
@@ -173,7 +173,7 @@ router.post('/staff', {
 });
 ```
 
-改めて試す：合法な社員番号は action へ；`employeeId=abc` は 400 で、文案はあなたの `deny` 由来。
+改めて試す：合法な社員番号は action へ；`employeeId=abc` は 422 で、文案はあなたの `deny` 由来。
 
 ## ステップ 6（任意）：専用チェーンメソッド
 

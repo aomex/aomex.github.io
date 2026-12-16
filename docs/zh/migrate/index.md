@@ -83,7 +83,7 @@ pnpm start
 
 给这条路由挂上 `query()` / `params()`（有 POST 再挂 `body()`），删掉 action 里的 `Number(req.query.page)`、`parseInt`、手写 if。
 
-检查点：缺参或类型错会 **400** 且不进 action；合法请求里 `ctx.query.page` 已是 number。
+检查点：缺参或类型错会 **422** 且不进 action；合法请求里 `ctx.query.page` 已是 number。
 
 ### 4. 接服务层与写接口
 
@@ -165,7 +165,7 @@ router.post('/', {
 });
 ```
 
-配错时：校验失败是 **400**；JSON 包过大可能是 **413**（应用级 `body.payload.maxSize`）。见 [查询字符串](/zh/web/query) · [请求实体](/zh/web/body)。
+配错时：字段校验失败是 **422**；JSON 包过大可能是 **413**（应用级 `body.payload.maxSize`）。见 [查询字符串](/zh/web/query) · [请求实体](/zh/web/body)。
 
 ## 响应与错误：显式写出
 

@@ -153,6 +153,6 @@ Prefer built-in query, body, cors, and auth middleware; for OpenAPI / CLI help h
 
 ## Next steps
 
-- Validation and 400 copy: [Request body](/en/web/body), [Query string](/en/web/query)
+- Validation and 422 copy: [Request body](/en/web/body), [Query string](/en/web/query)
 - Auth middleware: [Auth](/en/plugins/auth)
 - OpenAPI / Help hooks: [Custom middleware](/en/advanced/middleware)

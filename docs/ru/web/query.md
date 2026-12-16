@@ -4,7 +4,7 @@ outline: deep
 
 # Строка запроса
 
-Для GET (и других методов с querystring) объяви `?page=1&keyword=`: в `mount` маршрута — `query()` и [валидаторы](/ru/validators/). После прохождения — `ctx.query`; иначе автоматически **400**, action не вызывается.
+Для GET (и других методов с querystring) объяви `?page=1&keyword=`: в `mount` маршрута — `query()` и [валидаторы](/ru/validators/). После прохождения — `ctx.query`; иначе автоматически **422**, action не вызывается.
 
 `query()` на этой странице — **middleware строки запроса**, не HTTP-глагол. Сложные фильтры в теле при безопасной идемпотентности — [`router.query` на маршруте](/ru/web/router#http-методы) (HTTP QUERY).
 
@@ -33,7 +33,7 @@ router.get('/users', {
 
 Пример: GET /users?page=2&size=20&keyword=ada.
 
-После `query()` в `ctx.query` только объявленные ключи; с `default()` отсутствующие параметры в типах обязательны (page всегда number). С `optional()` — `undefined`. Без `query()` в mount — широкий `ctx.request.query`, не доверяй как проверенным данным. Ошибка валидации — **400**, action не вызывается.
+После `query()` в `ctx.query` только объявленные ключи; с `default()` отсутствующие параметры в типах обязательны (page всегда number). С `optional()` — `undefined`. Без `query()` в mount — широкий `ctx.request.query`, не доверяй как проверенным данным. Ошибка валидации — **422**, action не вызывается.
 
 Не пиши в action `Number(ctx.request.query.page)` — оторвёшься от OpenAPI, формата ошибок и автоматического сужения типов.
 

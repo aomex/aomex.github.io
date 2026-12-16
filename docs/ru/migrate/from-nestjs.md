@@ -338,7 +338,7 @@ Interceptor, меняющий запрос/ответ, — обычный `middl
 
 ## Валидация: DTO → schema
 
-DTO-классы Nest соответствуют **файлам schema** aomex: `CreateUserDto` → таблица полей через `schema({ … })` в `src/schemas/`, затем в `query()` / `body()` / `params()`. Сам `ValidationPipe` переносить не нужно — валидаторы в mount проверяют заранее, при ошибке автоматически **400**.
+DTO-классы Nest соответствуют **файлам schema** aomex: `CreateUserDto` → таблица полей через `schema({ … })` в `src/schemas/`, затем в `query()` / `body()` / `params()`. Сам `ValidationPipe` переносить не нужно — валидаторы в mount проверяют заранее, при ошибке автоматически **422**.
 
 Nest + class-validator:
 

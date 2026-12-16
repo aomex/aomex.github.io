@@ -129,7 +129,7 @@ router.post('/users', {
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     const user = await createUser(ctx.body);
@@ -210,10 +210,10 @@ router.get('/users', {
 });
 ```
 
-錯誤狀態要進 OpenAPI，須在這裡顯式宣告。只掛校驗類 400、不寫欄位形狀時，正文常跟全域性 formatError 對齊（formatError 本身不寫文件槽，由本條 `response()` 借用；僅 **4xx / 5xx** 會借；成功碼不寫 content 時不會掛上錯誤信封）：
+錯誤狀態要進 OpenAPI，須在這裡顯式宣告。只掛校驗類 422、不寫欄位形狀時，正文常跟全域性 formatError 對齊（formatError 本身不寫文件槽，由本條 `response()` 借用；僅 **4xx / 5xx** 會借；成功碼不寫 content 時不會掛上錯誤信封）：
 
 ```typescript
-response({ statusCode: 400 }),
+response({ statusCode: 422 }),
 ```
 
 SSE 出口用 `contentType: 'sse'`（或 `text/event-stream`），`content` 寫成**事件名 → data 規則**，會收窄 `ctx.sse().send`；細節與完整 demo 見 [服務端推送 SSE](/zh-TW/web/sse)。
@@ -253,7 +253,7 @@ router.get('/report.pdf', {
 
 文件頁、裸 OpenAPI JSON 這類基礎設施出口，也可在 action 裡設 `ctx.response.skipEnvelope = true`（無條件跳過本次）。業務路由優先用上面的選項，避免文件漏記。
 
-不掛 response() 也能 ctx.send；上線前補上成功態和常見的 400/404，避免 OpenAPI 和型別裡響應是空洞。宣告 200 卻在 action 裡 `send(201)` 會直接型別報錯——改狀態碼或改 response() 宣告。
+不掛 response() 也能 ctx.send；上線前補上成功態和常見的 422/404，避免 OpenAPI 和型別裡響應是空洞。宣告 200 卻在 action 裡 `send(201)` 會直接型別報錯——改狀態碼或改 response() 宣告。
 
 ## 下一步
 

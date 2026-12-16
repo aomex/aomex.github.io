@@ -91,6 +91,6 @@ rule.array(rule.string()).forceToArray('block');
 // 'news' → ['news']
 ```
 
-query 配列で forceToArray を忘れると、単一値と複数値で形が揃わず 400 になりやすい。
+query 配列で forceToArray を忘れると、単一値と複数値で形が揃わず 422 になりやすい。
 
 共通チェーンは [共通チェーン](../chain)；[tuple](./tuple)、[object](./object)、[string](./string)、[int](./int)。

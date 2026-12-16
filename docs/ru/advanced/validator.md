@@ -42,7 +42,7 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 }
 ```
 
-`ValidateResult.accept(value)` — прохождение; **именно это значение** идёт дальше (можно нормализовать). Строка в `deny` попадает в envelope 400.
+`ValidateResult.accept(value)` — прохождение; **именно это значение** идёт дальше (можно нормализовать). Строка в `deny` попадает в envelope 422.
 
 Проверьте без HTTP через [ручную валидацию](/ru/validators/validate):
 
@@ -173,7 +173,7 @@ router.post('/staff', {
 });
 ```
 
-Проверка: валидный номер доходит до action; `employeeId=abc` → 400, текст из вашего `deny`.
+Проверка: валидный номер доходит до action; `employeeId=abc` → 422, текст из вашего `deny`.
 
 ## Шаг 6 (опционально): свой метод цепочки
 

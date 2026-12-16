@@ -90,6 +90,6 @@ rule.array(rule.string()).forceToArray('block');
 // 'news' → ['news']
 ```
 
-query 陣列忘了 forceToArray 時，單值和多值形態不一致容易 400。
+query 陣列忘了 forceToArray 時，單值和多值形態不一致容易 422。
 
 通用鏈見 [通用鏈式](../chain)；[tuple](./tuple)、[object](./object)、[string](./string)、[int](./int)。

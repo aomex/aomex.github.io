@@ -338,7 +338,7 @@ Interceptor 改请求/响应仍用普通 `middleware.web`。自写中间件与 O
 
 ## 校验：DTO → schema
 
-Nest 的 DTO 类对到 aomex 的 **schema 文件**：`CreateUserDto` → `src/schemas/` 里用 `schema({ … })` 导出的字段表，再挂进 `query()` / `body()` / `params()`。`ValidationPipe` 本身不必迁——mount 上的验证器会先验，失败自动 **400**。
+Nest 的 DTO 类对到 aomex 的 **schema 文件**：`CreateUserDto` → `src/schemas/` 里用 `schema({ … })` 导出的字段表，再挂进 `query()` / `body()` / `params()`。`ValidationPipe` 本身不必迁——mount 上的验证器会先验，失败自动 **422**。
 
 Nest + class-validator：
 

@@ -62,7 +62,8 @@ rule.array({ sku: rule.string(), qty: rule.int() }).unique('sku');
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.array(rule.string()).unique((s) => { // [!code highlight]
+rule.array(rule.string()).unique((s) => {
+  // [!code highlight]
   return s.toLowerCase();
 });
 // ['Ada', 'ada'] → 失败
@@ -90,6 +91,6 @@ rule.array(rule.string()).forceToArray('block');
 // 'news' → ['news']
 ```
 
-query 数组忘了 forceToArray 时，单值和多值形态不一致容易 400。
+query 数组忘了 forceToArray 时，单值和多值形态不一致容易 422。
 
 通用链见 [通用链式](../chain)；[tuple](./tuple)、[object](./object)、[string](./string)、[int](./int)。

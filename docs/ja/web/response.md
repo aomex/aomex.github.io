@@ -129,7 +129,7 @@ router.post('/users', {
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     const user = await createUser(ctx.body);
@@ -210,10 +210,10 @@ router.get('/users', {
 });
 ```
 
-エラー状態を OpenAPI に載せるには、ここで明示宣言する。検証系 400 だけ掛け、フィールド形状を書かないとき、本文は多くグローバル `formatError` に揃う（`formatError` 自体はドキュメント槽を書かず、この `response()` が借用；**4xx / 5xx** のみ借りる；成功コードで `content` なしではエラー封筒を付けない）：
+エラー状態を OpenAPI に載せるには、ここで明示宣言する。検証系 422 だけ掛け、フィールド形状を書かないとき、本文は多くグローバル `formatError` に揃う（`formatError` 自体はドキュメント槽を書かず、この `response()` が借用；**4xx / 5xx** のみ借りる；成功コードで `content` なしではエラー封筒を付けない）：
 
 ```typescript
-response({ statusCode: 400 }),
+response({ statusCode: 422 }),
 ```
 
 SSE 出口は `contentType: 'sse'`（または `text/event-stream`）にし、`content` を**イベント名 → data 規則**として `ctx.sse().send` を狭める。詳細と完全な demo は [サーバープッシュ SSE](/ja/web/sse)。
@@ -253,7 +253,7 @@ router.get('/report.pdf', {
 
 ドキュメントページ、裸の OpenAPI JSON といったインフラ出口は、action で `ctx.response.skipEnvelope = true`（今回の書き出しを無条件スキップ）も使える。業務ルートは上のオプションを優先し、ドキュメント漏れを避ける。
 
-`response()` なしでも `ctx.send` は可能。本番前に成功態とよくある 400/404 を足し、OpenAPI と型のレスポンスが空洞にならないように。200 を宣言して action が `send(201)` すると型エラー——ステータスか `response()` 宣言を直す。
+`response()` なしでも `ctx.send` は可能。本番前に成功態とよくある 422/404 を足し、OpenAPI と型のレスポンスが空洞にならないように。200 を宣言して action が `send(201)` すると型エラー——ステータスか `response()` 宣言を直す。
 
 ## 次のステップ
 

@@ -302,7 +302,7 @@ export const withRequestId = middleware.web<{
 | `reply.code(404).send(...)` | `ctx.throw(404, '…')`                       |
 | `reply.redirect('/x')`      | `ctx.redirect('/x')`                        |
 | `setErrorHandler`           | `formatError`                               |
-| 検証エラーの既定形          | フレームワーク 400；対外封筒は formatError / language |
+| 検証エラーの既定形          | フレームワーク 422；対外封筒は formatError / language |
 
 ```typescript
 import { rule } from '@aomex/common';

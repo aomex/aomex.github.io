@@ -153,6 +153,6 @@ router.get('/me', {
 
 ## Дальше
 
-- Валидация и тексты 400: [тело запроса](/ru/web/body), [query string](/ru/web/query)
+- Валидация и тексты 422: [тело запроса](/ru/web/body), [query string](/ru/web/query)
 - Auth middleware: [единая точка Auth](/ru/plugins/auth)
 - Хуки OpenAPI / Help: [пользовательский middleware](/ru/advanced/middleware)

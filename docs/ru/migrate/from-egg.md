@@ -307,7 +307,7 @@ exports.index = async (ctx) => {
 };
 ```
 
-В aomex правила в mount; при ошибке автоматически 400:
+В aomex правила в mount; при ошибке автоматически **422**:
 
 ```typescript
 import { rule } from '@aomex/common';

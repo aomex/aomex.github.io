@@ -348,7 +348,7 @@ router.get('/users/:id(\\d+)', { // [!code focus:5]
 });
 ```
 
-`/users/12` matches; `/users/ab` → **404** (never reaches the action, so no params **400**). Regex only decides route match; business rules (`min(1)`, UUID shape) still belong in `params()`.
+`/users/12` matches; `/users/ab` → **404** (never reaches the action, so no params **422**). Regex only decides route match; business rules (`min(1)`, UUID shape) still belong in `params()`.
 
 You can split multiple named parameters in one segment—for example file name and extension—**the last parameter eats the remainder** (including inner `.`):
 

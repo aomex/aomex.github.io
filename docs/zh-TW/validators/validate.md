@@ -17,7 +17,7 @@ const user = await validate(input, createUserSchema); // [!code highlight]
 // 失败：抛错（默认行为）
 ```
 
-路由裡 `mount: [body(createUserSchema)]` 等價於這種「不過關就中斷」的姿勢，只是錯誤會被收成 HTTP 400。
+路由裡 `mount: [body(createUserSchema)]` 等價於這種「不過關就中斷」的姿勢，只是錯誤會被收成 HTTP 422。
 
 validate 只管形狀；庫存、許可權、重複註冊仍在 service / action。
 
@@ -60,7 +60,7 @@ if (result.errors === null) {
 
 **HTTP 入口**用 body / query / params；**讀配置檔案、跑 Cron 前檢查、單測造資料**用 validate。規則都活在 `src/schemas/` 裡。
 
-Web API 裡到處手寫 validate 再自己 throw(400) 既重複又讓 OpenAPI 不整齊——能掛中介軟體就掛。
+Web API 裡到處手寫 validate 再自己 throw(422) 既重複又讓 OpenAPI 不整齊——能掛中介軟體就掛。
 
 ## 下一步
 

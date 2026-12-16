@@ -17,7 +17,7 @@ const user = await validate(input, createUserSchema); // [!code highlight]
 // Провал: throw (по умолчанию)
 ```
 
-`mount: [body(createUserSchema)]` на роуте — то же «не прошёл — стоп», но ошибка упакована в HTTP 400.
+`mount: [body(createUserSchema)]` на роуте — то же «не прошёл — стоп», но ошибка упакована в HTTP 422.
 
 validate — только форма; остатки, права, дубликаты — в service / action.
 
@@ -60,7 +60,7 @@ if (result.errors === null) {
 
 **HTTP** — body / query / params; **чтение конфига, проверка перед Cron, тестовые данные** — validate. Правила живут в `src/schemas/`.
 
-validate + throw(400) по всему Web API дублирует код и ломает OpenAPI — вешайте middleware, где можно.
+validate + throw(422) по всему Web API дублирует код и ломает OpenAPI — вешайте middleware, где можно.
 
 ## Дальше
 

@@ -4,7 +4,7 @@ outline: deep
 
 # 請求實體
 
-給 POST / PUT / PATCH，以及帶請求體的 [HTTP QUERY](/zh-TW/web/router#http-方法) 寫清 JSON 或表單正文：在 mount 裡掛 body()，用驗證器描述欄位。過關後 ctx.body 型別收窄；形狀不對 **400**，包太大 **413**（在 [Web 應用入口](/zh-TW/web/) 調 body.payload / body.formData）。QUERY 缺少 `Content-Type` 也會 **400**（RFC 10008）。
+給 POST / PUT / PATCH，以及帶請求體的 [HTTP QUERY](/zh-TW/web/router#http-方法) 寫清 JSON 或表單正文：在 mount 裡掛 body()，用驗證器描述欄位。過關後 ctx.body 型別收窄；欄位形狀不對 **422**，包太大 **413**（在 [Web 應用入口](/zh-TW/web/) 調 body.payload / body.formData）。上傳解析失敗時，formidable 給出的客戶端狀態碼（常見 400 / 413）會原樣透傳，與欄位校驗的 422 分開。QUERY 缺少 `Content-Type` 也會 **400**（RFC 10008）。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -69,7 +69,7 @@ router.post('/batch-delete', {
 
 ## oneOf 互斥形狀
 
-同一 URL 可能收到多種「按 `type` 分支」的 JSON，但任意時刻只能匹配其中一種。`rule.oneOf([...])` 讓校驗器依次嘗試，恰好一種過線才算合法；兩種都能過或都不達標會 **400**。
+同一 URL 可能收到多種「按 `type` 分支」的 JSON，但任意時刻只能匹配其中一種。`rule.oneOf([...])` 讓校驗器依次嘗試，恰好一種過線才算合法；兩種都能過或都不達標會 **422**。
 
 ```typescript
 router.post('/events', { // [!code focus:13]

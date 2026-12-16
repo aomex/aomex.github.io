@@ -4,7 +4,7 @@ outline: deep
 
 # 请求实体
 
-给 POST / PUT / PATCH，以及带请求体的 [HTTP QUERY](/zh/web/router#http-方法) 写清 JSON 或表单正文：在 mount 里挂 body()，用验证器描述字段。过关后 ctx.body 类型收窄；形状不对 **400**，包太大 **413**（在 [Web 应用入口](/zh/web/) 调 body.payload / body.formData）。QUERY 缺少 `Content-Type` 也会 **400**（RFC 10008）。
+给 POST / PUT / PATCH，以及带请求体的 [HTTP QUERY](/zh/web/router#http-方法) 写清 JSON 或表单正文：在 mount 里挂 body()，用验证器描述字段。过关后 ctx.body 类型收窄；字段形状不对 **422**，包太大 **413**（在 [Web 应用入口](/zh/web/) 调 body.payload / body.formData）。上传解析失败时，formidable 给出的客户端状态码（常见 400 / 413）会原样透传，与字段校验的 422 分开。QUERY 缺少 `Content-Type` 也会 **400**（RFC 10008）。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -72,7 +72,7 @@ router.post('/batch-delete', {
 
 ## oneOf 互斥形状
 
-同一 URL 可能收到多种「按 `type` 分支」的 JSON，但任意时刻只能匹配其中一种。`rule.oneOf([...])` 让校验器依次尝试，恰好一种过线才算合法；两种都能过或都不达标会 **400**。
+同一 URL 可能收到多种「按 `type` 分支」的 JSON，但任意时刻只能匹配其中一种。`rule.oneOf([...])` 让校验器依次尝试，恰好一种过线才算合法；两种都能过或都不达标会 **422**。
 
 ```typescript
 router.post('/events', {

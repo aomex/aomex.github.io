@@ -302,7 +302,7 @@ Reusable `fastify-plugin` capabilities become project `src/middlewares` or a sta
 | `reply.code(404).send(...)` | `ctx.throw(404, '…')`                       |
 | `reply.redirect('/x')`      | `ctx.redirect('/x')`                        |
 | `setErrorHandler`           | `formatError`                               |
-| Default validation error shape | Framework 400; outward envelope via formatError / language |
+| Default validation error shape | Framework **422**; outward envelope via formatError / language |
 
 ```typescript
 import { rule } from '@aomex/common';

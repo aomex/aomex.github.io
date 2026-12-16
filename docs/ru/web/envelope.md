@@ -139,7 +139,7 @@ router.get('/export.csv', {
       content: rule.string(),
       skipEnvelope: true, // [!code highlight]
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     ctx.send(await buildCsv());
@@ -147,7 +147,7 @@ router.get('/export.csv', {
 });
 ```
 
-Здесь успех 200 — голый CSV; 400 при валидации — общая оболочка (через formatError в payload).
+Здесь успех 200 — голый CSV; 422 при валидации — общая оболочка (через formatError в payload).
 
 Несколько `response()` на маршруте — у каждого свой `skipEnvelope`.
 

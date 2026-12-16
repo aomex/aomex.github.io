@@ -144,7 +144,7 @@ export const listQuerySchema = schema({
 
 page / pageSize に default あり：クライアント省略可。ログの「未传」は default 表示。
 
-Web ルートでは body / query を掛けられるなら手書き validate + 自前 400 を避ける——型とエラー envelope が揃う。
+Web ルートでは body / query を掛けられるなら手書き validate + 自前 422 を避ける——型とエラー envelope が揃う。
 
 エラーメッセージの言語はアプリ `language` に従う。[Web](/ja/web/#language) · [Console](/ja/console/#language)。
 

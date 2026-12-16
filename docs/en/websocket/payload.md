@@ -4,7 +4,7 @@ outline: deep
 
 # Inbound payload
 
-The `data` clients send with an event is untrusted by default. Mount `payload()` on the event’s mount and declare fields with the [validators](/en/validators/) you already know; after it passes, use `ctx.payload` with narrowed types. On failure the framework pushes `{ event: 'error', data: { message } }` to **this** connection and **does not** enter `action`—same idea as HTTP body validation returning 400 without running the route.
+The `data` clients send with an event is untrusted by default. Mount `payload()` on the event’s mount and declare fields with the [validators](/en/validators/) you already know; after it passes, use `ctx.payload` with narrowed types. On failure the framework pushes `{ event: 'error', data: { message } }` to **this** connection and **does not** enter `action`—same idea as HTTP body validation returning **422** without running the route.
 
 Start with a chat inbound:
 

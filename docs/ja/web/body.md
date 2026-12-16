@@ -4,7 +4,7 @@ outline: deep
 
 # リクエストボディ
 
-POST / PUT / PATCH、およびボディ付き [HTTP QUERY](/ja/web/router#http-メソッド) の JSON やフォーム本文を定義する：`mount` に `body()` を掛け、バリデータでフィールドを記述する。通過後は `ctx.body` の型が絞られる。形状が合わなければ **400**、サイズ超過なら **413**（[Web アプリ入口](/ja/web/) の `body.payload` / `body.formData` を参照）。QUERY に `Content-Type` が無いときも **400**（RFC 10008）。
+POST / PUT / PATCH、およびボディ付き [HTTP QUERY](/ja/web/router#http-メソッド) の JSON やフォーム本文を定義する：`mount` に `body()` を掛け、バリデータでフィールドを記述する。通過後は `ctx.body` の型が絞られる。フィールド形状が合わなければ **422**、サイズ超過なら **413**（[Web アプリ入口](/ja/web/) の `body.payload` / `body.formData` を参照）。アップロード解析失敗時は formidable のクライアント向けステータス（よく **400** / **413**）をそのまま返し、フィールド検証の **422** とは別。QUERY に `Content-Type` が無いときも **400**（RFC 10008）。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -69,7 +69,7 @@ router.post('/batch-delete', {
 
 ## oneOf で排他的な形状
 
-同一 URL に `type` で分岐する複数 JSON が来るが、常にどれかひとつだけ一致させたいとき、`rule.oneOf([...])` が各候補を順に試し、ちょうど一つだけ通れば合法。二つ通る・どれもダメなら **400**。
+同一 URL に `type` で分岐する複数 JSON が来るが、常にどれかひとつだけ一致させたいとき、`rule.oneOf([...])` が各候補を順に試し、ちょうど一つだけ通れば合法。二つ通る・どれもダメなら **422**。
 
 ```typescript
 router.post('/events', { // [!code focus:13]

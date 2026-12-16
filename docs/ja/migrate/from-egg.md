@@ -307,7 +307,7 @@ exports.index = async (ctx) => {
 };
 ```
 
-aomex ではルールを mount に置き、失敗は自動 400：
+aomex ではルールを mount に置き、失敗は自動 422：
 
 ```typescript
 import { rule } from '@aomex/common';

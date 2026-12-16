@@ -4,7 +4,7 @@ outline: deep
 
 # 查询字符串
 
-给 GET（或带 querystring 的其它动词）接口声明 `?page=1&keyword=` 这类参数：在路由 mount 里挂 `query()`，用 [验证器](/zh/validators/) 约束类型和范围。过关后业务里直接用 ctx.query；不过关自动 **400**，不进 action。
+给 GET（或带 querystring 的其它动词）接口声明 `?page=1&keyword=` 这类参数：在路由 mount 里挂 `query()`，用 [验证器](/zh/validators/) 约束类型和范围。过关后业务里直接用 ctx.query；不过关自动 **422**，不进 action。
 
 本页的 `query()` 是**查询字符串中间件**，不是 HTTP 动词。复杂条件要放请求体、又要保持安全幂等时，用 [路由上的 `router.query`](/zh/web/router#http-方法)（HTTP QUERY）。
 
@@ -33,7 +33,7 @@ router.get('/users', {
 
 请求示例：GET /users?page=2&size=20&keyword=ada。
 
-挂了 query() 后，ctx.query 只含声明过的键；default() 让缺省参数在类型上是必填的数值/字符串（例如 page 始终是 number）。optional() 的字段类型带 undefined。没在 mount 里挂 query() 时，只有 `ctx.request.query` 之类较宽的类型——业务里别直接当可信数据用。校验失败不进 action，响应 **400**。
+挂了 query() 后，ctx.query 只含声明过的键；default() 让缺省参数在类型上是必填的数值/字符串（例如 page 始终是 number）。optional() 的字段类型带 undefined。没在 mount 里挂 query() 时，只有 `ctx.request.query` 之类较宽的类型——业务里别直接当可信数据用。校验失败不进 action，响应 **422**。
 
 别在 action 里手写 `Number(ctx.request.query.page)`——和 OpenAPI、校验错误格式脱节，类型也不会自动收窄。
 
@@ -96,7 +96,7 @@ page: rule.int().min(1).docs({ description: '页码，从 1 起' }),
 大段 JSON 过滤若硬塞 query，URL 会爆、缓存键难管——这类可改 POST + `body()`，接受不能当幂等 GET 缓存的代价。POST 创建却用 query 传大 JSON 同样违背惯例。
 
 ::: tip
-列表页客户端常多传跟踪参数；query 别开得过于 strict 或多余必填，否则 B2B 对接很容易 400。default() 让类型上有默认值，但访问日志里的原始 URL 未必带 ?page=1。
+列表页客户端常多传跟踪参数；query 别开得过于 strict 或多余必填，否则 B2B 对接很容易 422。default() 让类型上有默认值，但访问日志里的原始 URL 未必带 ?page=1。
 :::
 
 ## 下一步

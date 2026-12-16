@@ -121,7 +121,7 @@ When porting middleware or logs, align field names:
 | `req.body`                    | `ctx.body` after `body()`                                                         |
 
 ::: warning
-Without `query()` / `body()` / `params()`, do not treat `ctx.request.*` as already-validated business input—types are wide and you will not get an automatic 400.
+Without `query()` / `body()` / `params()`, do not treat `ctx.request.*` as already-validated business input—types are wide and you will not get an automatic **422**.
 :::
 
 ## Input validation
@@ -145,7 +145,7 @@ app.post('/users', async (req, res) => {
 });
 ```
 
-In aomex, hang rules on the route mount; after they pass, types narrow; failures are automatic **400** and **never enter the action**:
+In aomex, hang rules on the route mount; after they pass, types narrow; failures are automatic **422** and **never enter the action**:
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -332,7 +332,7 @@ In Express 4, async throws often need wrappers or `express-async-errors`, or the
 | Scenario                          | Suggestion                                               |
 | --------------------------------- | -------------------------------------------------------- |
 | Missing resource, insufficient auth | `ctx.throw(404                                 | 403, '…')` |
-| Validation failure                | Leave to `query`/`body`/`params`; no hand-written 400    |
+| Validation failure                | Leave to `query`/`body`/`params`; no hand-written **422**    |
 | Programming bugs, driver errors   | Throw Error; framework logs 5xx—do not return stacks to clients |
 
 ## Static files and CORS

@@ -9,7 +9,8 @@ import { middleware } from '@aomex/common';
 
 export const withRequestId = middleware.mixin<{
   readonly requestId: string;
-}>(async (ctx, next) => { // [!code highlight]
+}>(async (ctx, next) => {
+  // [!code highlight]
   ctx.requestId = crypto.randomUUID();
   await next();
 });
@@ -25,7 +26,8 @@ export const withRequestId = middleware.mixin<{
 import { logger } from '@/services/logger.service';
 
 // action 里
-async (ctx) => { // [!code highlight]
+async (ctx) => {
+  // [!code highlight]
   logger.info(`请求 ${ctx.requestId}`);
   return { ok: true };
 };
@@ -47,7 +49,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:2]
+  mount: [
+    // [!code focus:2]
     withRequestId, // [!code highlight]
     routers('./src/routers'),
   ],
@@ -77,9 +80,11 @@ new Router({ prefix: '/admin', mount: [auth.authenticate('bearer')] });
 import { rule } from '@aomex/common';
 import { body } from '@aomex/web';
 
-router.post('/login', { // [!code focus:11]
+router.post('/login', {
+  // [!code focus:11]
   mount: [
-    body({ // [!code highlight]
+    body({
+      // [!code highlight]
       email: rule.email(),
       password: rule.string(),
     }),
@@ -97,7 +102,8 @@ router.post('/login', { // [!code focus:11]
 可以传**函数**（按请求动态判断），也可以直接传 **`boolean`**（编译期就能定死要不要跳）：
 
 ```typescript
-const authMaybe = auth.authenticate('bearer').skip((ctx) => { // [!code highlight]
+const authMaybe = auth.authenticate('bearer').skip((ctx) => {
+  // [!code highlight]
   return ctx.request.pathname === '/health';
 });
 
@@ -127,11 +133,14 @@ const withUser = middleware.web<{ userId: number }>(async (ctx, next) => {
 });
 
 // 假定上游已挂 withUser：这里能补全 ctx.userId，但不会再跑一遍 withUser
-export const loadProfile = middleware.dependsOn(withUser).web(async (ctx, next) => { // [!code highlight]
-  const profile = await services.user.getProfile(ctx.userId);
-  ctx.send(profile);
-  await next();
-});
+export const loadProfile = middleware
+  .dependsOn(withUser)
+  .web(async (ctx, next) => {
+    // [!code highlight]
+    const profile = await services.user.getProfile(ctx.userId);
+    ctx.send(profile);
+    await next();
+  });
 ```
 
 挂载时仍要把上游放在前面：
@@ -153,6 +162,6 @@ router.get('/me', {
 
 ## 下一步
 
-- 校验与 400 文案：[请求实体](/zh/web/body)、[查询字符串](/zh/web/query)
+- 校验与 422 文案：[请求实体](/zh/web/body)、[查询字符串](/zh/web/query)
 - 鉴权中间件：[统一入口 Auth](/zh/plugins/auth)
 - OpenAPI / Help 钩子：[自定义中间件](/zh/advanced/middleware)

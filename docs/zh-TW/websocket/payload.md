@@ -4,7 +4,7 @@ outline: deep
 
 # 入站 payload
 
-客戶端隨事件帶來的 `data`，預設是不可信的。在事件的 mount 裡掛上 `payload()`，用你已經熟悉的 [驗證器](/zh-TW/validators/) 宣告欄位；過關後業務裡直接用 `ctx.payload`，型別也是收窄過的。不過關時框架會向**當前這條連線**推一條 `{ event: 'error', data: { message } }`，**不會**進 `action`——和 HTTP 上 body 校驗失敗返回 400、不進路由是同一個思路。
+客戶端隨事件帶來的 `data`，預設是不可信的。在事件的 mount 裡掛上 `payload()`，用你已經熟悉的 [驗證器](/zh-TW/validators/) 宣告欄位；過關後業務裡直接用 `ctx.payload`，型別也是收窄過的。不過關時框架會向**當前這條連線**推一條 `{ event: 'error', data: { message } }`，**不會**進 `action`——和 HTTP 上 body 校驗失敗返回 422、不進路由是同一個思路。
 
 先寫一條聊天入站：
 

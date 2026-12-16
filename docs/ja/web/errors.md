@@ -36,7 +36,7 @@ new WebApp({
 
 handler の戻り値は `content` の形に合わせる。`ctx.throw(403, { code: 'FORBIDDEN' })` では業務コードは多く `err.code`、文言はサニタイズ済み `err.message`。`statusCodes` を省略すると、この層が**すべて**の 4xx / 5xx を扱う。
 
-OpenAPI では、`formatError` は **`responses` のドキュメント槽を自分では書かない**——一時的な規約キーだけを掛け、ルートの `response({ statusCode: 4xx/5xx })`（および認証ミドルウェアが宣言する 401 / 403）が `content` を省略したときにエラー形状をまるごと借りられるようにする。**エラー状態コードは `response()`（または認証）で明示宣言しないとドキュメントに出ない**；`formatError` だけ掛け、ルートで 400 を宣言しなければ、生成される operation にエラー応答は勝手には載らない。**2xx / 3xx**（例: 204）は借りない。`formatError` をネストしたとき、内側は `postMethod` のあと外側のキーを戻し、永続的に上書きしない。`formatError` なしではクライアントはフレームワーク既定のプレーンテキストエラー。
+OpenAPI では、`formatError` は **`responses` のドキュメント槽を自分では書かない**——一時的な規約キーだけを掛け、ルートの `response({ statusCode: 4xx/5xx })`（および認証ミドルウェアが宣言する 401 / 403）が `content` を省略したときにエラー形状をまるごと借りられるようにする。**エラー状態コードは `response()`（または認証）で明示宣言しないとドキュメントに出ない**；`formatError` だけ掛け、ルートで 422 を宣言しなければ、生成される operation にエラー応答は勝手には載らない。**2xx / 3xx**（例: 204）は借りない。`formatError` をネストしたとき、内側は `postMethod` のあと外側のキーを戻し、永続的に上書きしない。`formatError` なしではクライアントはフレームワーク既定のプレーンテキストエラー。
 
 引き継ぎ時は現在の応答に付いているヘッダーをクリアし、エラーコードに合わせてステータスを付け直して新 body を send する。`err.raw`、スタック、SQL を handler の戻り値に入れない——外部にはサニタイズ済み情報だけ。
 
@@ -75,13 +75,13 @@ const adminRouter = new Router({
 
 ## statusCodes で部分的に引き受け
 
-`statusCodes` は**この層**の `formatError` が扱う HTTP ステータスコードを限定する（よく 400、422 など検証系だけ）。他の 4xx / 5xx は外側 handler へバブル。「検証エラーだけ統一 JSON、業務 403 はグローバルエンベロープ」の分担に向く。
+`statusCodes` は**この層**の `formatError` が扱う HTTP ステータスコードを限定する（よく **422** など検証系だけ；業務で自前の **400** も列挙可）。他の 4xx / 5xx は外側 handler へバブル。「検証エラーだけ統一 JSON、業務 403 はグローバルエンベロープ」の分担に向く。
 
 検証系だけここで、他は外層へ：
 
 ```typescript
 formatError({ // [!code highlight]
-  statusCodes: [400, 422],
+  statusCodes: [422],
   content: {
     code: rule.string(),
     message: rule.string(),

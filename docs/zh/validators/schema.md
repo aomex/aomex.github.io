@@ -10,7 +10,8 @@ outline: deep
 // src/schemas/user.schema.ts
 import { schema, rule, type Validator } from '@aomex/common';
 
-export const userSchema = schema({ // [!code highlight]
+export const userSchema = schema({
+  // [!code highlight]
   id: rule.int(),
   name: rule.string().trim().length({ min: 1 }),
   email: rule.email(),
@@ -43,16 +44,16 @@ router.post('/register', {
 - partial() 后各字段变可选；无参 partial() 若 schema 里有人挂了 transform，类型上可能直接不让你调——改用具名 partial('name', 'bio')。
 - required() 反向收紧；字段上已有 default 的，收紧后缺省仍走默认。
 
-| 方法 | 什么时候用 |
-| --- | --- |
-| `schema({ ... })` | 第一次收成单元 |
-| `asName('User')` | OpenAPI `components.schemas` 里要 `$ref` |
-| `pick('email', 'password')` | 登录只要两字段 |
-| `omit('password')` | 对外 DTO、注册不让传 `id` |
-| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | 注册在账号基础上加字段 |
-| `extend('name', (v) => v.trim())` | 在已有字段上链式改写（trim / optional / 换成别的验证器） |
-| `partial()` / `partial('name')` | PATCH、`PATCH` 草稿 |
-| `required()` / `required('name')` | 草稿变正式提交 |
+| 方法                                                          | 什么时候用                                               |
+| ------------------------------------------------------------- | -------------------------------------------------------- |
+| `schema({ ... })`                                             | 第一次收成单元                                           |
+| `asName('User')`                                              | OpenAPI `components.schemas` 里要 `$ref`                 |
+| `pick('email', 'password')`                                   | 登录只要两字段                                           |
+| `omit('password')`                                            | 对外 DTO、注册不让传 `id`                                |
+| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | 注册在账号基础上加字段                                   |
+| `extend('name', (v) => v.trim())`                             | 在已有字段上链式改写（trim / optional / 换成别的验证器） |
+| `partial()` / `partial('name')`                               | PATCH、`PATCH` 草稿                                      |
+| `required()` / `required('name')`                             | 草稿变正式提交                                           |
 
 ### asName(name)
 
@@ -65,7 +66,9 @@ export const userSchema = schema({
   password: rule.string(),
 }).asName('User'); // [!code highlight]
 
-export const publicUserSchema = userSchema.omit('password').asName('PublicUser');
+export const publicUserSchema = userSchema
+  .omit('password')
+  .asName('PublicUser');
 ```
 
 ### pick / omit
@@ -91,7 +94,8 @@ export const accountSchema = schema({
   password: rule.string().length({ min: 8, max: 128 }),
 }).asName('Account');
 
-export const registerSchema = accountSchema.extend({ // [!code highlight]
+export const registerSchema = accountSchema.extend({
+  // [!code highlight]
   nickname: rule.string().trim().length({ min: 1, max: 32 }),
 });
 ```
@@ -101,7 +105,8 @@ export const registerSchema = accountSchema.extend({ // [!code highlight]
 ```typescript
 import { userSchema } from '@/schemas/user.schema';
 
-export const trimmedUserSchema = userSchema.extend('name', (v) => { // [!code focus:3]
+export const trimmedUserSchema = userSchema.extend('name', (v) => {
+  // [!code focus:3]
   return v.trim();
 });
 
@@ -130,7 +135,8 @@ draftSchema.required('name', 'email');
 
 ```typescript
 // src/schemas/list-query.schema.ts
-export const listQuerySchema = schema({ // [!code highlight]
+export const listQuerySchema = schema({
+  // [!code highlight]
   page: rule.int().min(1).default(1),
   pageSize: rule.int().min(1).max(100).default(20),
   q: rule.string().trim().optional(),
@@ -139,8 +145,7 @@ export const listQuerySchema = schema({ // [!code highlight]
 
 page / pageSize 有默认：客户端可省略；日志里「未传」会显示成默认值。
 
-Web 路由里能挂 body / query 就别手写 validate 再自己抛 400——类型和错误信封更统一。
-
+Web 路由里能挂 body / query 就别手写 validate 再自己抛 422——类型和错误信封更统一。
 报错文案语言跟应用 language 走，见 [Web](/zh/web/#language) · [Console](/zh/console/#language)。
 
 ## 下一步

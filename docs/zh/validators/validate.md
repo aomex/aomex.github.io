@@ -17,7 +17,7 @@ const user = await validate(input, createUserSchema); // [!code highlight]
 // 失败：抛错（默认行为）
 ```
 
-路由里 `mount: [body(createUserSchema)]` 等价于这种「不过关就中断」的姿势，只是错误会被收成 HTTP 400。
+路由里 `mount: [body(createUserSchema)]` 等价于这种「不过关就中断」的姿势，只是错误会被收成 HTTP 422。
 
 validate 只管形状；库存、权限、重复注册仍在 service / action。
 
@@ -33,11 +33,11 @@ validate 返回 Promise，漏写 await 会把 Promise 当结果用。
 
 - 失败且 `throwOnError: false` 时，errors 一般是 `string[]`，适合一次性回给表单多项红字。
 
-| 写法 | 什么时候用 |
-| --- | --- |
-| `await validate(input, schema)` | 脚本、单测、中间件——失败就停 |
+| 写法                                               | 什么时候用                           |
+| -------------------------------------------------- | ------------------------------------ |
+| `await validate(input, schema)`                    | 脚本、单测、中间件——失败就停         |
 | `validate(input, schema, { throwOnError: false })` | 管理后台表单，要**全部**错误一起展示 |
-| 同一份 `schema` + `validate` / `body()` | 规则只维护一处 |
+| 同一份 `schema` + `validate` / `body()`            | 规则只维护一处                       |
 
 ### 不抛错：收集全部错误
 
@@ -60,7 +60,7 @@ if (result.errors === null) {
 
 **HTTP 入口**用 body / query / params；**读配置文件、跑 Cron 前检查、单测造数据**用 validate。规则都活在 `src/schemas/` 里。
 
-Web API 里到处手写 validate 再自己 throw(400) 既重复又让 OpenAPI 不整齐——能挂中间件就挂。
+Web API 里到处手写 validate 再自己 throw(422) 既重复又让 OpenAPI 不整齐——能挂中间件就挂。
 
 ## 下一步
 

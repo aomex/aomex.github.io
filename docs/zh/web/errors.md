@@ -36,7 +36,7 @@ new WebApp({
 
 handler 返回值形状要对齐 content；`ctx.throw(403, { code: 'FORBIDDEN' })` 时业务码多在 err.code，文案在已净化的 err.message。省略 statusCodes 时，这一层接管**全部** 4xx / 5xx。
 
-OpenAPI 上，formatError **不会**自己往 `responses` 写文档槽——只挂临时约定键，供路由上的 `response({ statusCode: 4xx/5xx })`（以及鉴权中间件声明的 401 / 403）在没写 `content` 时整份借用错误形状。**错误状态码要进文档，须由 `response()`（或鉴权）显式声明**；只挂 formatError、路由不声明 400，生成出来的 operation 里不会凭空出现错误响应。**2xx / 3xx**（如 204）不会借用。嵌套多层 formatError 时，内层写完约定键后会还给外层，互不永久覆盖。不挂 formatError 时，客户端仍是框架默认的纯文本错误。
+OpenAPI 上，formatError **不会**自己往 `responses` 写文档槽——只挂临时约定键，供路由上的 `response({ statusCode: 4xx/5xx })`（以及鉴权中间件声明的 401 / 403）在没写 `content` 时整份借用错误形状。**错误状态码要进文档，须由 `response()`（或鉴权）显式声明**；只挂 formatError、路由不声明 422，生成出来的 operation 里不会凭空出现错误响应。**2xx / 3xx**（如 204）不会借用。嵌套多层 formatError 时，内层写完约定键后会还给外层，互不永久覆盖。不挂 formatError 时，客户端仍是框架默认的纯文本错误。
 
 接手时一般会清掉当前响应上已有的头，再按错误码重设状态并 send 新 body。别把 err.raw、堆栈、SQL 写进 handler 返回值——对外只给净化后的信息。
 
@@ -75,13 +75,13 @@ const adminRouter = new Router({
 
 ## statusCodes 局部接管
 
-`statusCodes` 限定**这一层** formatError 只处理列出的 HTTP 状态码（常见只包 400、422 等校验类）。其它 4xx / 5xx 继续冒泡到外层 handler，适合「校验错误统一 JSON、业务 403 仍走全局信封」的分工。
+`statusCodes` 限定**这一层** formatError 只处理列出的 HTTP 状态码（常见只包 **422** 等校验类；业务里自抛的 400 也可列入）。其它 4xx / 5xx 继续冒泡到外层 handler，适合「校验错误统一 JSON、业务 403 仍走全局信封」的分工。
 
 只想管校验类错误，其它码交给外层：
 
 ```typescript
 formatError({ // [!code highlight]
-  statusCodes: [400, 422],
+  statusCodes: [422],
   content: {
     code: rule.string(),
     message: rule.string(),

@@ -137,7 +137,7 @@ router.get('/export.csv', { // [!code focus:14]
       content: rule.string(),
       skipEnvelope: true, // [!code highlight]
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     ctx.send(await buildCsv());
@@ -145,7 +145,7 @@ router.get('/export.csv', { // [!code focus:14]
 });
 ```
 
-上面這條：成功 200 是裸 CSV；校驗失敗的 400 仍走全站外殼（再經 formatError 進 payload）。
+上面這條：成功 200 是裸 CSV；校驗失敗的 422 仍走全站外殼（再經 formatError 進 payload）。
 
 同一路由可多次掛 `response()`，各自決定要不要 `skipEnvelope`——例如成功套殼、錯誤裸出，或反過來。
 

@@ -4,7 +4,7 @@ outline: deep
 
 # クエリ文字列
 
-GET（や querystring 付きの他動詞）向けに `?page=1&keyword=` を宣言する：ルート `mount` に `query()`、[バリデータ](/ja/validators/) で型と範囲を縛る。通過後は `ctx.query`；失敗は自動 **400**、action に入らない。
+GET（や querystring 付きの他動詞）向けに `?page=1&keyword=` を宣言する：ルート `mount` に `query()`、[バリデータ](/ja/validators/) で型と範囲を縛る。通過後は `ctx.query`；失敗は自動 **422**、action に入らない。
 
 本ページの `query()` は**クエリ文字列ミドルウェア**であり、HTTP 動詞ではない。条件をボディに載せつつ安全・冪等にしたいときは [ルートの `router.query`](/ja/web/router#http-メソッド)（HTTP QUERY）を使う。
 
@@ -33,7 +33,7 @@ router.get('/users', {
 
 例：GET /users?page=2&size=20&keyword=ada。
 
-`query()` 後、`ctx.query` は宣言したキーのみ。`default()` なら欠損でも型上は必須の数値/文字列（page は常に number）。`optional()` は `undefined` を含む。`mount` に `query()` がなければ `ctx.request.query` など広い型だけ——業務の信頼入力にしない。検証失敗は action 不入り **400**。
+`query()` 後、`ctx.query` は宣言したキーのみ。`default()` なら欠損でも型上は必須の数値/文字列（page は常に number）。`optional()` は `undefined` を含む。`mount` に `query()` がなければ `ctx.request.query` など広い型だけ——業務の信頼入力にしない。検証失敗は action 不入り **422**。
 
 action で `Number(ctx.request.query.page)` を手書きしない——OpenAPI・検証エラー形式から外れ、型も絞られない。
 
@@ -96,7 +96,7 @@ page: rule.int().min(1).docs({ description: 'ページ番号（1 から）' }),
 大きな JSON フィルタを query に押し込むと URL が膨らみキャッシュキーが厄介——POST + `body()` に移すなら冪等 GET キャッシュは諦める。作成 POST なのに query に大 JSON は慣例にも反する。
 
 ::: tip
-リスト画面のクライアントは追跡用パラメータを余計に送ることが多い。query を過度に strict にしたり余計な必須を足すと B2B 連携で 400 になりやすい。`default()` は型上デフォルトがあるが、アクセスログの生 URL に `?page=1` があるとは限らない。
+リスト画面のクライアントは追跡用パラメータを余計に送ることが多い。query を過度に strict にしたり余計な必須を足すと B2B 連携で 422 になりやすい。`default()` は型上デフォルトがあるが、アクセスログの生 URL に `?page=1` があるとは限らない。
 :::
 
 ## 次のステップ

@@ -14,7 +14,7 @@ pnpm add @aomex/access-log
 
 ## 挂在 routers 之前
 
-把 `httpAccessLog()` 放在 `routers` **之前**。请求走完整条洋葱后打一行；404、校验 400 也会记。挂太靠后，耗时和早退路径会对不齐你想要的「全站审计」。
+把 `httpAccessLog()` 放在 `routers` **之前**。请求走完整条洋葱后打一行；404、校验 422 也会记。挂太靠后，耗时和早退路径会对不齐你想要的「全站审计」。
 
 ```typescript
 import { httpAccessLog } from '@aomex/access-log';
@@ -25,7 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:4]
+  mount: [
+    // [!code focus:4]
     httpAccessLog(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -78,7 +79,8 @@ httpAccessLog({ disabled: true });
 ```typescript
 httpAccessLog({
   format: `${HttpAccessLogToken.method} ${HttpAccessLogToken.url} [userId] ${HttpAccessLogToken.statusCode}`,
-  customTokens: { // [!code highlight]
+  customTokens: {
+    // [!code highlight]
     userId: (ctx) => {
       return String(ctx.auth?.bearer?.data?.userId ?? '-');
     },

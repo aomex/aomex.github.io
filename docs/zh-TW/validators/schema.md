@@ -139,7 +139,7 @@ export const listQuerySchema = schema({ // [!code highlight]
 
 page / pageSize 有預設：客戶端可省略；日誌裡「未傳」會顯示成預設值。
 
-Web 路由裡能掛 body / query 就別手寫 validate 再自己拋 400——型別和錯誤信封更統一。
+Web 路由裡能掛 body / query 就別手寫 validate 再自己拋 422——型別和錯誤信封更統一。
 
 報錯文案語言跟應用 language 走，見 [Web](/zh-TW/web/#language) · [Console](/zh-TW/console/#language)。
 

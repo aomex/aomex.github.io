@@ -36,7 +36,7 @@ new WebApp({
 
 handler 返回值形狀要對齊 content；`ctx.throw(403, { code: 'FORBIDDEN' })` 時業務碼多在 err.code，文案在已淨化的 err.message。省略 statusCodes 時，這一層接管**全部** 4xx / 5xx。
 
-OpenAPI 上，formatError **不會**自己往 `responses` 寫文件槽——只掛臨時約定鍵，供路由上的 `response({ statusCode: 4xx/5xx })`（以及鑑權中介軟體宣告的 401 / 403）在沒寫 `content` 時整份借用錯誤形狀。**錯誤狀態碼要進文件，須由 `response()`（或鑑權）顯式宣告**；只掛 formatError、路由不宣告 400，產生出來的 operation 裡不會憑空出現錯誤響應。**2xx / 3xx**（如 204）不會借用。巢狀多層 formatError 時，內層寫完約定鍵後會還給外層，互不永久覆蓋。不掛 formatError 時，客戶端仍是框架預設的純文本錯誤。
+OpenAPI 上，formatError **不會**自己往 `responses` 寫文件槽——只掛臨時約定鍵，供路由上的 `response({ statusCode: 4xx/5xx })`（以及鑑權中介軟體宣告的 401 / 403）在沒寫 `content` 時整份借用錯誤形狀。**錯誤狀態碼要進文件，須由 `response()`（或鑑權）顯式宣告**；只掛 formatError、路由不宣告 422，產生出來的 operation 裡不會憑空出現錯誤響應。**2xx / 3xx**（如 204）不會借用。巢狀多層 formatError 時，內層寫完約定鍵後會還給外層，互不永久覆蓋。不掛 formatError 時，客戶端仍是框架預設的純文本錯誤。
 
 接手時一般會清掉當前響應上已有的頭，再按錯誤碼重設狀態並 send 新 body。別把 err.raw、堆疊、SQL 寫進 handler 返回值——對外只給淨化後的資訊。
 
@@ -75,13 +75,13 @@ const adminRouter = new Router({
 
 ## statusCodes 區域性接管
 
-`statusCodes` 限定**這一層** formatError 只處理列出的 HTTP 狀態碼（常見只包 400、422 等校驗類）。其它 4xx / 5xx 繼續冒泡到外層 handler，適合「校驗錯誤統一 JSON、業務 403 仍走全域性信封」的分工。
+`statusCodes` 限定**這一層** formatError 只處理列出的 HTTP 狀態碼（常見只包 **422** 等校驗類；業務裡自拋的 400 也可列入）。其它 4xx / 5xx 繼續冒泡到外層 handler，適合「校驗錯誤統一 JSON、業務 403 仍走全域性信封」的分工。
 
 只想管校驗類錯誤，其它碼交給外層：
 
 ```typescript
 formatError({ // [!code highlight]
-  statusCodes: [400, 422],
+  statusCodes: [422],
   content: {
     code: rule.string(),
     message: rule.string(),

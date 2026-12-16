@@ -137,7 +137,7 @@ router.get('/export.csv', { // [!code focus:14]
       content: rule.string(),
       skipEnvelope: true, // [!code highlight]
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     ctx.send(await buildCsv());
@@ -145,7 +145,7 @@ router.get('/export.csv', { // [!code focus:14]
 });
 ```
 
-Here, successful `200` is bare CSV; validation failure `400` still uses the site wrapper (and `formatError` in payload).
+Here, successful `200` is bare CSV; validation failure `422` still uses the site wrapper (and `formatError` in payload).
 
 You can mount `response()` multiple times on one route, each with its own `skipEnvelope`—e.g. success wrapped, errors bare, or the opposite.
 

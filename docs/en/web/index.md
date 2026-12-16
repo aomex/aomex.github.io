@@ -292,7 +292,7 @@ body: {
 ```
 
 ::: tip
-Before open webhooks or large JSON, check the default quota: the whole body is buffered in memory; over limit is **413**, not validation **400**. Changing only the route without app-level `body.payload` is often not enough.
+Before open webhooks or large JSON, check the default quota: the whole body is buffered in memory; over limit is **413**, not validation **422**. Changing only the route without app-level `body.payload` is often not enough.
 :::
 
 ### formData

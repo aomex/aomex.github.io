@@ -14,7 +14,7 @@ outline: deep
 
 ## 目標長什麼樣
 
-成功時欄位是 `string`；失敗自動 400；文件裡帶 `pattern` 和示例。路由上最終是：
+成功時欄位是 `string`；失敗自動 422；文件裡帶 `pattern` 和示例。路由上最終是：
 
 ```typescript
 mount: [body({ employeeId: rule.employeeId() })];
@@ -42,7 +42,7 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 }
 ```
 
-`ValidateResult.accept(value)` 表示通過，並且**以這裡返回的值**進入後續（可做規範化）；`deny` 的字串會進 400 信封。
+`ValidateResult.accept(value)` 表示通過，並且**以這裡返回的值**進入後續（可做規範化）；`deny` 的字串會進 422 信封。
 
 用 [手動校驗](/zh-TW/validators/validate) 先單測一把，不必起 HTTP：
 
@@ -173,7 +173,7 @@ router.post('/staff', {
 });
 ```
 
-這時再試：合法工號進 action；`employeeId=abc` 應 400，且文案來自你的 `deny`。
+這時再試：合法工號進 action；`employeeId=abc` 應 422，且文案來自你的 `deny`。
 
 ## 第六步（可選）：專屬鏈式方法
 

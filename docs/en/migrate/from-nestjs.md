@@ -338,7 +338,7 @@ Interceptors that reshape request/response stay ordinary `middleware.web`. Custo
 
 ## Validation: DTO → schema
 
-Nest DTO classes map to aomex **schema files**: `CreateUserDto` → a field table exported with `schema({ … })` under `src/schemas/`, then mounted on `query()` / `body()` / `params()`. You do not migrate `ValidationPipe` itself—validators on mount run first and fail with **400**.
+Nest DTO classes map to aomex **schema files**: `CreateUserDto` → a field table exported with `schema({ … })` under `src/schemas/`, then mounted on `query()` / `body()` / `params()`. You do not migrate `ValidationPipe` itself—validators on mount run first and fail with **422**.
 
 Nest + class-validator:
 

@@ -14,7 +14,7 @@ pnpm add @aomex/access-log
 
 ## 掛在 routers 之前
 
-把 `httpAccessLog()` 放在 `routers` **之前**。請求走完整條洋蔥後打一行；404、校驗 400 也會記。掛太靠後，耗時和早退路徑會對不齊你想要的「全站審計」。
+把 `httpAccessLog()` 放在 `routers` **之前**。請求走完整條洋蔥後打一行；404、校驗 422 也會記。掛太靠後，耗時和早退路徑會對不齊你想要的「全站審計」。
 
 ```typescript
 import { httpAccessLog } from '@aomex/access-log';

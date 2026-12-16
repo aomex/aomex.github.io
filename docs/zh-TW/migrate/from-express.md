@@ -121,7 +121,7 @@ new WebApp({
 | `req.body`                    | 掛了 `body()` 之後的 `ctx.body`                                               |
 
 ::: warning
-沒掛 `query()` / `body()` / `params()` 時，不要把 `ctx.request.*` 當已經校驗過的業務輸入——型別寬、也不會自動 400。
+沒掛 `query()` / `body()` / `params()` 時，不要把 `ctx.request.*` 當已經校驗過的業務輸入——型別寬、也不會自動 422。
 :::
 
 ## 輸入校驗
@@ -145,7 +145,7 @@ app.post('/users', async (req, res) => {
 });
 ```
 
-在 aomex 裡把規則掛到路由 mount；過關後型別收窄，失敗自動 **400**，**不進 action**：
+在 aomex 裡把規則掛到路由 mount；過關後型別收窄，失敗自動 **422**，**不進 action**：
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -332,7 +332,7 @@ Express 4 裡 async 拋錯經常要靠包裝函式或 `express-async-errors`，�
 | 場景                 | 建議                                           |
 | -------------------- | ---------------------------------------------- |
 | 資源不存在、許可權不足 | `ctx.throw(404                                 | 403, '…')` |
-| 校驗失敗             | 交給 `query`/`body`/`params`，不必手寫 400     |
+| 校驗失敗             | 交給 `query`/`body`/`params`，不必手寫 422     |
 | 程式設計錯誤、驅動異常   | 可拋 Error，由框架記 5xx；別把堆疊返回給客戶端 |
 
 ## 靜態檔案與跨域

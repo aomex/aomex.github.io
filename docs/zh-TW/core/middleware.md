@@ -153,6 +153,6 @@ router.get('/me', {
 
 ## 下一步
 
-- 校驗與 400 文案：[請求實體](/zh-TW/web/body)、[查詢字串](/zh-TW/web/query)
+- 校驗與 422 文案：[請求實體](/zh-TW/web/body)、[查詢字串](/zh-TW/web/query)
 - 鑑權中介軟體：[統一入口 Auth](/zh-TW/plugins/auth)
 - OpenAPI / Help 鉤子：[自定義中介軟體](/zh-TW/advanced/middleware)

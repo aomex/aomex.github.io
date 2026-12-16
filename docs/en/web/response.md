@@ -129,7 +129,7 @@ router.post('/users', {
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     const user = await createUser(ctx.body);
@@ -210,10 +210,10 @@ router.get('/users', {
 });
 ```
 
-Error statuses must be declared here explicitly to appear in OpenAPI. For validation-only 400 without a field shape, the body often matches global `formatError` (`formatError` does not write doc slots itself—this `response()` borrows; only **4xx / 5xx** borrow; success codes without `content` do not pick up the error envelope):
+Error statuses must be declared here explicitly to appear in OpenAPI. For validation-only 422 without a field shape, the body often matches global `formatError` (`formatError` does not write doc slots itself—this `response()` borrows; only **4xx / 5xx** borrow; success codes without `content` do not pick up the error envelope):
 
 ```typescript
-response({ statusCode: 400 }),
+response({ statusCode: 422 }),
 ```
 
 SSE exits use `contentType: 'sse'` (or `text/event-stream`); `content` as **event name → data rule** narrows `ctx.sse().send`. Details: [SSE](/en/web/sse).
@@ -253,7 +253,7 @@ router.get('/report.pdf', {
 
 Docs pages and raw OpenAPI JSON can also set `ctx.response.skipEnvelope = true` in the action (unconditional for this write). Prefer the option above on business routes so docs stay accurate.
 
-`ctx.send` works without `response()`; before production, add success and common 400/404 so OpenAPI and types are not empty. Declared 200 but `send(201)` in the action is a type error—change the status or the `response()` declaration.
+`ctx.send` works without `response()`; before production, add success and common 422/404 so OpenAPI and types are not empty. Declared 200 but `send(201)` in the action is a type error—change the status or the `response()` declaration.
 
 ## Next steps
 

@@ -139,7 +139,7 @@ router.get('/export.csv', {
       content: rule.string(),
       skipEnvelope: true, // [!code highlight]
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     ctx.send(await buildCsv());
@@ -147,7 +147,7 @@ router.get('/export.csv', {
 });
 ```
 
-上の例：成功 200 は素の CSV。検証失敗 400 はサイト全体の外殻（`formatError` 経由で payload）。
+上の例：成功 200 は素の CSV。検証失敗 422 はサイト全体の外殻（`formatError` 経由で payload）。
 
 同一路由に `response()` を複数掛け、それぞれ `skipEnvelope` を決められる——成功だけラップ、エラーは素、など。
 

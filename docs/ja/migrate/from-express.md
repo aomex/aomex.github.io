@@ -121,7 +121,7 @@ new WebApp({
 | `req.body`                    | `body()` 後の `ctx.body`                                                      |
 
 ::: warning
-`query()` / `body()` / `params()` を掛けていないとき、`ctx.request.*` を「検証済みの業務入力」にしない——型が広く、自動 400 にもならない。
+`query()` / `body()` / `params()` を掛けていないとき、`ctx.request.*` を「検証済みの業務入力」にしない——型が広く、自動 422 にもならない。
 :::
 
 ## 入力検証
@@ -145,7 +145,7 @@ app.post('/users', async (req, res) => {
 });
 ```
 
-aomex ではルールをルートの mount に掛ける。通過後に型が狭まり、失敗は自動 **400** で **action に入らない**：
+aomex ではルールをルートの mount に掛ける。通過後に型が狭まり、失敗は自動 **422** で **action に入らない**：
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -332,7 +332,7 @@ Express 4 では async の throw が未処理 rejection になりやすく、包
 | 場面                   | 推奨                                           |
 | ---------------------- | ---------------------------------------------- |
 | リソースなし、権限不足 | `ctx.throw(404                                 | 403, '…')` |
-| 検証失敗               | `query`/`body`/`params` に任せ、手書き 400 は不要 |
+| 検証失敗               | `query`/`body`/`params` に任せ、手書き 422 は不要 |
 | プログラミング誤り、ドライバ例外 | Error を投げてよい。フレームワークが 5xx；スタックをクライアントに返さない |
 
 ## 静的ファイルと CORS

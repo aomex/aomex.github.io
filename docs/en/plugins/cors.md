@@ -32,7 +32,7 @@ const app = new WebApp({
 ```
 
 ::: warning
-CORS **after** routers—404/400 may lack headers; browser shows “CORS” and hides the real error.
+CORS **after** routers—404 and validation **422** may lack headers; browser shows “CORS” and hides the real error.
 :::
 
 Local split ports **without cookies**: parameterless `cors()` reflects `Origin`—usually enough. Cross-origin **cookies** ([Session](/en/plugins/auth-session-strategy)) need production domains in `origin` (plus optional `allowLocalhost` for local)—next section.

@@ -83,7 +83,7 @@ Checkpoint: path, status, and JSON match the old API (hard-coded return values a
 
 Attach `query()` / `params()` on that route (and `body()` for POST), and delete `Number(req.query.page)`, `parseInt`, and hand-written ifs from the action.
 
-Checkpoint: missing or wrong types yield **400** and never enter the action; on valid requests `ctx.query.page` is already a number.
+Checkpoint: missing or wrong types yield **422** and never enter the action; on valid requests `ctx.query.page` is already a number.
 
 ### 4. Wire the service layer and write APIs
 
@@ -165,7 +165,7 @@ router.post('/', {
 });
 ```
 
-On misconfiguration: validation failure is **400**; oversized JSON may be **413** (app-level `body.payload.maxSize`). See [Query string](/en/web/query) · [Request body](/en/web/body).
+On misconfiguration: validation failure is **422**; oversized JSON may be **413** (app-level `body.payload.maxSize`). See [Query string](/en/web/query) · [Request body](/en/web/body).
 
 ## Responses and errors: write them explicitly
 

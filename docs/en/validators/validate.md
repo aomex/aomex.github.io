@@ -17,7 +17,7 @@ const user = await validate(input, createUserSchema); // [!code highlight]
 // failure: throws (default)
 ```
 
-`mount: [body(createUserSchema)]` on a route is the same “stop on failure” posture, with errors shaped as HTTP 400.
+`mount: [body(createUserSchema)]` on a route is the same “stop on failure” posture, with errors shaped as HTTP 422.
 
 `validate` only checks shape; stock, permissions, duplicate signup stay in service / action.
 
@@ -60,7 +60,7 @@ if (result.errors === null) {
 
 **HTTP entry** uses body / query / params; **config reads, pre-Cron checks, test fixtures** use `validate`. Rules live in `src/schemas/`.
 
-Hand-rolling `validate` + `throw(400)` everywhere duplicates work and scatters OpenAPI—mount middleware when you can.
+Hand-rolling `validate` + `throw(422)` everywhere duplicates work and scatters OpenAPI—mount middleware when you can.
 
 ## Next steps
 

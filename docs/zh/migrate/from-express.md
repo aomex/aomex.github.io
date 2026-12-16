@@ -121,7 +121,7 @@ new WebApp({
 | `req.body`                    | 挂了 `body()` 之后的 `ctx.body`                                               |
 
 ::: warning
-没挂 `query()` / `body()` / `params()` 时，不要把 `ctx.request.*` 当已经校验过的业务输入——类型宽、也不会自动 400。
+没挂 `query()` / `body()` / `params()` 时，不要把 `ctx.request.*` 当已经校验过的业务输入——类型宽、也不会自动 422。
 :::
 
 ## 输入校验
@@ -145,7 +145,7 @@ app.post('/users', async (req, res) => {
 });
 ```
 
-在 aomex 里把规则挂到路由 mount；过关后类型收窄，失败自动 **400**，**不进 action**：
+在 aomex 里把规则挂到路由 mount；过关后类型收窄，失败自动 **422**，**不进 action**：
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -332,7 +332,7 @@ Express 4 里 async 抛错经常要靠包装函数或 `express-async-errors`，�
 | 场景                 | 建议                                           |
 | -------------------- | ---------------------------------------------- |
 | 资源不存在、权限不足 | `ctx.throw(404                                 | 403, '…')` |
-| 校验失败             | 交给 `query`/`body`/`params`，不必手写 400     |
+| 校验失败             | 交给 `query`/`body`/`params`，不必手写 422     |
 | 编程错误、驱动异常   | 可抛 Error，由框架记 5xx；别把堆栈返回给客户端 |
 
 ## 静态文件与跨域

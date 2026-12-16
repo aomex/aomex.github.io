@@ -14,7 +14,7 @@ pnpm add @aomex/access-log
 
 ## routers の前に載せる
 
-`httpAccessLog()` は `routers` の**前**に置く。玉ねぎ一通り終わったあと 1 行書く。404 や検証 400 も記録される。後ろすぎると、所要時間や早期 return が「サイト全体の監査」と揃わない。
+`httpAccessLog()` は `routers` の**前**に置く。玉ねぎ一通り終わったあと 1 行書く。404 や検証 422 も記録される。後ろすぎると、所要時間や早期 return が「サイト全体の監査」と揃わない。
 
 ```typescript
 import { httpAccessLog } from '@aomex/access-log';

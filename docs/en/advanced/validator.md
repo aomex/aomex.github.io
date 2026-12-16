@@ -14,7 +14,7 @@ This page walks you through **`rule.employeeId()`**: validation, types, and docs
 
 ## What success looks like
 
-On success the field is a `string`; failure is 400 automatically; docs carry `pattern` and an example. On a route you end up with:
+On success the field is a `string`; failure is **422** automatically; docs carry `pattern` and an example. On a route you end up with:
 
 ```typescript
 mount: [body({ employeeId: rule.employeeId() })];
@@ -42,7 +42,7 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 }
 ```
 
-`ValidateResult.accept(value)` means pass, and **the value you return** flows onward (you can normalize); the string in `deny` goes into the 400 envelope.
+`ValidateResult.accept(value)` means pass, and **the value you return** flows onward (you can normalize); the string in `deny` goes into the 422 envelope.
 
 Smoke-test with [manual validation](/en/validators/validate)—no HTTP required:
 
@@ -173,7 +173,7 @@ router.post('/staff', {
 });
 ```
 
-Try again: valid IDs reach the action; `employeeId=abc` should 400 with your `deny` message.
+Try again: valid IDs reach the action; `employeeId=abc` should **422** with your `deny` message.
 
 ## Step 6 (optional): Custom chain methods
 

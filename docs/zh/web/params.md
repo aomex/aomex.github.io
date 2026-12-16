@@ -4,7 +4,7 @@ outline: deep
 
 # 路径参数
 
-路由写成 /users/:id 这类模板后，匹配到的段会先以**字符串**躺在 `ctx.request.params` 里。用 mount 里的 params() 做类型和范围校验，业务里用干净的 ctx.params；形态不合法 **400**，查无此人再 **404**。
+路由写成 /users/:id 这类模板后，匹配到的段会先以**字符串**躺在 `ctx.request.params` 里。用 mount 里的 params() 做类型和范围校验，业务里用干净的 ctx.params；形态不合法 **422**，查无此人再 **404**。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -31,9 +31,9 @@ router.get('/users/:id', {
 });
 ```
 
-:id 能匹配任意字符串不代表合法 ID——范围、UUID 交给验证器；形态错用 **400**，查无此人再用 **404**，否则监控会把笔误当成资源缺失。
+:id 能匹配任意字符串不代表合法 ID——范围、UUID 交给验证器；形态错用 **422**，查无此人再用 **404**，否则监控会把笔误当成资源缺失。
 
-`params({ id: rule.int().min(1) })` 之后，ctx.params.id 是 number。路由模板 :userId 与 schema 键 userId 必须一致。没挂 params() 时只有字符串——"42" 和 42 在业务判断里容易混。路径根本没匹配到路由时，不会执行 params()，那是 404 的事，不是校验 400。
+`params({ id: rule.int().min(1) })` 之后，ctx.params.id 是 number。路由模板 :userId 与 schema 键 userId 必须一致。没挂 params() 时只有字符串——"42" 和 42 在业务判断里容易混。路径根本没匹配到路由时，不会执行 params()，那是 404 的事，不是校验 422。
 
 路由写 :userId 却 `params({ id: ... })` 会对不上键名；也别用 query 重复传一份 id 并以 query 为准——路径和 query 不一致时缓存、权限、日志都会乱。
 
@@ -94,7 +94,7 @@ router.get('/users/:id', {
 
 ## 可选段与多段通配
 
-路由模板用了 `:id?`、`:path*` 时，匹配结果里**可能没有这个键**。schema 里对应字段要 `.optional()`（或给 default），否则「没带这段」的合法请求会在校验层变 400。
+路由模板用了 `:id?`、`:path*` 时，匹配结果里**可能没有这个键**。schema 里对应字段要 `.optional()`（或给 default），否则「没带这段」的合法请求会在校验层变 422。
 
 ```typescript
 router.get('/users/:id?', {

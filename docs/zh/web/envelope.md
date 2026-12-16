@@ -14,7 +14,8 @@ import { envelope, formatError, routers, WebApp } from '@aomex/web';
 
 new WebApp({
   // services / logger / language / proxyIP —— 见 [应用入口](/zh/web/)
-  envelope: { // [!code focus:7]
+  envelope: {
+    // [!code focus:7]
     content: {
       success: envelope.success, // [!code highlight]
       statusCode: envelope.statusCode,
@@ -47,10 +48,10 @@ new WebApp({
 
 `content` 是一棵声明树，叶子只能是内置槽或 `envelope.slot`，也可以嵌套普通对象。别直接塞 `rule.string()`——没有运行时取值来源。
 
-| 槽位 | 运行时含义 |
-| --- | --- |
-| `envelope.success` | 原状态码是否 `< 400`（业务上算不算成功） |
-| `envelope.payload` | 套壳前的响应 body（json / string / null） |
+| 槽位                  | 运行时含义                                 |
+| --------------------- | ------------------------------------------ |
+| `envelope.success`    | 原状态码是否 `< 400`（业务上算不算成功）   |
+| `envelope.payload`    | 套壳前的响应 body（json / string / null）  |
 | `envelope.statusCode` | 套壳前的 HTTP 状态码（写出后外层仍是 200） |
 
 字段名叫 `data`、`result` 还是 `payload` 由你定：把内置槽挂到哪个键上即可。
@@ -106,12 +107,12 @@ envelope: {
 
 下列响应**原样写出**，不包外壳、也不改成 200：
 
-| 情况 | 原因 |
-| --- | --- |
-| **3xx** 重定向 | Location 等语义不能改成 JSON 外壳 |
-| **204 / 205 / 304** 等无内容状态码 | 本身没有 body |
-| **SSE**（`text/event-stream`） | 流式帧协议，不能整包缓冲成一个 JSON |
-| **Buffer / Stream** 体 | 二进制或流式下载，不适合套 JSON |
+| 情况                               | 原因                                |
+| ---------------------------------- | ----------------------------------- |
+| **3xx** 重定向                     | Location 等语义不能改成 JSON 外壳   |
+| **204 / 205 / 304** 等无内容状态码 | 本身没有 body                       |
+| **SSE**（`text/event-stream`）     | 流式帧协议，不能整包缓冲成一个 JSON |
+| **Buffer / Stream** 体             | 二进制或流式下载，不适合套 JSON     |
 
 普通 json / string / null（含未显式 send 的默认 404）都会套。
 
@@ -129,7 +130,8 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/export.csv', { // [!code focus:14]
+router.get('/export.csv', {
+  // [!code focus:14]
   mount: [
     response({
       statusCode: 200,
@@ -137,7 +139,7 @@ router.get('/export.csv', { // [!code focus:14]
       content: rule.string(),
       skipEnvelope: true, // [!code highlight]
     }),
-    response({ statusCode: 400 }),
+    response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
     ctx.send(await buildCsv());
@@ -145,7 +147,7 @@ router.get('/export.csv', { // [!code focus:14]
 });
 ```
 
-上面这条：成功 200 是裸 CSV；校验失败的 400 仍走全站外壳（再经 formatError 进 payload）。
+上面这条：成功 200 是裸 CSV；校验失败的 422 仍走全站外壳（再经 formatError 进 payload）。
 
 同一路由可多次挂 `response()`，各自决定要不要 `skipEnvelope`——例如成功套壳、错误裸出，或反过来。
 

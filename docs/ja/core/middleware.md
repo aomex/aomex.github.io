@@ -153,6 +153,6 @@ router.get('/me', {
 
 ## 次のステップ
 
-- 検証と 400 文言：[リクエストボディ](/ja/web/body)、[クエリ文字列](/ja/web/query)
+- 検証と 422 文言：[リクエストボディ](/ja/web/body)、[クエリ文字列](/ja/web/query)
 - 認証ミドルウェア：[統一 Auth](/ja/plugins/auth)
 - OpenAPI / Help フック：[カスタムミドルウェア](/ja/advanced/middleware)

@@ -307,7 +307,7 @@ exports.index = async (ctx) => {
 };
 ```
 
-aomex 把规则放进 mount，失败自动 400：
+aomex 把规则放进 mount，失败自动 422：
 
 ```typescript
 import { rule } from '@aomex/common';

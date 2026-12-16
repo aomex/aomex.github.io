@@ -144,7 +144,7 @@ export const listQuerySchema = schema({
 
 У page / pageSize есть default — клиент может не слать; в логах «не передано» будет default.
 
-На Web-роутах, где можно body/query — не пишите validate и throw(400) вручную: типы и envelope ошибок ровнее.
+На Web-роутах, где можно body/query — не пишите validate и throw(422) вручную: типы и envelope ошибок ровнее.
 
 Язык ошибок — по `language` приложения: [Web](/ru/web/#language) · [Console](/ru/console/#language).
 

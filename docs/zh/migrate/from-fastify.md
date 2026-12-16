@@ -302,7 +302,7 @@ export const withRequestId = middleware.web<{
 | `reply.code(404).send(...)` | `ctx.throw(404, '…')`                       |
 | `reply.redirect('/x')`      | `ctx.redirect('/x')`                        |
 | `setErrorHandler`           | `formatError`                               |
-| 验证错误默认形态            | 框架 400；对外信封用 formatError / language |
+| 验证错误默认形态            | 框架 422；对外信封用 formatError / language |
 
 ```typescript
 import { rule } from '@aomex/common';

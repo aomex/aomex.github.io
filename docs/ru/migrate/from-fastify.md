@@ -302,7 +302,7 @@ export const withRequestId = middleware.web<{
 | `reply.code(404).send(...)` | `ctx.throw(404, '…')`                       |
 | `reply.redirect('/x')`      | `ctx.redirect('/x')`                        |
 | `setErrorHandler`           | `formatError`                               |
-| форма ошибок валидации по умолчанию            | 400 фреймворка; внешний envelope — formatError / language |
+| форма ошибок валидации по умолчанию            | 422 фреймворка; внешний envelope — formatError / language |
 
 ```typescript
 import { rule } from '@aomex/common';

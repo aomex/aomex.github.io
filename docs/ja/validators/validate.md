@@ -17,7 +17,7 @@ const user = await validate(input, createUserSchema); // [!code highlight]
 // 失敗：throw（デフォルト）
 ```
 
-ルートの `mount: [body(createUserSchema)]` は同じ「不合格で中断」だが、エラーは HTTP 400 にまとまる。
+ルートの `mount: [body(createUserSchema)]` は同じ「不合格で中断」だが、エラーは HTTP 422 にまとまる。
 
 validate は形状だけ；在庫・権限・重複登録は service / action。
 
@@ -60,7 +60,7 @@ if (result.errors === null) {
 
 **HTTP 入口**は body / query / params；**設定読み、Cron 前チェック、単体データ**は validate。規則は `src/schemas/` に集約。
 
-Web API 到处に validate + throw(400) は重複し OpenAPI も散らかす——ミドルウェアが掛けられるなら掛ける。
+Web API 到处に validate + throw(422) は重複し OpenAPI も散らかす——ミドルウェアが掛けられるなら掛ける。
 
 ## 次に
 
