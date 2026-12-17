@@ -46,8 +46,8 @@ Defaults are 1 hour / 2500—loose for chat; “30 per 10s” fits spam bots bet
 Custom `id` for users; return `false` to skip. `allowList` for local debug; `denyList` to reject banned accounts. Override `errorMessage` (default i18n “too many requests”):
 
 ```typescript
+// [!code focus:19]
 websocketRateLimit({
-  // [!code focus:19]
   store: cache,
   limit: 60,
   window: '1 minute',
@@ -76,8 +76,8 @@ Pass the same [`Caching`](/en/core/cache) as HTTP. Even on one instance, key pre
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { cache } from '@/cache';
 
+// [!code focus:5]
 websocketRateLimit({
-  // [!code focus:5]
   store: cache,
   limit: 30,
   window: '10s',

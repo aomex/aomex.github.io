@@ -47,8 +47,8 @@ new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:3]
   body: {
-    // [!code focus:3]
     payload: { maxSize: '1mb' }, // [!code highlight]
   },
   mount: [routers('./src/routers')],
@@ -75,8 +75,8 @@ router.post('/batch-delete', {
 同一 URL 可能收到多种「按 `type` 分支」的 JSON，但任意时刻只能匹配其中一种。`rule.oneOf([...])` 让校验器依次尝试，恰好一种过线才算合法；两种都能过或都不达标会 **422**。
 
 ```typescript
+// [!code focus:14]
 router.post('/events', {
-  // [!code focus:13]
   mount: [
     body(
       // [!code highlight]
@@ -110,8 +110,8 @@ export const createPostSchema = schema({
 import { body } from '@aomex/web';
 import { createPostSchema } from '@/schemas/post.schema';
 
+// [!code focus:6]
 router.post('/posts', {
-  // [!code focus:6]
   mount: [body(createPostSchema)], // [!code highlight]
   action: async (ctx) => {
     ctx.send(201, await createPost(ctx.body));

@@ -81,8 +81,8 @@ import { Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
+// [!code focus:5]
 router.get('/', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send([{ id: 1, name: 'Ada' }]);
   },

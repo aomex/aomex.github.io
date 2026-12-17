@@ -167,8 +167,8 @@ const session = auth.strategy('session');
 
 export const publicRouter = new Router({ prefix: '/api' });
 
+// [!code focus:12]
 publicRouter.post('/login', {
-  // [!code focus:12]
   mount: [body({ email: rule.email(), password: rule.string() })],
   action: async (ctx) => {
     const user = await verifyPassword(ctx.body);

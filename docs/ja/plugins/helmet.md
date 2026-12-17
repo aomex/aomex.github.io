@@ -25,8 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     helmet(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -80,8 +80,8 @@ CSP を厳しいテンプレからコピーして CDN / スクリプトドメイ
 `helmet()` のオプションは上流 [helmet](https://helmetjs.github.io/) と一致。純 JSON API でクロスオリジン分離を要らない、Referrer を締めたいときは子ミドルウェアだけ OFF/変更（CSP を動かさなくてよい）：
 
 ```typescript
+// [!code focus:6]
 helmet({
-  // [!code focus:6]
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
   referrerPolicy: { policy: 'no-referrer' },

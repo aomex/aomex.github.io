@@ -17,8 +17,8 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
+// [!code focus:5]
 router.get('/users', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -54,8 +54,8 @@ mount: [routers([userRouter, postRouter])],
 Если в `mount` одного маршрута есть `query()` / `body()` / `params()` / `response()`, типы в `ctx` в action сужаются. **Mount уровня метода** — только этот endpoint; **уровня Router** — `Router({ mount: [...] })` на все методы файла.
 
 ```typescript
+// [!code focus:12]
 router.get('/users', {
-  // [!code focus:11]
   mount: [
     middleware.web<{ tenant: string }>(async (ctx, next) => {
       // [!code highlight]
@@ -85,8 +85,8 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
+// [!code focus:5]
 router.get('/', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send([]);
   },
@@ -166,8 +166,8 @@ Mount уровня Router действует на **все** методы фай
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
+// [!code focus:11]
 router.get('/users', {
-  // [!code focus:11]
   disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
   mount: [
     query({ page: rule.int().min(1).default(1) }),
@@ -329,8 +329,8 @@ router.get('/users/:id?', {
 | `/files/:path*` | Ноль или больше: `/files`, `/files/a/b` | `{}` или `{ path: 'a/b' }` |
 
 ```typescript
+// [!code focus:6]
 router.get('/files/:path+', {
-  // [!code focus:6]
   mount: [params({ path: rule.string() })],
   action: async (ctx) => {
     ctx.send({ path: ctx.params.path });

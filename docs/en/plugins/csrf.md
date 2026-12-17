@@ -26,8 +26,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:5]
   mount: [
-    // [!code focus:5]
     cors({ origin: 'https://app.example.com', credentials: true }),
     csrf(), // [!code highlight]
     routers('./src/routers'),
@@ -89,8 +89,8 @@ Callbacks and probes have no browser cookie—use `ignore` by path; do not disab
 
 ```typescript
 csrf({
+  // [!code focus:3]
   ignore: (ctx) => {
-    // [!code focus:3]
     return ctx.request.pathname.startsWith('/webhooks/');
   },
 });

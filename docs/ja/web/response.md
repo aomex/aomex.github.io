@@ -86,8 +86,8 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
+// [!code focus:20]
 router.get('/me', {
-  // [!code focus:19]
   mount: [
     response({
       // [!code highlight]

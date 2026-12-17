@@ -414,8 +414,8 @@ import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
 import { SentryTransport } from '@aomex/logger-sentry-transport';
 import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
+// [!code focus:22]
 export const logger = new Logger({
-  // [!code focus:22]
   cleanStack: true,
   transports: [
     { transport: new ConsoleTransport(), level: 'info' },

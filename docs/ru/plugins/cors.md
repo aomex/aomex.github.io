@@ -23,8 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -102,8 +102,8 @@ cors({
 - Слипшиеся формы вроде `*example.com` никогда не матчятся; литерал `*` — жёсткий `Access-Control-Allow-Origin: *` (с credentials запрещён)
 
 ```typescript
+// [!code focus:4]
 cors({
-  // [!code focus:4]
   origin: ['https://app.example.com', '*.example.com'], // [!code highlight]
   credentials: true,
 });
@@ -125,8 +125,8 @@ cors({
 В проде локальный флаг выключите — через переменную окружения (к `process.env` обращайтесь индексом):
 
 ```typescript
+// [!code focus:5]
 cors({
-  // [!code focus:5]
   origin: ['https://app.example.com', '*.example.com'],
   allowLocalhost: process.env['NODE_ENV'] !== 'production', // [!code highlight]
   credentials: true,

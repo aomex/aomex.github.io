@@ -17,8 +17,8 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
+// [!code focus:5]
 router.get('/users', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -54,8 +54,8 @@ mount: [routers([userRouter, postRouter])],
 After you mount `query()` / `body()` / `params()` / `response()` on a single route, the action’s `ctx` merges the corresponding field types. **Method-level** mount affects only that endpoint; **router-level** `Router({ mount: [...] })` applies to every method in the file.
 
 ```typescript
+// [!code focus:12]
 router.get('/users', {
-  // [!code focus:11]
   mount: [
     middleware.web<{ tenant: string }>(async (ctx, next) => {
       // [!code highlight]
@@ -85,8 +85,8 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
+// [!code focus:5]
 router.get('/', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send([]);
   },
@@ -162,8 +162,8 @@ Router-level mount applies to **all** methods in the file—do not mix public an
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
+// [!code focus:11]
 router.get('/users', {
-  // [!code focus:11]
   disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
   mount: [
     query({ page: rule.int().min(1).default(1) }),

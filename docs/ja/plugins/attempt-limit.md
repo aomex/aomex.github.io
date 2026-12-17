@@ -21,8 +21,8 @@ pnpm add @aomex/attempt-limit
 import { AttemptLimit } from '@aomex/attempt-limit';
 import { cache } from '@/cache';
 
+// [!code focus:6]
 export const loginAttempts = new AttemptLimit({
-  // [!code focus:6]
   store: cache,
   limit: 5,
   window: { mode: 'fixed', duration: '15m' },

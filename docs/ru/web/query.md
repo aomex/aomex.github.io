@@ -14,8 +14,8 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router();
 
+// [!code focus:14]
 router.get('/users', {
-  // [!code focus:13]
   mount: [
     query({
       // [!code highlight]

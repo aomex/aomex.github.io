@@ -312,8 +312,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:8]
   body: {
-    // [!code focus:8]
     payload: { maxSize: '1mb' },
     formData: {
       maxFileSize: '20mb', // [!code highlight]
@@ -353,8 +353,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:9]
   envelope: {
-    // [!code focus:9]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,

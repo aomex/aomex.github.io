@@ -46,8 +46,8 @@ new WebsocketApp({
 Свой `id` для учёта по логину; `false` — сообщение без лимита. `allowList` для отладки из внутренней сети; `denyList` для уже забаненных. Текст при превышении — `errorMessage` (иначе i18n «слишком часто»):
 
 ```typescript
+// [!code focus:19]
 websocketRateLimit({
-  // [!code focus:19]
   store: cache,
   limit: 60,
   window: '1 minute',
@@ -76,8 +76,8 @@ websocketRateLimit({
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { cache } from '@/cache';
 
+// [!code focus:5]
 websocketRateLimit({
-  // [!code focus:5]
   store: cache,
   limit: 30,
   window: '10s',

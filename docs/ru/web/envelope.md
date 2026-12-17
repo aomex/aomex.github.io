@@ -14,8 +14,8 @@ import { envelope, formatError, routers, WebApp } from '@aomex/web';
 
 new WebApp({
   // services / logger / language / proxyIP — см. [вход приложения](/ru/web/)
+  // [!code focus:7]
   envelope: {
-    // [!code focus:7]
     content: {
       success: envelope.success, // [!code highlight]
       statusCode: envelope.statusCode,
@@ -130,8 +130,8 @@ import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
+// [!code focus:14]
 router.get('/export.csv', {
-  // [!code focus:14]
   mount: [
     response({
       statusCode: 200,

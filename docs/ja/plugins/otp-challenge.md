@@ -24,8 +24,8 @@ import { cache } from '@/cache';
 type OtpPayload =
   { action: 'register' } | { action: 'reset-password'; userId: number };
 
+// [!code focus:4]
 export const otp = new OtpChallenge<OtpPayload>({
-  // [!code focus:4]
   store: cache,
   pepper: process.env['OTP_PEPPER']!,
 });

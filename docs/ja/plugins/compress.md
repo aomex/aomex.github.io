@@ -25,8 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     compress(), // [!code highlight]
     routers('./src/routers'),
   ],

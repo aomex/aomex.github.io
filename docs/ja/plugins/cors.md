@@ -23,8 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -102,8 +102,8 @@ cors({
 - `*example.com` のような連結は決してヒットしない；リテラル `*` は `Access-Control-Allow-Origin: *` 固定で、資格情報ありでは不可
 
 ```typescript
+// [!code focus:4]
 cors({
-  // [!code focus:4]
   origin: ['https://app.example.com', '*.example.com'], // [!code highlight]
   credentials: true,
 });
@@ -125,8 +125,8 @@ cors({
 本番では本機スイッチを必ず切る——環境変数で分岐（`process.env` は添字で）：
 
 ```typescript
+// [!code focus:5]
 cors({
-  // [!code focus:5]
   origin: ['https://app.example.com', '*.example.com'],
   allowLocalhost: process.env['NODE_ENV'] !== 'production', // [!code highlight]
   credentials: true,

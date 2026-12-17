@@ -315,8 +315,8 @@ Many concurrent callers need one expensive compute (JWKS fetch) without long-ter
 
 ```typescript
 async function loadJwks() {
+  // [!code focus:3]
   return cache.singleFlight(cache.key('jwks'), async () => {
-    // [!code focus:3]
     return fetchJwksFromIdp();
   });
 }

@@ -80,8 +80,8 @@ new Router({ prefix: '/admin', mount: [auth.authenticate('bearer')] });
 import { rule } from '@aomex/common';
 import { body } from '@aomex/web';
 
+// [!code focus:12]
 router.post('/login', {
-  // [!code focus:11]
   mount: [
     body({
       // [!code highlight]

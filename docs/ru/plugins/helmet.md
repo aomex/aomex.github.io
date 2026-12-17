@@ -25,8 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     helmet(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -80,8 +80,8 @@ mount: [security, cors(), routers('./src/routers')];
 Опции `helmet()` как у [helmet](https://helmetjs.github.io/). Для чистого JSON API можно отключить cross-origin isolation или ужесточить Referrer без смены CSP:
 
 ```typescript
+// [!code focus:6]
 helmet({
-  // [!code focus:6]
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
   referrerPolicy: { policy: 'no-referrer' },

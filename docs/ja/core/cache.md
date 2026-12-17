@@ -315,8 +315,8 @@ await cache.atomic(
 
 ```typescript
 async function loadJwks() {
+  // [!code focus:3]
   return cache.singleFlight(cache.key('jwks'), async () => {
-    // [!code focus:3]
     return fetchJwksFromIdp();
   });
 }

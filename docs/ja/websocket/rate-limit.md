@@ -46,8 +46,8 @@ new WebsocketApp({
 ユーザー単位は `id` を自前実装；`false` 返却でそのメッセージは無制限。社内デバッグは `allowList`；既バンは `denyList`。超過時の文言は `errorMessage`（デフォルトは i18n の「リクエストが多すぎます」相当）：
 
 ```typescript
+// [!code focus:19]
 websocketRateLimit({
-  // [!code focus:19]
   store: cache,
   limit: 60,
   window: '1 minute',
@@ -76,8 +76,8 @@ HTTP 側と同じ [`Caching`](/ja/core/cache) を渡せば足ります。同じ�
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { cache } from '@/cache';
 
+// [!code focus:5]
 websocketRateLimit({
-  // [!code focus:5]
   store: cache,
   limit: 30,
   window: '10s',

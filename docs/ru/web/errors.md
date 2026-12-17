@@ -49,8 +49,8 @@ new WebApp({
 ```typescript
 import { formatError, Router } from '@aomex/web';
 
+// [!code focus:19]
 const adminRouter = new Router({
-  // [!code focus:18]
   prefix: '/admin',
   mount: [
     formatError({

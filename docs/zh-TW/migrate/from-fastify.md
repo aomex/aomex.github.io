@@ -162,8 +162,8 @@ import { query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
+// [!code focus:13]
 router.get('/', {
-  // [!code focus:13]
   mount: [
     query({
       page: rule.int().min(1).default(1),

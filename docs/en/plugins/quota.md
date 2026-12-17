@@ -23,8 +23,8 @@ Relative window: starts on first `consume`, **no** extension inside the window; 
 import { Quota } from '@aomex/quota';
 import { cache } from '@/cache';
 
+// [!code focus:5]
 export const smsQuota = new Quota({
-  // [!code focus:5]
   store: cache,
   limit: 10,
   window: { mode: 'relative', duration: '1h' },

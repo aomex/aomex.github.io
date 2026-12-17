@@ -17,8 +17,8 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
+// [!code focus:5]
 router.get('/users', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -54,8 +54,8 @@ mount: [routers([userRouter, postRouter])],
 单条路由的 mount 里挂了 query() / body() / params() / response() 后，action 里的 ctx 会合并对应字段类型。**方法级** mount 只影响当前接口；**路由级** `Router({ mount: [...] })` 对该文件内所有方法生效。
 
 ```typescript
+// [!code focus:12]
 router.get('/users', {
-  // [!code focus:11]
   mount: [
     middleware.web<{ tenant: string }>(async (ctx, next) => {
       // [!code highlight]
@@ -85,8 +85,8 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
+// [!code focus:5]
 router.get('/', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send([]);
   },
@@ -166,8 +166,8 @@ router.get('/users', {
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
+// [!code focus:11]
 router.get('/users', {
-  // [!code focus:11]
   disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
   mount: [
     query({ page: rule.int().min(1).default(1) }),
@@ -329,8 +329,8 @@ router.get('/users/:id?', {
 | `/files/:path*` | 零段或多段：`/files`、`/files/a/b` | `{}` 或 `{ path: 'a/b' }` |
 
 ```typescript
+// [!code focus:6]
 router.get('/files/:path+', {
-  // [!code focus:6]
   mount: [params({ path: rule.string() })],
   action: async (ctx) => {
     ctx.send({ path: ctx.params.path });

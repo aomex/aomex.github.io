@@ -129,8 +129,8 @@ import { body, params, query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
+// [!code focus:10]
 router.get('/', {
-  // [!code focus:10]
   mount: [
     query({
       page: rule.int().min(1).default(1),

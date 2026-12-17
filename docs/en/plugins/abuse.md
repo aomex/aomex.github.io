@@ -164,8 +164,8 @@ const abuse = new Abuse({
       banFor: '7 days', // suggested ban length, passed through the callback
     },
   ],
+  // [!code focus:6]
   onBanUser: async (id, reason, detail) => {
-    // [!code focus:6]
     await db.user.update({
       where: { id: Number(id) },
       data: { bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)) },
@@ -200,8 +200,8 @@ const abuse = new Abuse({
 });
 
 mount: ([
+  // [!code focus:6]
   abuse.web({
-    // [!code focus:6]
     bypass: (ctx) => {
       return ctx.request.pathname === '/health';
     },

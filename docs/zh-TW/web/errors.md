@@ -49,8 +49,8 @@ OpenAPI 上，formatError **不會**自己往 `responses` 寫文件槽——只�
 ```typescript
 import { formatError, Router } from '@aomex/web';
 
+// [!code focus:19]
 const adminRouter = new Router({
-  // [!code focus:18]
   prefix: '/admin',
   mount: [
     formatError({

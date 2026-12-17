@@ -23,8 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     serveStatic({ root: './public' }), // [!code highlight]
     routers('./src/routers'),
   ],

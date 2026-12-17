@@ -23,8 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -102,8 +102,8 @@ cors({
 - `*example.com` 這類粘連寫法永不命中；字面量 `*` 仍是寫死 `Access-Control-Allow-Origin: *`，開憑證時停用
 
 ```typescript
+// [!code focus:4]
 cors({
-  // [!code focus:4]
   origin: ['https://app.example.com', '*.example.com'], // [!code highlight]
   credentials: true,
 });
@@ -125,8 +125,8 @@ cors({
 生產務必關掉本機開關——用環境變數區分（`process.env` 請用下標存取）：
 
 ```typescript
+// [!code focus:5]
 cors({
-  // [!code focus:5]
   origin: ['https://app.example.com', '*.example.com'],
   allowLocalhost: process.env['NODE_ENV'] !== 'production', // [!code highlight]
   credentials: true,

@@ -152,9 +152,7 @@ Prisma の対話型トランザクションはコールバックに `tx` を渡�
 import { withPrismaTransactionContext } from '@aomex/prisma';
 import { PrismaClient } from '@/generated/prisma/client';
 
-const raw = new PrismaClient({
-  // adapter…
-});
+const raw = new PrismaClient({/* adapter… */});
 export const prisma = withPrismaTransactionContext(raw); // [!code highlight]
 ```
 
@@ -177,8 +175,8 @@ await prisma.$transaction(async (tx) => {
 ```typescript
 await prisma.$transaction(async () => {
   await prisma.order.create({ data: order });
+  // [!code --]
   setTimeout(() => {
-    // [!code --]
     void prisma.auditLog.create({ data: { orderId: order.id } }); // [!code --]
   }, 0); // [!code --]
   await prisma.auditLog.create({ data: { orderId: order.id } }); // [!code ++]
@@ -189,24 +187,15 @@ await prisma.$transaction(async () => {
 
 ```typescript
 await prisma.$transaction(async () => {
+  // [!code --]
   await prisma.$transaction([
-    // [!code --]
-    prisma.order.update({ where: { id: orderId }, data: { status: 'paid' } }), // [!code --]
-    prisma.wallet.update({
-      where: { userId },
-      data: { balance: { decrement: amount } },
-    }), // [!code --]
+    prisma.order.update({ ... }), // [!code --]
+    prisma.wallet.update({ ... }), // [!code --]
   ]); // [!code --]
+  // [!code ++]
   await prisma.$transaction(async () => {
-    // [!code ++]
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { status: 'paid' },
-    }); // [!code ++]
-    await prisma.wallet.update({
-      where: { userId },
-      data: { balance: { decrement: amount } },
-    }); // [!code ++]
+    await prisma.order.update({ ... }); // [!code ++]
+    await prisma.wallet.update({ ... }); // [!code ++]
   }); // [!code ++]
 });
 ```

@@ -46,8 +46,8 @@ new WebsocketApp({
 想按用户计，自己写 `id`；返回 `false` 表示这条消息不限速。内网调试可用 `allowList` 跳过；已封号可用 `denyList` 直接拒绝。超限文案用 `errorMessage` 覆盖（默认走 i18n「请求过于频繁」）：
 
 ```typescript
+// [!code focus:19]
 websocketRateLimit({
-  // [!code focus:19]
   store: cache,
   limit: 60,
   window: '1 minute',
@@ -76,8 +76,8 @@ websocketRateLimit({
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { cache } from '@/cache';
 
+// [!code focus:5]
 websocketRateLimit({
-  // [!code focus:5]
   store: cache,
   limit: 30,
   window: '10s',

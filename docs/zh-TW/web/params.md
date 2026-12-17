@@ -12,8 +12,8 @@ import { params, Router } from '@aomex/web';
 
 export const router = new Router();
 
+// [!code focus:16]
 router.get('/users/:id', {
-  // [!code focus:15]
   mount: [
     params({
       // [!code highlight]
@@ -48,8 +48,8 @@ params({ id: rule.uuid() }),
 ```
 
 ```typescript
+// [!code focus:13]
 router.get('/users/:userId/posts/:postId', {
-  // [!code focus:12]
   mount: [
     params({
       // [!code highlight]

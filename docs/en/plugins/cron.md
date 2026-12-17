@@ -26,8 +26,8 @@ import { logger } from '@/services/logger.service';
 const app = new ConsoleApp({
   logger,
   language: 'en-US',
+  // [!code focus:7]
   mount: [
-    // [!code focus:7]
     crons({
       commanders: './src/commanders', // [!code highlight]
       port: 9786,
@@ -49,8 +49,8 @@ import { cron } from '@aomex/cron';
 
 export const commander = new Commander();
 
+// [!code focus:6]
 commander.create('report:daily', {
-  // [!code focus:6]
   mount: [cron('0 9 * * *')], // [!code highlight]
   action: async (ctx) => {
     await sendReport();
@@ -155,8 +155,8 @@ When the previous run often runs slightly past the tick and you want new trigger
 ```typescript
 commander.create('reconcile', {
   mount: [
+    // [!code focus:5]
     cron({
-      // [!code focus:5]
       time: '*/5 * * * *',
       concurrent: 1,
       waitingTimeout: '30s', // [!code highlight]

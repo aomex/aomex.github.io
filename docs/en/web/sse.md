@@ -11,8 +11,8 @@ import { Router } from '@aomex/web';
 
 export const router = new Router();
 
+// [!code focus:13]
 router.get('/events', {
-  // [!code focus:13]
   action: async (ctx) => {
     const sse = ctx.sse({ retry: 3_000 }); // [!code highlight]
     await sse.stream(async (emit, signal) => {

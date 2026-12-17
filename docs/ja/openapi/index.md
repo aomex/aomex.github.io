@@ -38,8 +38,8 @@ router.get('/', {
   },
 });
 
+// [!code focus:15]
 router.get('/:id', {
-  // [!code focus:14]
   docs: { summary: 'ユーザー詳細' },
   mount: [
     response({
@@ -86,8 +86,8 @@ export const app = new WebApp({
   ],
 });
 
+// [!code focus:6]
 if (import.meta.main) {
-  // [!code focus:6]
   app.on('exit', (code) => {
     process.exit(code);
   });
@@ -172,8 +172,8 @@ response({
 ```typescript
 import { middleware } from '@aomex/common';
 
+// [!code focus:19]
 export const openapiBinaryFile = middleware.web({
-  // [!code focus:18]
   fn: async (_ctx, next) => {
     return next();
   },

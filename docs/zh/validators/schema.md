@@ -105,8 +105,8 @@ export const registerSchema = accountSchema.extend({
 ```typescript
 import { userSchema } from '@/schemas/user.schema';
 
+// [!code focus:3]
 export const trimmedUserSchema = userSchema.extend('name', (v) => {
-  // [!code focus:3]
   return v.trim();
 });
 

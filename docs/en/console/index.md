@@ -34,8 +34,8 @@ commander.create('hello', {
   },
 });
 
+// [!code focus:5]
 const app = new ConsoleApp({
-  // [!code focus:5]
   logger, // [!code highlight]
   language: 'en-US',
   mount: [commanders([commander])], // [!code highlight]

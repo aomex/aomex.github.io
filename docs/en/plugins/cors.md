@@ -23,8 +23,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     cors(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -102,8 +102,8 @@ Shared parent domain across envs—no need to list every subdomain. Put `*` in a
 - Stuck forms like `*example.com` never match; literal `*` still means hard-coded `Access-Control-Allow-Origin: *` (forbidden with credentials)
 
 ```typescript
+// [!code focus:4]
 cors({
-  // [!code focus:4]
   origin: ['https://app.example.com', '*.example.com'], // [!code highlight]
   credentials: true,
 });
@@ -125,8 +125,8 @@ Production domains still go in `origin`; use **`allowLocalhost`** (default `fals
 Turn the local flag off in production—gate with an env var (index `process.env`):
 
 ```typescript
+// [!code focus:5]
 cors({
-  // [!code focus:5]
   origin: ['https://app.example.com', '*.example.com'],
   allowLocalhost: process.env['NODE_ENV'] !== 'production', // [!code highlight]
   credentials: true,

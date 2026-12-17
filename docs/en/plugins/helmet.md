@@ -25,8 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     helmet(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -80,8 +80,8 @@ Strict CSP without CDN/script allowlist → blank page and console CSP errors. T
 Options match upstream [helmet](https://helmetjs.github.io/). JSON API may disable isolation policies or tighten Referrer:
 
 ```typescript
+// [!code focus:6]
 helmet({
-  // [!code focus:6]
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
   referrerPolicy: { policy: 'no-referrer' },

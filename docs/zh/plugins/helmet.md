@@ -25,8 +25,8 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
+  // [!code focus:4]
   mount: [
-    // [!code focus:4]
     helmet(), // [!code highlight]
     routers('./src/routers'),
   ],
@@ -80,8 +80,8 @@ CSP 从严抄模板却忘放行 CDN / 脚本域名时，页面白屏、控制台
 `helmet()` 的选项与上游 [helmet](https://helmetjs.github.io/) 一致。纯 JSON API 不想启用跨源隔离策略、或要收紧 Referrer 时，可单独关/改子中间件（不必动 CSP）：
 
 ```typescript
+// [!code focus:6]
 helmet({
-  // [!code focus:6]
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
   referrerPolicy: { policy: 'no-referrer' },
