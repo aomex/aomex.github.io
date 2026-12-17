@@ -141,6 +141,76 @@ await prisma.user.create({ data });
 
 列挙したフィールドだけ：値が `null` なら `DbNull`、他キーはそのまま。Json 以外の nullable スカラー（`String?` など）はこのリストに入れなくてよい。
 
+## トランザクション中も元クライアントを使う：`withPrismaTransactionContext`
+
+Prisma の対話型トランザクションはコールバックに `tx` を渡します。業務 Service がいまも `import { prisma }` で書くと、そのクエリはトランザクション**外**の接続に乗り、片方がコミット・片方がロールバックになり得ます。普通は `tx` を下層へ渡していきます。
+
+組み合わせルートでクライアントを一度 `withPrismaTransactionContext` で包むと、`$transaction` 実行中にそのプロキシ経由でモデル / `$queryRaw` へアクセスすると**現在のトランザクションクライアント**に入り、`tx` を何層も渡す必要がありません。
+
+```typescript
+// src/services/prisma.service.ts
+import { withPrismaTransactionContext } from '@aomex/prisma';
+import { PrismaClient } from '@/generated/prisma/client';
+
+const raw = new PrismaClient({
+  // adapter…
+});
+export const prisma = withPrismaTransactionContext(raw); // [!code highlight]
+```
+
+業務ではいつもどおりトランザクションを開きます。以前は `tx` を Service まで渡していました；ラップ後はコールバック内でモジュール級の `prisma` を使えば十分です（内部で同じ export を import しても同じトランザクションに入ります）：
+
+```typescript
+import { prisma } from '@/services/prisma.service';
+import { chargeWallet } from '@/services/wallet.service';
+
+await prisma.$transaction(async (tx) => {
+  await tx.order.create({ data: order }); // [!code --]
+  await chargeWallet(tx, userId); // [!code --]
+  await prisma.order.create({ data: order }); // [!code ++]
+  await chargeWallet(userId); // [!code ++]
+});
+```
+
+⚠️ トランザクションのコールバック内で `setTimeout` して DB 書き込みを遅らせないでください。登録時に非同期コンテキストに入るため、コールバック復帰後に走っても**当時の**トランザクションに縛られ、コミット時期とエラー境界が分かりにくくなります。書き込みはコールバック内で `await` し切ってください：
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.order.create({ data: order });
+  setTimeout(() => {
+    // [!code --]
+    void prisma.auditLog.create({ data: { orderId: order.id } }); // [!code --]
+  }, 0); // [!code --]
+  await prisma.auditLog.create({ data: { orderId: order.id } }); // [!code ++]
+});
+```
+
+⚠️ すでに開いているトランザクション内では**配列形**は使えません。ネストはコールバックで：
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.$transaction([
+    // [!code --]
+    prisma.order.update({ where: { id: orderId }, data: { status: 'paid' } }), // [!code --]
+    prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }), // [!code --]
+  ]); // [!code --]
+  await prisma.$transaction(async () => {
+    // [!code ++]
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { status: 'paid' },
+    }); // [!code ++]
+    await prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }); // [!code ++]
+  }); // [!code ++]
+});
+```
+
 ## ルート型と omit / extend
 
 - `body(prismaInput.user)` の後、`ctx.body.profile` は `{ theme?, bio? } | null | undefined` 程度で、裸の JsonValue ではない。
@@ -170,20 +240,21 @@ export const prismaOutput = {
 
 ## 表変更後の手順と export
 
-| 手順                         | 触るタイミングの目安               |
-| ---------------------------- | ------------------------------------ |
-| `generator aomex` output     | 生成パスがスキャフォールドと違うとき             |
+| 手順                         | 触るタイミングの目安                         |
+| ---------------------------- | -------------------------------------------- |
+| `generator aomex` output     | 生成パスがスキャフォールドと違うとき         |
 | `/// [TypeName]`             | 新 Json 列で Client に名前付き型を載せるとき |
-| `userProfile` + `PrismaJson` | Json 形状ごとに 1 組                 |
-| 業務側 `omit` / `extend`     | 生成既定が広い / `password` を隠す       |
-| `prisma generate`            | `schema.prisma` を変えるたび            |
+| `userProfile` + `PrismaJson` | Json 形状ごとに 1 組                         |
+| 業務側 `omit` / `extend`     | 生成既定が広い / `password` を隠す           |
+| `prisma generate`            | `schema.prisma` を変えるたび                 |
 
-| export           | ルートでの典型                                       |
-| -------------- | ---------------------------------------------------- |
-| `prismaInput`  | `body()`、一部 `pick` / `partial`                    |
-| `prismaOutput` | `response({ content })`                              |
-| `prismaEnum`   | 表 enum と揃う `rule.enum`（下記）                 |
-| `nullToDbNull` | nullable Json 書き込み前。フィールド上の JS `null` を `DbNull` に |
+| export                         | ルートでの典型                                                        |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `prismaInput`                  | `body()`、一部 `pick` / `partial`                                     |
+| `prismaOutput`                 | `response({ content })`                                               |
+| `prismaEnum`                   | 表 enum と揃う `rule.enum`（下記）                                    |
+| `nullToDbNull`                 | nullable Json 書き込み前。フィールド上の JS `null` を `DbNull` に     |
+| `withPrismaTransactionContext` | `PrismaClient` をラップし、トランザクション内のアクセスを現在の tx へ |
 
 表に Prisma `enum` があると `prisma generate` が `prismaEnum` に同名定数配列を export。ルートでは手書き `rule.enum(['a','b'])` と同様——**生成物を優先**し字面量をコピーしない：
 

@@ -141,6 +141,76 @@ await prisma.user.create({ data });
 
 只改你列出的欄位：值為 `null` 時換成 `DbNull`，其它鍵原樣留下。非 Json 的可空標量（如 `String?`）不必塞進這個列表。
 
+## 事務裡繼續用原客戶端：withPrismaTransactionContext
+
+Prisma 互動式事務的回呼會給你一個 `tx`。若業務 Service 仍 `import { prisma }` 去寫庫，查詢會落到**事務外**的連線上——半截已提交、半截回滾。通常要把 `tx` 一路傳下去。
+
+組合根匯出客戶端時包一層 `withPrismaTransactionContext`：之後在 `$transaction` 進行期間，再通過這份代理訪問模型 / `$queryRaw`，會自動進**當前事務客戶端**，不必把 `tx` 層層下傳。
+
+```typescript
+// src/services/prisma.service.ts
+import { withPrismaTransactionContext } from '@aomex/prisma';
+import { PrismaClient } from '@/generated/prisma/client';
+
+const raw = new PrismaClient({
+  // adapter…
+});
+export const prisma = withPrismaTransactionContext(raw); // [!code highlight]
+```
+
+業務裡照常開事務。以前要把 `tx` 一路傳進 Service；包過後回呼裡繼續用模組級 `prisma` 即可（內部再 import 同一份也會進事務）：
+
+```typescript
+import { prisma } from '@/services/prisma.service';
+import { chargeWallet } from '@/services/wallet.service';
+
+await prisma.$transaction(async (tx) => {
+  await tx.order.create({ data: order }); // [!code --]
+  await chargeWallet(tx, userId); // [!code --]
+  await prisma.order.create({ data: order }); // [!code ++]
+  await chargeWallet(userId); // [!code ++]
+});
+```
+
+⚠️ 不要在事務回呼裡用 `setTimeout` 延後寫庫：登記時進了非同步上下文，回呼返回後跑起來仍綁在**當時**那筆事務上，提交時機和錯誤邊界都難控。寫庫在回呼裡 `await` 做完：
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.order.create({ data: order });
+  setTimeout(() => {
+    // [!code --]
+    void prisma.auditLog.create({ data: { orderId: order.id } }); // [!code --]
+  }, 0); // [!code --]
+  await prisma.auditLog.create({ data: { orderId: order.id } }); // [!code ++]
+});
+```
+
+⚠️ 已開啟的事務裡不能再傳**陣列形式**；巢狀請用回呼：
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.$transaction([
+    // [!code --]
+    prisma.order.update({ where: { id: orderId }, data: { status: 'paid' } }), // [!code --]
+    prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }), // [!code --]
+  ]); // [!code --]
+  await prisma.$transaction(async () => {
+    // [!code ++]
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { status: 'paid' },
+    }); // [!code ++]
+    await prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }); // [!code ++]
+  }); // [!code ++]
+});
+```
+
 ## 路由型別與 omit / extend
 
 - ctx.body 掛上 body(prismaInput.user) 後，profile 應是 { theme?, bio? } | null | undefined 這一檔，而不是裸 JsonValue。
@@ -178,12 +248,13 @@ export const prismaOutput = {
 | 業務側 `omit` / `extend`     | 生成預設太寬 / 要藏 `password`       |
 | `prisma generate`            | 每次改 `schema.prisma` 後            |
 
-| 匯出           | 路由裡常見用法                                       |
-| -------------- | ---------------------------------------------------- |
-| `prismaInput`  | `body()`、部分 `pick` / `partial`                    |
-| `prismaOutput` | `response({ content })`                              |
-| `prismaEnum`   | 和表列舉對齊的 `rule.enum`（見下）                 |
-| `nullToDbNull` | 可空 Json 寫入前，把欄位上的 JS `null` 換成 `DbNull` |
+| 匯出                           | 路由裡常見用法                                            |
+| ------------------------------ | --------------------------------------------------------- |
+| `prismaInput`                  | `body()`、部分 `pick` / `partial`                         |
+| `prismaOutput`                 | `response({ content })`                                   |
+| `prismaEnum`                   | 和表列舉對齊的 `rule.enum`（見下）                        |
+| `nullToDbNull`                 | 可空 Json 寫入前，把欄位上的 JS `null` 換成 `DbNull`      |
+| `withPrismaTransactionContext` | 包裝 `PrismaClient`，事務內再訪問原客戶端會自動進當前事務 |
 
 表裡有 Prisma `enum` 時，`prisma generate` 會在 `prismaEnum` 裡匯出同名常量陣列。路由上與手寫 `rule.enum(['a','b'])` 一樣用——**優先引用生成物**，別抄一份字面量：
 

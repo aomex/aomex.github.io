@@ -141,6 +141,76 @@ await prisma.user.create({ data });
 
 Только перечисленные ключи: `null` → `DbNull`, остальное без изменений. Обычные nullable scalar (`String?`) в список не нужны.
 
+## В транзакции снова ходить в исходный клиент: `withPrismaTransactionContext`
+
+Интерактивная транзакция Prisma даёт `tx`. Если Service по-прежнему пишет через `import { prisma }`, запросы уходят на соединение **вне** транзакции — часть закоммитится, часть откатится. Обычно `tx` протаскивают по слоям.
+
+Оберните клиент один раз в корне композиции через `withPrismaTransactionContext`. Пока идёт `$transaction`, обращение к моделям / `$queryRaw` через этот прокси попадает в **текущий транзакционный клиент** — `tx` вниз передавать не нужно.
+
+```typescript
+// src/services/prisma.service.ts
+import { withPrismaTransactionContext } from '@aomex/prisma';
+import { PrismaClient } from '@/generated/prisma/client';
+
+const raw = new PrismaClient({
+  // adapter…
+});
+export const prisma = withPrismaTransactionContext(raw); // [!code highlight]
+```
+
+Транзакции открывайте как обычно. Раньше `tx` тащили в каждый Service; после обёртки в колбэке достаточно модульного `prisma` (вложенный import того же экспорта попадёт в ту же транзакцию):
+
+```typescript
+import { prisma } from '@/services/prisma.service';
+import { chargeWallet } from '@/services/wallet.service';
+
+await prisma.$transaction(async (tx) => {
+  await tx.order.create({ data: order }); // [!code --]
+  await chargeWallet(tx, userId); // [!code --]
+  await prisma.order.create({ data: order }); // [!code ++]
+  await chargeWallet(userId); // [!code ++]
+});
+```
+
+⚠️ Не откладывайте запись в БД через `setTimeout` внутри колбэка транзакции: работа попала в async-контекст при регистрации, и после возврата колбэка всё ещё привязана к **той** транзакции — момент коммита и границы ошибок становятся неочевидными. Пишите с `await` внутри колбэка:
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.order.create({ data: order });
+  setTimeout(() => {
+    // [!code --]
+    void prisma.auditLog.create({ data: { orderId: order.id } }); // [!code --]
+  }, 0); // [!code --]
+  await prisma.auditLog.create({ data: { orderId: order.id } }); // [!code ++]
+});
+```
+
+⚠️ В уже открытой транзакции нельзя снова передать **массив**; вложенность только колбэком:
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.$transaction([
+    // [!code --]
+    prisma.order.update({ where: { id: orderId }, data: { status: 'paid' } }), // [!code --]
+    prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }), // [!code --]
+  ]); // [!code --]
+  await prisma.$transaction(async () => {
+    // [!code ++]
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { status: 'paid' },
+    }); // [!code ++]
+    await prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }); // [!code ++]
+  }); // [!code ++]
+});
+```
+
 ## Типы маршрута, omit / extend
 
 - После `body(prismaInput.user)` у `ctx.body.profile` ожидается `{ theme?, bio? } | null | undefined`, не голый JsonValue.
@@ -170,20 +240,21 @@ export const prismaOutput = {
 
 ## После изменения схемы
 
-| Шаг                         | Когда менять                          |
-| ---------------------------- | ------------------------------------- |
-| `generator aomex` output     | Путь generated ≠ шаблон               |
-| `/// [TypeName]`             | Новое Json с именованным Client-типом |
-| `userProfile` + `PrismaJson` | На каждую новую форму Json            |
+| Шаг                          | Когда менять                           |
+| ---------------------------- | -------------------------------------- |
+| `generator aomex` output     | Путь generated ≠ шаблон                |
+| `/// [TypeName]`             | Новое Json с именованным Client-типом  |
+| `userProfile` + `PrismaJson` | На каждую новую форму Json             |
 | `omit` / `extend`            | Generated слишком широкий / `password` |
-| `prisma generate`            | После правок `schema.prisma`          |
+| `prisma generate`            | После правок `schema.prisma`           |
 
-| Экспорт           | В маршрутах                          |
-| ----------------- | ------------------------------------ |
-| `prismaInput`     | `body()`, `pick` / `partial`         |
-| `prismaOutput`    | `response({ content })`              |
-| `prismaEnum`      | `rule.enum` как enum таблицы         |
-| `nullToDbNull`    | Перед записью nullable Json          |
+| Экспорт                        | В маршрутах                                                         |
+| ------------------------------ | ------------------------------------------------------------------- |
+| `prismaInput`                  | `body()`, `pick` / `partial`                                        |
+| `prismaOutput`                 | `response({ content })`                                             |
+| `prismaEnum`                   | `rule.enum` как enum таблицы                                        |
+| `nullToDbNull`                 | Перед записью nullable Json                                         |
+| `withPrismaTransactionContext` | Обернуть `PrismaClient`, чтобы доступ в tx шёл в текущую транзакцию |
 
 Enum в Prisma → массивы в `prismaEnum`. В маршруте предпочитайте generated, не копируйте литералы:
 

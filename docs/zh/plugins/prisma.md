@@ -141,6 +141,65 @@ await prisma.user.create({ data });
 
 只改你列出的字段：值为 `null` 时换成 `DbNull`，其它键原样留下。非 Json 的可空标量（如 `String?`）不必塞进这个列表。
 
+## 事务里继续用原客户端：withPrismaTransactionContext
+
+Prisma 交互式事务的回调会给你一个 `tx`。若业务 Service 仍 `import { prisma }` 去写库，查询会落到**事务外**的连接上——半截已提交、半截回滚。通常要把 `tx` 一路传下去。
+
+组合根导出客户端时包一层 `withPrismaTransactionContext`：之后在 `$transaction` 进行期间，再通过这份代理访问模型 / `$queryRaw`，会自动进**当前事务客户端**，不必把 `tx` 层层下传。
+
+```typescript
+// src/services/prisma.service.ts
+import { withPrismaTransactionContext } from '@aomex/prisma';
+import { PrismaClient } from '@/generated/prisma/client';
+
+const raw = new PrismaClient({/* adapter… */});
+export const prisma = withPrismaTransactionContext(raw); // [!code highlight]
+```
+
+业务里照常开事务。以前要把 `tx` 一路传进 Service；包过后回调里继续用模块级 `prisma` 即可（内部再 import 同一份也会进事务）：
+
+```typescript
+import { prisma } from '@/services/prisma.service';
+import { chargeWallet } from '@/services/wallet.service';
+
+await prisma.$transaction(async (tx) => {
+  await tx.order.create({ data: order }); // [!code --]
+  await chargeWallet(tx, userId); // [!code --]
+  await prisma.order.create({ data: order }); // [!code ++]
+  await chargeWallet(userId); // [!code ++]
+});
+```
+
+⚠️ 不要在事务回调里用 `setTimeout` 延后写库：登记时进了异步上下文，回调返回后跑起来仍绑在**当时**那笔事务上，提交时机和错误边界都难控。写库在回调里 `await` 做完：
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.order.create({ data: order });
+  // [!code --]
+  setTimeout(() => {
+    void prisma.auditLog.create({ data: { orderId: order.id } }); // [!code --]
+  }, 0); // [!code --]
+  await prisma.auditLog.create({ data: { orderId: order.id } }); // [!code ++]
+});
+```
+
+⚠️ 已打开的事务里不能再传**数组形式**；嵌套请用回调：
+
+```typescript
+await prisma.$transaction(async () => {
+  // [!code --]
+  await prisma.$transaction([
+    prisma.order.update({ ... }), // [!code --]
+    prisma.wallet.update({ ... }), // [!code --]
+  ]); // [!code --]
+  // [!code ++]
+  await prisma.$transaction(async () => {
+    await prisma.order.update({ ... }); // [!code ++]
+    await prisma.wallet.update({ ... }); // [!code ++]
+  }); // [!code ++]
+});
+```
+
 ## 路由类型与 omit / extend
 
 - ctx.body 挂上 body(prismaInput.user) 后，profile 应是 { theme?, bio? } | null | undefined 这一档，而不是裸 JsonValue。
@@ -178,12 +237,13 @@ export const prismaOutput = {
 | 业务侧 `omit` / `extend`     | 生成默认太宽 / 要藏 `password`       |
 | `prisma generate`            | 每次改 `schema.prisma` 后            |
 
-| 导出           | 路由里常见用法                                       |
-| -------------- | ---------------------------------------------------- |
-| `prismaInput`  | `body()`、部分 `pick` / `partial`                    |
-| `prismaOutput` | `response({ content })`                              |
-| `prismaEnum`   | 和表枚举对齐的 `rule.enum`（见下）                 |
-| `nullToDbNull` | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull` |
+| 导出                           | 路由里常见用法                                            |
+| ------------------------------ | --------------------------------------------------------- |
+| `prismaInput`                  | `body()`、部分 `pick` / `partial`                         |
+| `prismaOutput`                 | `response({ content })`                                   |
+| `prismaEnum`                   | 和表枚举对齐的 `rule.enum`（见下）                        |
+| `nullToDbNull`                 | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull`      |
+| `withPrismaTransactionContext` | 包装 `PrismaClient`，事务内再访问原客户端会自动进当前事务 |
 
 表里有 Prisma `enum` 时，`prisma generate` 会在 `prismaEnum` 里导出同名常量数组。路由上与手写 `rule.enum(['a','b'])` 一样用——**优先引用生成物**，别抄一份字面量：
 

@@ -141,6 +141,76 @@ await prisma.user.create({ data });
 
 Only listed fields change: `null` becomes `DbNull`; other keys stay as-is. Non-Json nullable scalars (e.g. `String?`) do not belong in that list.
 
+## Keep using the root client inside a transaction: `withPrismaTransactionContext`
+
+Prisma interactive transactions hand you a `tx`. If a Service still `import { prisma }` and writes through it, those queries hit a connection **outside** the transaction—part committed, part rolled back. The usual fix is to thread `tx` through every layer.
+
+Wrap the client once at the composition root with `withPrismaTransactionContext`. While `$transaction` is active, model access / `$queryRaw` through that proxy automatically use the **current transaction client**—no need to pass `tx` down.
+
+```typescript
+// src/services/prisma.service.ts
+import { withPrismaTransactionContext } from '@aomex/prisma';
+import { PrismaClient } from '@/generated/prisma/client';
+
+const raw = new PrismaClient({
+  // adapter…
+});
+export const prisma = withPrismaTransactionContext(raw); // [!code highlight]
+```
+
+Open transactions as usual. Before, you threaded `tx` into every Service; after wrapping, keep using module-level `prisma` in the callback (nested imports of the same export join the same transaction):
+
+```typescript
+import { prisma } from '@/services/prisma.service';
+import { chargeWallet } from '@/services/wallet.service';
+
+await prisma.$transaction(async (tx) => {
+  await tx.order.create({ data: order }); // [!code --]
+  await chargeWallet(tx, userId); // [!code --]
+  await prisma.order.create({ data: order }); // [!code ++]
+  await chargeWallet(userId); // [!code ++]
+});
+```
+
+⚠️ Do not defer DB writes with `setTimeout` inside a transaction callback: the work was registered in the async context, so when it runs after the callback returns it is still bound to **that** transaction—commit timing and error boundaries get hard to reason about. `await` the writes inside the callback:
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.order.create({ data: order });
+  setTimeout(() => {
+    // [!code --]
+    void prisma.auditLog.create({ data: { orderId: order.id } }); // [!code --]
+  }, 0); // [!code --]
+  await prisma.auditLog.create({ data: { orderId: order.id } }); // [!code ++]
+});
+```
+
+⚠️ Inside an open transaction you cannot pass the **array form**; nest with a callback:
+
+```typescript
+await prisma.$transaction(async () => {
+  await prisma.$transaction([
+    // [!code --]
+    prisma.order.update({ where: { id: orderId }, data: { status: 'paid' } }), // [!code --]
+    prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }), // [!code --]
+  ]); // [!code --]
+  await prisma.$transaction(async () => {
+    // [!code ++]
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { status: 'paid' },
+    }); // [!code ++]
+    await prisma.wallet.update({
+      where: { userId },
+      data: { balance: { decrement: amount } },
+    }); // [!code ++]
+  }); // [!code ++]
+});
+```
+
 ## Route types and omit / extend
 
 - After body(prismaInput.user), profile should be `{ theme?, bio? } | null | undefined`, not bare JsonValue.
@@ -178,12 +248,13 @@ export const prismaOutput = {
 | Business `omit` / `extend`   | Generated too wide / hide `password`     |
 | `prisma generate`            | After every `schema.prisma` change       |
 
-| Export         | Typical route use                                  |
-| -------------- | -------------------------------------------------- |
-| `prismaInput`  | `body()`, sometimes `pick` / `partial`             |
-| `prismaOutput` | `response({ content })`                            |
-| `prismaEnum`   | `rule.enum` aligned with table enums               |
-| `nullToDbNull` | Before writing nullable Json: JS `null` → `DbNull` |
+| Export                         | Typical route use                                                 |
+| ------------------------------ | ----------------------------------------------------------------- |
+| `prismaInput`                  | `body()`, sometimes `pick` / `partial`                            |
+| `prismaOutput`                 | `response({ content })`                                           |
+| `prismaEnum`                   | `rule.enum` aligned with table enums                              |
+| `nullToDbNull`                 | Before writing nullable Json: JS `null` → `DbNull`                |
+| `withPrismaTransactionContext` | Wrap `PrismaClient` so in-transaction access joins the current tx |
 
 Table enums export in `prismaEnum` after `prisma generate`. Use like hand-written `rule.enum(['a','b'])`—**prefer the generated constant**:
 
