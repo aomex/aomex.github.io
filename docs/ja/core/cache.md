@@ -208,7 +208,7 @@ if (!ticket) {
 
 ## setIfNotExists / setIfExists とカウント
 
-`setIfNotExists`（Redis の `SET … NX`）は key が**無い**ときだけ書き込む — 分散ロック、冪等「一度だけ」。TTL はタスク最悪時間をカバーしないと、期限後に別 worker がロックを取る。`setIfExists`（`SET … XX`）は逆で、key が**既にある**ときだけ更新；無ければ `false`、**新規作成しない** — 既存セッション／挑戦の更新向き。削除・期限切れの key を蘇生させない。`increment` / `expire` は OTP 失敗回数、固定窓カウント向き。
+`setIfNotExists`（Redis の `SET … NX`）は key が**無い**ときだけ書き込む — 分散ロック、冪等「一度だけ」。TTL はタスク最悪時間をカバーしないと、期限後に別 worker がロックを取る。`setIfExists`（`SET … XX`）は逆で、key が**既にある**ときだけ更新；無ければ `false`、**新規作成しない** — 既存セッション／挑戦の更新向き。削除・期限切れの key を蘇生させない。`increment` は OTP 失敗回数、固定窓カウント向き。期限は加一と同じ呼び出しで付けられ、別途 `expire` しなくてよい。
 
 ロック・冪等（TTL > 最悪実行時間）：
 
@@ -229,27 +229,30 @@ if (!updated) {
 }
 ```
 
-認証コード失敗回数：まず `increment`、初回（または未 TTL）で `expire` で窓を切る — Redis `INCR` 慣習と同じ。memory アダプタの増減は**既存 TTL を保持**、数字変更で期限を消さない。
+認証コード失敗回数は `increment`。第 2 引数なしなら数字だけ変え、Redis `INCR` と同じ。固定窓（初回失敗から 15 分）は期限を同じ呼び出しに書く：`durationOnCreate` は加一結果が **1** のときだけ TTL を付け、以降の加一は数字だけ変え、既存の期限は触らない。期間はミリ秒または `'15 minutes'`。非負の整数ミリ秒に収まること。小数ミリ秒や負数は加一前に失敗する。`durationOnCreate` と `durationOnIncrement` は**同時に渡せない**。
 
 ```typescript
 const key = cache.key('otp-fail', phone);
-const n = await cache.increment(key);
-if (n === 1 || (await cache.ttl(key)) === -1) {
-  await cache.expire(key, '15 minutes'); // [!code highlight]
-}
+const n = await cache.increment(key, { durationOnCreate: '15 minutes' }); // [!code highlight]
 if (n > 5) {
   ctx.throw(429);
 }
 ```
 
-ウィンドウ後にカウントを減らす（例：日次枠の漸進復帰）ときは `decrement`；意味は `increment` と対称で、memory アダプタは元の TTL を保ちます：
+失敗のたびに窓を後ろへずらす（スライディング窓）なら `durationOnIncrement`：毎回加一でこの期限を付け直し、加一とその期限は 1 回のストア操作で終わる。
+
+```typescript
+const n = await cache.increment(key, { durationOnIncrement: '15 minutes' });
+```
+
+期限オプションを**渡さない**とき、memory アダプタの増減は**既存 TTL を保持**し、数字変更だけで期限を消さない。`decrement` に期限オプションは**無い**——窓のあとカウントを減らす（例：日次枠の漸進復帰）ときは数字だけ変える：
 
 ```typescript
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
 
-単一キーの `increment` + `expire` のあいだに他が割り込むことがある；**複数キーを一度に確定**（振替式の減算、スライディング窓のレート制限、試行回数 + lockout）には下記 `atomic` を使います。
+**複数キーを一度に確定**（振替式の減算、スライディング窓のレート制限、試行回数 + lockout）には下記 `atomic` を使う。単一キーの加一と期限は `increment` 一回で済み、`increment` のあと `expire` を足す必要はない。
 
 ## atomic：複数キーのアトミック処理
 

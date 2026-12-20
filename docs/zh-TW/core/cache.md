@@ -65,20 +65,20 @@ export default class UserService extends Service {
 業務側（登入 / 鑑權 / 退出）：
 
 ```typescript
-// 登录成功后写入
+// 登入成功後寫入
 const token = auth.strategy('bearer').signature('sha256', user.id);
 await services.user.setLoginToken(token, {
   userId: user.id,
   role: user.role,
 }); // [!code highlight]
 
-// 鉴权 onLoaded 里读取
+// 鑑權 onLoaded 裡讀取
 const session = await services.user.getLoginToken(token);
 if (!session) {
   return false;
 }
 
-// 退出登录删掉
+// 退出登入刪掉
 await services.user.deleteLoginToken(token);
 ```
 
@@ -127,9 +127,9 @@ export const cache = new Caching(
 ```typescript
 cache.key('user', 1); // user:1
 cache.key('user').key(1); // 同上
-cache.key('user').keyHash(1); // user:<md5('1')>，前缀可读
+cache.key('user').keyHash(1); // user:<md5('1')>，字首可讀
 cache.key('user', 1).toHash(); // <md5('user:1')>
-cache.keyHash('user', 1); // 同上，整键哈希
+cache.keyHash('user', 1); // 同上，整鍵雜湊
 ```
 
 | 寫法                                             | 得到什麼                         |
@@ -201,14 +201,14 @@ const ticket = await cache.getAndDelete<{ userId: number }>(
 if (!ticket) {
   ctx.throw(400, '验证码无效或已使用');
 }
-// ticket.userId 可用；键已不在缓存里
+// ticket.userId 可用；鍵已不在快取裡
 ```
 
 和「先 `get` 再 `delete`」的差別：兩步之間別人可以再讀一次同一鍵；`getAndDelete` 在介面卡層一次完成。可選第二引數當預設值（未命中時返回它，型別跟 `get` 一樣）。
 
 ## setIfNotExists / setIfExists 與計數
 
-`setIfNotExists`（對齊 Redis `SET … NX`）僅在 key **不存在**時寫入，用來做分散式鎖、冪等「只處理一次」；TTL 要覆蓋任務最壞耗時，否則鎖過期後可能被第二個 worker 搶走。`setIfExists`（對齊 `SET … XX`）相反：只有 key **已存在**才更新，不存在則返回 `false`、**不會新建**——適合「重新整理已有會話 / 挑戰」，避免把已刪或已過期的鍵復活。`increment` / `expire` 適合驗證碼錯誤次數、固定視窗計數。
+`setIfNotExists`（對齊 Redis `SET … NX`）僅在 key **不存在**時寫入，用來做分散式鎖、冪等「只處理一次」；TTL 要覆蓋任務最壞耗時，否則鎖過期後可能被第二個 worker 搶走。`setIfExists`（對齊 `SET … XX`）相反：只有 key **已存在**才更新，不存在則返回 `false`、**不會新建**——適合「重新整理已有會話 / 挑戰」，避免把已刪或已過期的鍵復活。`increment` 適合驗證碼錯誤次數、固定視窗計數；過期可以在加一時一起設，不必再拆一次 `expire`。
 
 搶鎖、冪等（TTL 要大於任務最壞耗時）：
 
@@ -224,32 +224,35 @@ if (!ok) {
 ```typescript
 const updated = await cache.setIfExists(sessionKey, nextPayload, '7 days');
 if (!updated) {
-  // 键已过期或被删，别当成刷新成功
+  // 鍵已過期或被刪，別當成重新整理成功
   return;
 }
 ```
 
-驗證碼錯誤次數：先 `increment`，首次（或尚未設過期）再 `expire` 拉開視窗——與 Redis `INCR` 習慣一致。memory 介面卡的自增 / 自減會**保留已有 TTL**，不會因為改數字把過期清掉。
+驗證碼錯誤次數用 `increment`。不傳第二參時只改數字，和 Redis `INCR` 一樣。固定視窗（首次失敗起算 15 分鐘）把過期寫在同一次呼叫裡：`durationOnCreate` 只在加一結果為 **1** 時設 TTL，之後再加一只改數字、已有過期不動。時長可寫毫秒或 `'15 minutes'`；必須能收成非負整數毫秒，小數毫秒、負數會在加一前失敗。`durationOnCreate` 與 `durationOnIncrement` **不能同時傳**。
 
 ```typescript
 const key = cache.key('otp-fail', phone);
-const n = await cache.increment(key);
-if (n === 1 || (await cache.ttl(key)) === -1) {
-  await cache.expire(key, '15 minutes'); // [!code highlight]
-}
+const n = await cache.increment(key, { durationOnCreate: '15 minutes' }); // [!code highlight]
 if (n > 5) {
   ctx.throw(429);
 }
 ```
 
-視窗過後需要減計數（例如每日額度慢慢恢復）時，用 `decrement`；語義與 `increment` 對稱，memory 介面卡會保留原有 TTL：
+每次失敗都要把視窗往後推（滑動視窗）時，用 `durationOnIncrement`：每一次加一都重設這段過期，加一和這次過期在同一次儲存操作裡完成。
+
+```typescript
+const n = await cache.increment(key, { durationOnIncrement: '15 minutes' });
+```
+
+memory 介面卡在**不傳**過期選項時，自增 / 自減會**保留已有 TTL**，不會因為改數字把過期清掉。`decrement` **沒有**過期選項——視窗過後要減計數（例如每日額度慢慢恢復）時仍只改數字：
 
 ```typescript
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
 
-單鍵 `increment` + `expire` 兩步之間別人可能插進來；要**多鍵一次提交**（轉賬式扣減、限流滑動視窗、嘗試次數 + lockout）用下面的 `atomic`。
+要**多鍵一次提交**（轉賬式扣減、限流滑動視窗、嘗試次數 + lockout）用下面的 `atomic`。單鍵加一加過期已經能在 `increment` 裡一次做完，不必再 `increment` 後補 `expire`。
 
 ## atomic：多鍵原子流程
 
@@ -278,11 +281,11 @@ const raw = await cache.atomic(
 );
 const { ok } = JSON.parse(raw) as { ok: boolean };
 if (!ok) {
-  return; // 别人正握着锁
+  return; // 別人正握著鎖
 }
 ```
 
-同一鍵上要存多個欄位（計數、憑證、日曆桶中繼資料）用雜湊步驟。`hSet` 沒有該鍵時會建立雜湊；已有鍵的 TTL 不變。`hGet` / `hGetDel` 欄位不存在為 `null`，也不會憑空建鍵：
+同一鍵上要存多個欄位（計數、憑證、日曆桶後設資料）用雜湊步驟。`hSet` 沒有該鍵時會建立雜湊；已有鍵的 TTL 不變。`hGet` / `hGetDel` 欄位不存在為 `null`，也不會憑空建鍵：
 
 ```typescript
 const writeField = defineAtomicFlow({
@@ -390,7 +393,7 @@ class ReportService extends Service {
 
 沒寫 `key` 時，框架用：
 
-`类名或 displayName` + `-` + `方法名` + `-` + `JSON.stringify(参数)`
+`類名或 displayName` + `-` + `方法名` + `-` + `JSON.stringify(引數)`
 
 繼承 `Service` 且類名以 `Service` 結尾時，會用去掉字尾的 `displayName`（`ReportService` → `Report`），避免鍵裡一長串字尾。引數會進 JSON，**別塞不可序列化或會抖的值**（`Date`、迴圈引用、每次不同的物件字面量），否則 key 對不上、等於沒快取。引數多或結構亂時，自己寫 `key` 更穩。
 

@@ -208,7 +208,7 @@ Unlike get then delete—another reader can slip in between; optional second arg
 
 ## setIfNotExists / setIfExists and counters
 
-`setIfNotExists` (Redis `SET … NX`) writes only when the key **does not exist**—distributed locks, idempotent “run once”. TTL must cover worst-case task time or another worker can take the lock after expiry. `setIfExists` (Redis `SET … XX`) is the opposite: updates only when the key **already exists**; returns `false` and **never creates** a missing key—good for refreshing an existing session or challenge without resurrecting deleted or expired keys. `increment` / `expire` suit OTP failure counts and fixed windows.
+`setIfNotExists` (Redis `SET … NX`) writes only when the key **does not exist**—distributed locks, idempotent “run once”. TTL must cover worst-case task time or another worker can take the lock after expiry. `setIfExists` (Redis `SET … XX`) is the opposite: updates only when the key **already exists**; returns `false` and **never creates** a missing key—good for refreshing an existing session or challenge without resurrecting deleted or expired keys. `increment` suits OTP failure counts and fixed windows; TTL can be set on the same call, without a separate `expire`.
 
 Lock or idempotency (TTL longer than worst task time):
 
@@ -229,27 +229,30 @@ if (!updated) {
 }
 ```
 
-OTP failures: `increment`, then `expire` on first hit or when `ttl === -1`. Memory adapter **keeps TTL** on inc/dec.
+OTP failure counts use `increment`. With no second argument it only changes the number, like Redis `INCR`. For a fixed window (15 minutes from the first failure), set expiry on the same call: `durationOnCreate` writes TTL only when the increment result is **1**; later increments only change the number and leave existing expiry alone. Duration can be milliseconds or `'15 minutes'`; it must resolve to a non-negative integer millisecond value—fractional ms or a negative value fails before incrementing. `durationOnCreate` and `durationOnIncrement` **cannot be passed together**.
 
 ```typescript
 const key = cache.key('otp-fail', phone);
-const n = await cache.increment(key);
-if (n === 1 || (await cache.ttl(key)) === -1) {
-  await cache.expire(key, '15 minutes'); // [!code highlight]
-}
+const n = await cache.increment(key, { durationOnCreate: '15 minutes' }); // [!code highlight]
 if (n > 5) {
   ctx.throw(429);
 }
 ```
 
-`decrement` for recovering quotas—memory adapter preserves TTL:
+To push the window forward on every failure (sliding window), use `durationOnIncrement`: each increment resets this expiry, and the increment plus that expiry happen in one store operation.
+
+```typescript
+const n = await cache.increment(key, { durationOnIncrement: '15 minutes' });
+```
+
+When **no** duration option is passed, the memory adapter **keeps existing TTL** on increment / decrement and does not clear expiry just because the number changed. `decrement` has **no** duration options—recovering quotas after a window still only changes the number:
 
 ```typescript
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
 
-Between single-key `increment` + `expire`, another client can sneak in; for **multi-key commit** (transfer-style debit, sliding rate windows, attempts + lockout) use `atomic` below.
+For **multi-key commit** (transfer-style debit, sliding rate windows, attempts + lockout) use `atomic` below. A single-key increment with expiry already finishes in one `increment` call; you do not need `increment` then `expire`.
 
 ## atomic: multi-key flows
 

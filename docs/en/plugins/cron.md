@@ -144,22 +144,20 @@ action: async (ctx) => {
 };
 ```
 
-## Overlap control: `concurrent` and `waitingTimeout`
+## Overlap control: `concurrent`
 
-Long jobs default to **`concurrent: 1`**: while a run is still active, new triggers go into a wait pool and retry for a slot; after **`waitingTimeout`** the trigger is dropped—no pile-up. Raise `concurrent` or set `'infinity'` when overlaps across schedule times are OK.
+Long jobs default to **`concurrent: 1`**: while a run is still active, a new tick tries to take an execution slot. It waits at most **1 minute**, and **never past the next trigger**—if the slot is still busy then, the tick is dropped. When a run finishes, the slot is released immediately; the next tick does not wait out a leftover lease. Raise `concurrent` or set `'infinity'` when overlaps across schedule times are OK.
 
-`waitingTimeout` defaults to **`10s`**; you can use milliseconds or duration strings like `30s` / `1m`; **`0`** means no wait (drop immediately if no slot). It governs **waiting for execution rights**, not how long the child runs—runtime limits are under [stuck timeout `stuckTimeout`](#stuck-timeout-stucktimeout) below.
+At one schedule instant the cluster runs at most `concurrent` times; once that quota is claimed it is not refunded. Wait time for a slot is not configurable; runtime limits stay under [stuck timeout `stuckTimeout`](#stuck-timeout-stucktimeout) below.
 
-When the previous run often runs slightly past the tick and you want new triggers to wait longer:
+When the previous run often finishes slightly late, keep the default so the new tick can retry within that minute:
 
 ```typescript
 commander.create('reconcile', {
   mount: [
-    // [!code focus:5]
     cron({
       time: '*/5 * * * *',
       concurrent: 1,
-      waitingTimeout: '30s', // [!code highlight]
     }),
   ],
   action: async (ctx) => {
@@ -168,15 +166,7 @@ commander.create('reconcile', {
 });
 ```
 
-Explicitly skip queuing (drop the tick if no slot):
-
-```typescript
-cron({
-  time: '0 * * * *',
-  concurrent: 1,
-  waitingTimeout: 0, // [!code highlight]
-});
-```
+If a semi-permanent loop may run past the next trigger, the next tick can take the freed slot instead of skipping the whole round because the previous run still “owned” the quota. The loop should still stop in-window with `isCurrentEpoch()`—the scheduler will not trim business work for you.
 
 ## Scheduled CLI args
 
@@ -248,11 +238,12 @@ commander.create('queue:drain', {
 
 **Without** an explicit `stuckTimeout`, defaults apply:
 
-| Case                                                                           | Behavior                                                                                                                                                                |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Schedule interval **less than** 20 minutes                                     | Kill if stuck **more than 20 minutes** from start                                                                                                                       |
-| Schedule interval **≥** 20 minutes                                             | Exit **10 seconds before** the next trigger; if already in that window when acquiring a slot, skip this round—**do not** start a child and release the slot immediately |
-| After start, calls `isAlive()` / `isCurrentEpoch()` (no custom `stuckTimeout`) | Reset countdown to **20 minutes** from now                                                                                                                              |
+| Case                                                                           | Behavior                                                                    |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| Schedule interval **less than** 20 minutes                                     | Kill if stuck **more than 20 minutes** from start                           |
+| Schedule interval **≥** 20 minutes                                             | Send `SIGTERM` **before the next trigger**; `SIGKILL` if still running then |
+| Next trigger already reached                                                   | This round no longer takes a slot or starts a child                         |
+| After start, calls `isAlive()` / `isCurrentEpoch()` (no custom `stuckTimeout`) | Reset countdown to **20 minutes** from now                                  |
 
 If the process keeps the event loop alive after business work ends, the scheduler starts another forced-termination path (warn then kill)—separate from stuck timeout; normal actions should finish and let the process exit cleanly.
 

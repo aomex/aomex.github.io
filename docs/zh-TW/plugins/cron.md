@@ -67,7 +67,7 @@ commander.create('heartbeat', {
       // [!code focus:4]
       minute: '*/15',
       hour: '9-17',
-      dayOfWeek: '1-5', // 周一到周五，工作时段每 15 分钟
+      dayOfWeek: '1-5', // 週一到週五，工作時段每 15 分鐘
     }),
   ],
   action: async () => {
@@ -144,22 +144,20 @@ action: async (ctx) => {
 };
 ```
 
-## 防重疊：concurrent 與 waitingTimeout
+## 防重疊：concurrent
 
-長任務預設 **`concurrent: 1`**：上一輪還沒跑完，新到點的觸發會進等待池，不斷嘗試搶槽；搶不到就等到 **`waitingTimeout`** 後丟掉，避免疊車。需要不同時間點允許重疊時再把 `concurrent` 調大，或設 `'infinity'`。
+長任務預設 **`concurrent: 1`**：上一輪還沒跑完，新到點的觸發會去搶執行槽。搶不到最多等 **1 分鐘**，並且**不能越過下次觸發**——到點還沒搶到就丟掉，避免疊車。任務一結束，槽立刻釋放，下一輪不必等上一趟把租約拖完。需要不同時間點允許重疊時，再把 `concurrent` 調大，或設 `'infinity'`。
 
-`waitingTimeout` 預設 **`10s`**，可寫毫秒數或 `30s` / `1m` 這類時長；**`0` 表示不等待**（搶不到立刻丟）。它管的是「等執行權」，不是子程序跑多久——跑多久見下面的 [stuckTimeout](#卡住超時-stucktimeout)。
+同一到點時刻，全叢集最多只跑 `concurrent` 趟；多副本搶槽時，這一名額佔過就不退還。等槽的時間不能手寫配置，跑多久仍看下面的 [stuckTimeout](#卡住超時-stucktimeout)。
 
-上一輪經常略超點、希望新觸發多等一會兒時：
+上一輪經常略超點、希望新觸發在 1 分鐘內再試一輪時，保持預設即可：
 
 ```typescript
 commander.create('reconcile', {
   mount: [
-    // [!code focus:5]
     cron({
       time: '*/5 * * * *',
       concurrent: 1,
-      waitingTimeout: '30s', // [!code highlight]
     }),
   ],
   action: async (ctx) => {
@@ -168,15 +166,7 @@ commander.create('reconcile', {
 });
 ```
 
-明確不要排隊（到點搶不到就跳過）時：
-
-```typescript
-cron({
-  time: '0 * * * *',
-  concurrent: 1,
-  waitingTimeout: 0, // [!code highlight]
-});
-```
+半永久迴圈若可能拖過下次觸發，下一趟會去搶已經空出來的槽，而不是因為上一輪「還佔著名額」被整輪跳過。迴圈裡仍應按 [`isCurrentEpoch()`](#iscurrentepoch本輪窗內做完就收) 在窗內收工，不要指望排程替你裁切業務。
 
 ## 定時帶參 args
 
@@ -239,7 +229,7 @@ commander.create('queue:drain', {
   action: async (ctx) => {
     while (ctx.cron.isAlive()) {
       // [!code highlight]
-      // 每次 isAlive 都续期；卡在 drainQueue 内部超过 10m 仍会被杀
+      // 每次 isAlive 都續期；卡在 drainQueue 內部超過 10m 仍會被殺
       await drainQueue();
     }
   },
@@ -248,11 +238,12 @@ commander.create('queue:drain', {
 
 **不設定** `stuckTimeout` 時也有自動上限：
 
-| 情況                                                                     | 行為                                                                                           |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| 排程間隔 **小於** 20 分鐘                                                | 從啟動起卡住超過 **20 分鐘** 才終止                                                            |
-| 排程間隔 **≥** 20 分鐘                                                   | 在**下次觸發前 10 秒**退出；搶到執行權時若已經進入這 10 秒，本輪放棄、**不啟**子程序並立刻放槽 |
-| 跑起來後調了 `isAlive()` / `isCurrentEpoch()`（仍未手寫 `stuckTimeout`） | 倒計時從現在起按 **20 分鐘** 重新算                                                            |
+| 情況                                                                     | 行為                                                           |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| 排程間隔 **小於** 20 分鐘                                                | 從啟動起卡住超過 **20 分鐘** 才終止                            |
+| 排程間隔 **≥** 20 分鐘                                                   | **下次觸發前**先發 `SIGTERM`，到達下次觸發仍未退出再 `SIGKILL` |
+| 已經到達下次觸發                                                         | 本輪不再搶槽、不再啟動新的子程序                               |
+| 跑起來後調了 `isAlive()` / `isCurrentEpoch()`（仍未手寫 `stuckTimeout`） | 倒計時從現在起按 **20 分鐘** 重新算                            |
 
 業務結束後進程若還佔著事件迴圈不退出，排程也會另起一段強制終止（先警告再殺），與卡住超時是兩條線——正常 action 裡把活幹完並讓程序自然退出即可。
 

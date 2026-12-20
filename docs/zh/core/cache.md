@@ -208,7 +208,7 @@ if (!ticket) {
 
 ## setIfNotExists / setIfExists 与计数
 
-`setIfNotExists`（对齐 Redis `SET … NX`）仅在 key **不存在**时写入，用来做分布式锁、幂等「只处理一次」；TTL 要覆盖任务最坏耗时，否则锁过期后可能被第二个 worker 抢走。`setIfExists`（对齐 `SET … XX`）相反：只有 key **已存在**才更新，不存在则返回 `false`、**不会新建**——适合「刷新已有会话 / 挑战」，避免把已删或已过期的键复活。`increment` / `expire` 适合验证码错误次数、固定窗口计数。
+`setIfNotExists`（对齐 Redis `SET … NX`）仅在 key **不存在**时写入，用来做分布式锁、幂等「只处理一次」；TTL 要覆盖任务最坏耗时，否则锁过期后可能被第二个 worker 抢走。`setIfExists`（对齐 `SET … XX`）相反：只有 key **已存在**才更新，不存在则返回 `false`、**不会新建**——适合「刷新已有会话 / 挑战」，避免把已删或已过期的键复活。`increment` 适合验证码错误次数、固定窗口计数；过期可以在加一时一起设，不必再拆一次 `expire`。
 
 抢锁、幂等（TTL 要大于任务最坏耗时）：
 
@@ -229,27 +229,30 @@ if (!updated) {
 }
 ```
 
-验证码错误次数：先 `increment`，首次（或尚未设过期）再 `expire` 拉开窗口——与 Redis `INCR` 习惯一致。memory 适配器的自增 / 自减会**保留已有 TTL**，不会因为改数字把过期清掉。
+验证码错误次数用 `increment`。不传第二参时只改数字，和 Redis `INCR` 一样。固定窗口（首次失败起算 15 分钟）把过期写在同一次调用里：`durationOnCreate` 只在加一结果为 **1** 时设 TTL，之后再加一只改数字、已有过期不动。时长可写毫秒或 `'15 minutes'`；必须能收成非负整数毫秒，小数毫秒、负数会在加一前失败。`durationOnCreate` 与 `durationOnIncrement` **不能同时传**。
 
 ```typescript
 const key = cache.key('otp-fail', phone);
-const n = await cache.increment(key);
-if (n === 1 || (await cache.ttl(key)) === -1) {
-  await cache.expire(key, '15 minutes'); // [!code highlight]
-}
+const n = await cache.increment(key, { durationOnCreate: '15 minutes' }); // [!code highlight]
 if (n > 5) {
   ctx.throw(429);
 }
 ```
 
-窗口过后需要减计数（例如每日额度慢慢恢复）时，用 `decrement`；语义与 `increment` 对称，memory 适配器会保留原有 TTL：
+每次失败都要把窗口往后推（滑动窗口）时，用 `durationOnIncrement`：每一次加一都重设这段过期，加一和这次过期在同一次存储操作里完成。
+
+```typescript
+const n = await cache.increment(key, { durationOnIncrement: '15 minutes' });
+```
+
+memory 适配器在**不传**过期选项时，自增 / 自减会**保留已有 TTL**，不会因为改数字把过期清掉。`decrement` **没有**过期选项——窗口过后要减计数（例如每日额度慢慢恢复）时仍只改数字：
 
 ```typescript
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
 
-单键 `increment` + `expire` 两步之间别人可能插进来；要**多键一次提交**（转账式扣减、限流滑动窗口、尝试次数 + lockout）用下面的 `atomic`。
+要**多键一次提交**（转账式扣减、限流滑动窗口、尝试次数 + lockout）用下面的 `atomic`。单键加一加过期已经能在 `increment` 里一次做完，不必再 `increment` 后补 `expire`。
 
 ## atomic：多键原子流程
 
