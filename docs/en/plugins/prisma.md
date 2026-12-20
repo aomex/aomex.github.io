@@ -200,6 +200,64 @@ await prisma.$transaction(async () => {
 });
 ```
 
+## Unique conflicts: `prismaUniqueConstraint`
+
+When create / update hits a unique constraint, Prisma throws `P2002`. The message often includes field names, table names, or even sensitive fragments—unsafe to surface as-is.
+
+Mount `prismaUniqueConstraint()`: a bubbling `P2002` becomes `PrismaUniqueConstraintError`—HTTP **409**, `expose: true`, a fixed message (default “The record already exists”, or the string you pass). The original Prisma error stays in `cause`. Other errors rethrow unchanged.
+
+```typescript
+import { prismaUniqueConstraint } from '@aomex/prisma';
+import { body, response, Router } from '@aomex/web';
+import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+
+export const router = new Router({
+  prefix: '/users',
+  mount: [prismaUniqueConstraint()], // [!code highlight]
+});
+
+router.post('/', {
+  mount: [
+    body(prismaInput.user),
+    response({
+      statusCode: 201,
+      content: prismaOutput.user,
+    }),
+    response({ statusCode: 409 }), // [!code highlight]
+  ],
+  action: async (ctx) => {
+    const user = await prisma.user.create({ data: ctx.body });
+    ctx.send(201, user);
+  },
+});
+```
+
+Pass a string to customize the public message; an empty string is used as-is (no fallback to the default):
+
+```typescript
+mount: [prismaUniqueConstraint('Email already taken')],
+```
+
+Only **bubbling** `P2002` is rewritten. If action / Service `try/catch` swallows it, this middleware never sees it.
+
+To detect a unique conflict yourself, use `isDuplicateKey` (matches `name` + `code === 'P2002'`, not `instanceof`, so multiple `@prisma/client` copies still work). After the middleware rewrites the error, use `instanceof PrismaUniqueConstraintError`—`isDuplicateKey` will **not** match it:
+
+```typescript
+import { isDuplicateKey, PrismaUniqueConstraintError } from '@aomex/prisma';
+
+try {
+  await prisma.user.create({ data });
+} catch (error) {
+  if (isDuplicateKey(error)) {
+    // custom message / business result; catching hides it from the middleware
+    throw new PrismaUniqueConstraintError('Email already taken', error);
+  }
+  throw error;
+}
+```
+
+To show 409 in OpenAPI, declare `response({ statusCode: 409 })` as above (it can borrow the global [formatError](/en/web/errors) shape).
+
 ## Route types and omit / extend
 
 - After body(prismaInput.user), profile should be `{ theme?, bio? } | null | undefined`, not bare JsonValue.
@@ -244,6 +302,9 @@ export const prismaOutput = {
 | `prismaEnum`                   | `rule.enum` aligned with table enums                              |
 | `nullToDbNull`                 | Before writing nullable Json: JS `null` → `DbNull`                |
 | `withPrismaTransactionContext` | Wrap `PrismaClient` so in-transaction access joins the current tx |
+| `prismaUniqueConstraint`       | Mount on router / app; rewrite bubbling `P2002` to a fixed 409    |
+| `isDuplicateKey`               | Detect raw Prisma unique conflicts (not post-middleware errors)   |
+| `PrismaUniqueConstraintError`  | The 409 thrown by the middleware; use `instanceof` after rewrite  |
 
 Table enums export in `prismaEnum` after `prisma generate`. Use like hand-written `rule.enum(['a','b'])`—**prefer the generated constant**:
 
@@ -271,9 +332,10 @@ router.patch('/:id/lang', {
 
 Prisma schemas used on routes feed into [OpenAPI](/en/openapi/); after table or Json changes: prisma generate → check derivations → [Generate OpenAPI](/en/openapi/). Skipping generate leaves stale types; derivations may miss new fields.
 
-This package is **not** an HTTP middleware—do not mount it on `WebApp.mount`.
+Generators and `nullToDbNull` / transaction wrapping do not need `WebApp.mount`. To turn unique conflicts into 409, mount `prismaUniqueConstraint()` on the router or app as above.
 
 ## Related
 
 - [Validators overview](/en/validators/)
+- [Error handling](/en/web/errors)
 - [Generate OpenAPI](/en/openapi/)

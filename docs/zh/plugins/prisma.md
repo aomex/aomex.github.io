@@ -200,6 +200,64 @@ await prisma.$transaction(async () => {
 });
 ```
 
+## 唯一键冲突：prismaUniqueConstraint
+
+创建 / 更新撞到唯一约束时，Prisma 会抛 `P2002`，原文常带字段名、表名甚至敏感片段。直接冒到客户端既难看也不安全。
+
+挂上 `prismaUniqueConstraint()`：下游继续往外抛的 `P2002` 会被换成 `PrismaUniqueConstraintError`——HTTP **409**、`expose: true`、文案固定（默认「记录已存在」，或你传入的字符串），原来的 Prisma 错误留在 `cause`。其它错误原样继续抛。
+
+```typescript
+import { prismaUniqueConstraint } from '@aomex/prisma';
+import { body, response, Router } from '@aomex/web';
+import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+
+export const router = new Router({
+  prefix: '/users',
+  mount: [prismaUniqueConstraint()], // [!code highlight]
+});
+
+router.post('/', {
+  mount: [
+    body(prismaInput.user),
+    response({
+      statusCode: 201,
+      content: prismaOutput.user,
+    }),
+    response({ statusCode: 409 }), // [!code highlight]
+  ],
+  action: async (ctx) => {
+    const user = await prisma.user.create({ data: ctx.body });
+    ctx.send(201, user);
+  },
+});
+```
+
+想改对外文案时传字符串；空串也会按你传入的用，不会回落到默认句：
+
+```typescript
+mount: [prismaUniqueConstraint('邮箱已被占用')],
+```
+
+只处理**继续向外抛**的 `P2002`。action / Service 里 `try/catch` 接住了就不会进这个中间件。
+
+业务侧自己判断是否唯一冲突时用 `isDuplicateKey`（按错误的 `name` 与 `code === 'P2002'` 识别，不用 `instanceof`，避免多份 `@prisma/client` 对不上）。中间件改写后的错误请用 `instanceof PrismaUniqueConstraintError`——`isDuplicateKey` **不会**认它：
+
+```typescript
+import { isDuplicateKey, PrismaUniqueConstraintError } from '@aomex/prisma';
+
+try {
+  await prisma.user.create({ data });
+} catch (error) {
+  if (isDuplicateKey(error)) {
+    // 自行换文案 / 返回业务结果；接住后中间件看不到这次冲突
+    throw new PrismaUniqueConstraintError('邮箱已被占用', error);
+  }
+  throw error;
+}
+```
+
+OpenAPI 要露出 409，须像上面一样用 `response({ statusCode: 409 })` 显式声明（可与全局 [formatError](/zh/web/errors) 借用错误形状）。
+
 ## 路由类型与 omit / extend
 
 - ctx.body 挂上 body(prismaInput.user) 后，profile 应是 { theme?, bio? } | null | undefined 这一档，而不是裸 JsonValue。
@@ -237,13 +295,16 @@ export const prismaOutput = {
 | 业务侧 `omit` / `extend`     | 生成默认太宽 / 要藏 `password`       |
 | `prisma generate`            | 每次改 `schema.prisma` 后            |
 
-| 导出                           | 路由里常见用法                                            |
-| ------------------------------ | --------------------------------------------------------- |
-| `prismaInput`                  | `body()`、部分 `pick` / `partial`                         |
-| `prismaOutput`                 | `response({ content })`                                   |
-| `prismaEnum`                   | 和表枚举对齐的 `rule.enum`（见下）                        |
-| `nullToDbNull`                 | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull`      |
-| `withPrismaTransactionContext` | 包装 `PrismaClient`，事务内再访问原客户端会自动进当前事务 |
+| 导出                           | 路由里常见用法                                             |
+| ------------------------------ | ---------------------------------------------------------- |
+| `prismaInput`                  | `body()`、部分 `pick` / `partial`                          |
+| `prismaOutput`                 | `response({ content })`                                    |
+| `prismaEnum`                   | 和表枚举对齐的 `rule.enum`（见下）                         |
+| `nullToDbNull`                 | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull`       |
+| `withPrismaTransactionContext` | 包装 `PrismaClient`，事务内再访问原客户端会自动进当前事务  |
+| `prismaUniqueConstraint`       | 挂在路由 / 应用上，把冒出的 `P2002` 换成 409 固定文案      |
+| `isDuplicateKey`               | 业务侧判断原始 Prisma 唯一键冲突（不认中间件改写后的错误） |
+| `PrismaUniqueConstraintError`  | 中间件抛出的 409 错误；改写后用 `instanceof` 识别          |
 
 表里有 Prisma `enum` 时，`prisma generate` 会在 `prismaEnum` 里导出同名常量数组。路由上与手写 `rule.enum(['a','b'])` 一样用——**优先引用生成物**，别抄一份字面量：
 
@@ -271,9 +332,10 @@ router.patch('/:id/lang', {
 
 路由引用的 prisma schema 会进 [OpenAPI](/zh/openapi/)；改表或 Json 后：prisma generate → 检查派生 → [生成OpenAPI](/zh/openapi/)。改表忘了 generate 时，类型仍是旧的，派生项可能对不上新字段。
 
-本包**不是** HTTP 中间件，无需挂 `WebApp.mount`。
+生成与 `nullToDbNull` / 事务包装不必挂 `WebApp.mount`。要把唯一键冲突收成 409，用上面的 `prismaUniqueConstraint()` 挂在路由或应用上。
 
 ## 相关
 
 - [验证器总览](/zh/validators/)
+- [错误处理](/zh/web/errors)
 - [生成OpenAPI](/zh/openapi/)

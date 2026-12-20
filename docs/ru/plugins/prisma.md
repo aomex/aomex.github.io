@@ -200,6 +200,64 @@ await prisma.$transaction(async () => {
 });
 ```
 
+## Конфликт уникальности: `prismaUniqueConstraint`
+
+Когда create / update бьётся о уникальный ключ, Prisma бросает `P2002`; в тексте часто поля, таблица и даже чувствительные фрагменты. Отдавать это клиенту как есть — и неудобно, и небезопасно.
+
+Повесьте `prismaUniqueConstraint()`: всплывающий наружу `P2002` станет `PrismaUniqueConstraintError` — HTTP **409**, `expose: true`, фиксированный текст (по умолчанию «Запись уже существует» или ваша строка). Исходная ошибка Prisma остаётся в `cause`. Остальные ошибки пробрасываются как были.
+
+```typescript
+import { prismaUniqueConstraint } from '@aomex/prisma';
+import { body, response, Router } from '@aomex/web';
+import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+
+export const router = new Router({
+  prefix: '/users',
+  mount: [prismaUniqueConstraint()], // [!code highlight]
+});
+
+router.post('/', {
+  mount: [
+    body(prismaInput.user),
+    response({
+      statusCode: 201,
+      content: prismaOutput.user,
+    }),
+    response({ statusCode: 409 }), // [!code highlight]
+  ],
+  action: async (ctx) => {
+    const user = await prisma.user.create({ data: ctx.body });
+    ctx.send(201, user);
+  },
+});
+```
+
+Свой текст — строкой; пустая строка тоже используется как есть, без отката к умолчанию:
+
+```typescript
+mount: [prismaUniqueConstraint('Email уже занят')],
+```
+
+Обрабатывается только **продолживший всплывать** `P2002`. Если action / Service поймал ошибку в `try/catch`, middleware её не увидит.
+
+Самим проверить уникальный конфликт — `isDuplicateKey` (по `name` и `code === 'P2002'`, без `instanceof`, чтобы не ломаться на нескольких копиях `@prisma/client`). После переписывания middleware — `instanceof PrismaUniqueConstraintError`; `isDuplicateKey` его **не** узнаёт:
+
+```typescript
+import { isDuplicateKey, PrismaUniqueConstraintError } from '@aomex/prisma';
+
+try {
+  await prisma.user.create({ data });
+} catch (error) {
+  if (isDuplicateKey(error)) {
+    // свой текст / бизнес-результат; перехват скрывает конфликт от middleware
+    throw new PrismaUniqueConstraintError('Email уже занят', error);
+  }
+  throw error;
+}
+```
+
+Чтобы 409 попал в OpenAPI, явно объявите `response({ statusCode: 409 })` как выше (можно заимствовать форму глобального [formatError](/ru/web/errors)).
+
 ## Типы маршрута, omit / extend
 
 - После `body(prismaInput.user)` у `ctx.body.profile` ожидается `{ theme?, bio? } | null | undefined`, не голый JsonValue.
@@ -237,13 +295,16 @@ export const prismaOutput = {
 | `omit` / `extend`            | Generated слишком широкий / `password` |
 | `prisma generate`            | После правок `schema.prisma`           |
 
-| Экспорт                        | В маршрутах                                                         |
-| ------------------------------ | ------------------------------------------------------------------- |
-| `prismaInput`                  | `body()`, `pick` / `partial`                                        |
-| `prismaOutput`                 | `response({ content })`                                             |
-| `prismaEnum`                   | `rule.enum` как enum таблицы                                        |
-| `nullToDbNull`                 | Перед записью nullable Json                                         |
-| `withPrismaTransactionContext` | Обернуть `PrismaClient`, чтобы доступ в tx шёл в текущую транзакцию |
+| Экспорт                        | В маршрутах                                                          |
+| ------------------------------ | -------------------------------------------------------------------- |
+| `prismaInput`                  | `body()`, `pick` / `partial`                                         |
+| `prismaOutput`                 | `response({ content })`                                              |
+| `prismaEnum`                   | `rule.enum` как enum таблицы                                         |
+| `nullToDbNull`                 | Перед записью nullable Json                                          |
+| `withPrismaTransactionContext` | Обернуть `PrismaClient`, чтобы доступ в tx шёл в текущую транзакцию  |
+| `prismaUniqueConstraint`       | На router / app: всплывающий `P2002` → фиксированный 409             |
+| `isDuplicateKey`               | Сырой уникальный конфликт Prisma (не после переписывания middleware) |
+| `PrismaUniqueConstraintError`  | 409 от middleware; после переписывания — `instanceof`                |
 
 Enum в Prisma → массивы в `prismaEnum`. В маршруте предпочитайте generated, не копируйте литералы:
 
@@ -271,9 +332,10 @@ router.patch('/:id/lang', {
 
 Схемы из маршрутов попадают в [OpenAPI](/ru/openapi/); после схемы/Json: `prisma generate` → проверить производные → [Генерация OpenAPI](/ru/openapi/). Без generate типы устареют.
 
-Пакет **не** HTTP-middleware, в `WebApp.mount` не вешается.
+Генерация и `nullToDbNull` / обёртка транзакции в `WebApp.mount` не нужны. Чтобы свернуть уникальный конфликт в 409, повесьте `prismaUniqueConstraint()` на router или app.
 
 ## См. также
 
 - [Валидаторы](/ru/validators/)
+- [Обработка ошибок](/ru/web/errors)
 - [Генерация OpenAPI](/ru/openapi/)

@@ -204,7 +204,7 @@ input: (s) => {
 
 ## Prisma 文档要点
 
-Json 对齐全链路：`generator aomex` + `prisma-json-types-generator` + `/// [Name]` → 生成物直接导出 `prismaInput` / `prismaOutput` / `prismaEnum` → 业务侧按需 `omit` / `extend` → `PrismaJson` 用 `Validator.Infer`。无覆盖时可直接引用生成文件；有 Json / 敏感字段时在业务侧派生后再给路由用。事务上下文：组合根用 `withPrismaTransactionContext` 包装客户端后，`$transaction` 内再访问原客户端会自动进当前事务，不必把 `tx` 层层下传。
+Json 对齐全链路：`generator aomex` + `prisma-json-types-generator` + `/// [Name]` → 生成物直接导出 `prismaInput` / `prismaOutput` / `prismaEnum` → 业务侧按需 `omit` / `extend` → `PrismaJson` 用 `Validator.Infer`。无覆盖时可直接引用生成文件；有 Json / 敏感字段时在业务侧派生后再给路由用。事务上下文：组合根用 `withPrismaTransactionContext` 包装客户端后，`$transaction` 内再访问原客户端会自动进当前事务，不必把 `tx` 层层下传。唯一键冲突：路由挂 `prismaUniqueConstraint()` 把冒出的 `P2002` 换成 409 固定文案；业务侧手动判断用 `isDuplicateKey`（改写后用 `instanceof PrismaUniqueConstraintError`）。
 
 ## 改文档时的操作习惯
 

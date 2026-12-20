@@ -200,6 +200,67 @@ await prisma.$transaction(async () => {
 });
 ```
 
+## 一意制約衝突：`prismaUniqueConstraint`
+
+create / update が一意制約に当たると Prisma は `P2002` を投げ、メッセージにフィールド名・表名・敏感な断片が混ざることがある。そのままクライアントへ出すのは見栄えも安全面もよくない。
+
+`prismaUniqueConstraint()` を掛けると、下流から外へ投げ続けられた `P2002` が `PrismaUniqueConstraintError` に差し替わる——HTTP **409**、`expose: true`、文言は固定（既定「レコードは既に存在します」、または渡した文字列）。元の Prisma エラーは `cause` に残る。他のエラーはそのまま再 throw。
+
+```typescript
+import { prismaUniqueConstraint } from '@aomex/prisma';
+import { body, response, Router } from '@aomex/web';
+import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+
+export const router = new Router({
+  prefix: '/users',
+  mount: [prismaUniqueConstraint()], // [!code highlight]
+});
+
+router.post('/', {
+  mount: [
+    body(prismaInput.user),
+    response({
+      statusCode: 201,
+      content: prismaOutput.user,
+    }),
+    response({ statusCode: 409 }), // [!code highlight]
+  ],
+  action: async (ctx) => {
+    const user = await prisma.user.create({ data: ctx.body });
+    ctx.send(201, user);
+  },
+});
+```
+
+対外文言を変えたいときは文字列を渡す。空文字も渡した値のまま使い、既定文へフォールバックしない：
+
+```typescript
+mount: [prismaUniqueConstraint('このメールは既に使われています')],
+```
+
+扱うのは**外へ投げ続けられた** `P2002` だけ。action / Service の `try/catch` で捕まえると、このミドルウェアには届かない。
+
+業務側で一意衝突かを自分で見るときは `isDuplicateKey`（エラーの `name` と `code === 'P2002'` で判定。`instanceof` は使わず、複数の `@prisma/client` でもずれにくくする）。ミドルウェア書き換え後は `instanceof PrismaUniqueConstraintError`——`isDuplicateKey` は**認識しない**：
+
+```typescript
+import { isDuplicateKey, PrismaUniqueConstraintError } from '@aomex/prisma';
+
+try {
+  await prisma.user.create({ data });
+} catch (error) {
+  if (isDuplicateKey(error)) {
+    // 文言差し替え / 業務結果；捕まえるとミドルウェアはこの衝突を見ない
+    throw new PrismaUniqueConstraintError(
+      'このメールは既に使われています',
+      error,
+    );
+  }
+  throw error;
+}
+```
+
+OpenAPI に 409 を出すには、上のように `response({ statusCode: 409 })` を明示する（グローバル [formatError](/ja/web/errors) のエラー形状を借りられる）。
+
 ## ルート型と omit / extend
 
 - `body(prismaInput.user)` の後、`ctx.body.profile` は `{ theme?, bio? } | null | undefined` 程度で、裸の JsonValue ではない。
@@ -244,6 +305,9 @@ export const prismaOutput = {
 | `prismaEnum`                   | 表 enum と揃う `rule.enum`（下記）                                    |
 | `nullToDbNull`                 | nullable Json 書き込み前。フィールド上の JS `null` を `DbNull` に     |
 | `withPrismaTransactionContext` | `PrismaClient` をラップし、トランザクション内のアクセスを現在の tx へ |
+| `prismaUniqueConstraint`       | ルート / アプリに掛け、外へ出た `P2002` を固定 409 文言へ             |
+| `isDuplicateKey`               | 生の Prisma 一意衝突判定（ミドルウェア書き換え後は対象外）            |
+| `PrismaUniqueConstraintError`  | ミドルウェアが投げる 409；書き換え後は `instanceof` で判定            |
 
 表に Prisma `enum` があると `prisma generate` が `prismaEnum` に同名定数配列を export。ルートでは手書き `rule.enum(['a','b'])` と同様——**生成物を優先**し字面量をコピーしない：
 
@@ -271,9 +335,10 @@ router.patch('/:id/lang', {
 
 ルートが参照する prisma schema は [OpenAPI](/ja/openapi/) に入る。表や Json 変更後：`prisma generate` → 派生確認 → [OpenAPI の生成](/ja/openapi/)。表を変えて generate を忘れると型は古いまま、派生が新フィールドと合わない。
 
-本パッケージは HTTP ミドルウェアではない。`WebApp.mount` に載せない。
+生成や `nullToDbNull` / トランザクション包装は `WebApp.mount` 不要。一意衝突を 409 にまとめるなら、上の `prismaUniqueConstraint()` をルートまたはアプリに掛ける。
 
 ## 関連
 
 - [バリデータ概要](/ja/validators/)
+- [エラー処理](/ja/web/errors)
 - [OpenAPI の生成](/ja/openapi/)

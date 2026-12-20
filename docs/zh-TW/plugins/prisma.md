@@ -200,6 +200,67 @@ await prisma.$transaction(async () => {
 });
 ```
 
+## 唯一鍵衝突：prismaUniqueConstraint
+
+建立 / 更新撞到唯一約束時，Prisma 會拋 `P2002`，原文常帶欄位名、表名甚至敏感片段。直接冒到客戶端既難看也不安全。
+
+掛上 `prismaUniqueConstraint()`：下游繼續往外拋的 `P2002` 會被換成 `PrismaUniqueConstraintError`——HTTP **409**、`expose: true`、文案固定（預設「記錄已存在」，或你傳入的字串），原來的 Prisma 錯誤留在 `cause`。其它錯誤原樣繼續拋。
+
+```typescript
+import { prismaUniqueConstraint } from '@aomex/prisma';
+import { body, response, Router } from '@aomex/web';
+import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+
+export const router = new Router({
+  prefix: '/users',
+  mount: [prismaUniqueConstraint()], // [!code highlight]
+});
+
+router.post('/', {
+  mount: [
+    body(prismaInput.user),
+    response({
+      statusCode: 201,
+      content: prismaOutput.user,
+    }),
+    response({ statusCode: 409 }), // [!code highlight]
+  ],
+  action: async (ctx) => {
+    const user = await prisma.user.create({ data: ctx.body });
+    ctx.send(201, user);
+  },
+});
+```
+
+想改對外文案時傳字串；空串也會按你傳入的用，不會回落到預設句：
+
+```typescript
+mount: [prismaUniqueConstraint('郵箱已被佔用')],
+```
+
+只處理**繼續向外拋**的 `P2002`。action / Service 裡 `try/catch` 接住了就不會進這個中介軟體。
+
+業務側自己判斷是否唯一衝突時用 `isDuplicateKey`（按錯誤的 `name` 與 `code === 'P2002'` 識別，不用 `instanceof`，避免多份 `@prisma/client` 對不上）。中介軟體改寫後的錯誤請用 `instanceof PrismaUniqueConstraintError`——`isDuplicateKey` **不會**認它：
+
+```typescript
+import {
+  isDuplicateKey,
+  PrismaUniqueConstraintError,
+} from '@aomex/prisma';
+
+try {
+  await prisma.user.create({ data });
+} catch (error) {
+  if (isDuplicateKey(error)) {
+    // 自行換文案 / 返回業務結果；接住後中介軟體看不到這次衝突
+    throw new PrismaUniqueConstraintError('郵箱已被佔用', error);
+  }
+  throw error;
+}
+```
+
+OpenAPI 要露出 409，須像上面一樣用 `response({ statusCode: 409 })` 顯式宣告（可與全域性 [formatError](/zh-TW/web/errors) 借用錯誤形狀）。
+
 ## 路由型別與 omit / extend
 
 - ctx.body 掛上 body(prismaInput.user) 後，profile 應是 { theme?, bio? } | null | undefined 這一檔，而不是裸 JsonValue。
@@ -244,6 +305,9 @@ export const prismaOutput = {
 | `prismaEnum`                   | 和表列舉對齊的 `rule.enum`（見下）                        |
 | `nullToDbNull`                 | 可空 Json 寫入前，把欄位上的 JS `null` 換成 `DbNull`      |
 | `withPrismaTransactionContext` | 包裝 `PrismaClient`，事務內再訪問原客戶端會自動進當前事務 |
+| `prismaUniqueConstraint`       | 掛在路由 / 應用上，把冒出的 `P2002` 換成 409 固定文案     |
+| `isDuplicateKey`               | 業務側判斷原始 Prisma 唯一鍵衝突（不認中介軟體改寫後的錯誤） |
+| `PrismaUniqueConstraintError`  | 中介軟體拋出的 409 錯誤；改寫後用 `instanceof` 識別          |
 
 表裡有 Prisma `enum` 時，`prisma generate` 會在 `prismaEnum` 裡匯出同名常量陣列。路由上與手寫 `rule.enum(['a','b'])` 一樣用——**優先引用生成物**，別抄一份字面量：
 
@@ -271,9 +335,10 @@ router.patch('/:id/lang', {
 
 路由引用的 prisma schema 會進 [OpenAPI](/zh-TW/openapi/)；改表或 Json 後：prisma generate → 檢查派生 → [生成OpenAPI](/zh-TW/openapi/)。改表忘了 generate 時，型別仍是舊的，派生項可能對不上新欄位。
 
-本包**不是** HTTP 中介軟體，無需掛 `WebApp.mount`。
+生成與 `nullToDbNull` / 事務包裝不必掛 `WebApp.mount`。要把唯一鍵衝突收成 409，用上面的 `prismaUniqueConstraint()` 掛在路由或應用上。
 
 ## 相關
 
 - [驗證器總覽](/zh-TW/validators/)
+- [錯誤處理](/zh-TW/web/errors)
 - [生成OpenAPI](/zh-TW/openapi/)
