@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 エントリはプロジェクトルートまたは `src/`（`cli.ts` / `cli.js` など）に置き、`new ConsoleApp` と `await app.run()`。`@aomex/console` は**もはや**グローバル `aomex` bin を出しません——サブパス `@aomex/console/bin` を使います。cli ファイルを探し、`AOMEX_RUNTIME=cli` をセットします。
 
-`package.json` にローカルスクリプトを書けば `pnpm aomex …` が使えます。`--config-file` はルートの `node.config.json`；`.env` があれば読み込み。Cron の子はこれらの `execArgv` をそのまま継承するので、フラグはこの 1 本にまとめてよい：
+`package.json` にローカルスクリプトを書けば `pnpm aomex …` が使えます。`--config-file` はルートの `node.config.json`；`.env` があれば読み込み。Cron の子はこれらの `execArgv` を先に継承し、続けて [`child`](/ja/plugins/cron#子プロセス起動引数-child) で自分用の Node 引数を足すので、CLI フラグはこの 1 本にまとめてよい：
 
 ```json
 {

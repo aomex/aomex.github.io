@@ -10,7 +10,7 @@ outline: deep
 
 ```bash
 pnpm add @aomex/prisma
-# Json 进 Prisma Client 具名类型时（开发依赖）：
+# Json 進 Prisma Client 具名型別時（開發依賴）：
 pnpm add -D prisma-json-types-generator
 ```
 
@@ -30,7 +30,7 @@ generator client {
 
 generator aomex {
   provider = "aomex-prisma"
-  // 生成物目录；与脚手架不一致时显式指定，业务侧 import 路径跟着改
+  // 生成物目錄；與腳手架不一致時顯式指定，業務側 import 路徑跟著改
   output   = "../src/generated/aomex/prisma"
 }
 
@@ -61,13 +61,15 @@ npx prisma generate
 
 **3. `src/schemas/prisma.schema.ts`**
 
+`prismaInput` / `prismaOutput` 上每個模型都是 getter：第一次讀 `prismaInput.user` 才建該表的校驗規則，之後再讀仍是同一份。不要 `{ ...prismaInput }` 整表攤開——展開會立刻讀遍所有模型，懶載入就失效了。
+
 無 Json、無敏感欄位時，可跳過本檔案，路由直接：
 
 ```typescript
 import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
 ```
 
-要對齊 Json 形狀時，從生成物派生後再匯出，供路由統一引用：
+要對齊 Json 形狀時，從生成物按模型派生後再匯出，供路由統一引用。其它模型繼續從生成物按名取，不必攤開整表：
 
 ```typescript
 import { rule, type Validator } from '@aomex/common';
@@ -88,21 +90,19 @@ declare global {
   }
 }
 
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user.extend({
-    profile: userProfile.optional().nullable(),
-  }),
-};
+export const userInput = generatedInput.user.extend({
+  profile: userProfile.optional().nullable(),
+});
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.extend({
+  profile: userProfile.nullable(),
+});
 
-export { prismaEnum };
+export {
+  generatedInput as prismaInput,
+  generatedOutput as prismaOutput,
+  prismaEnum,
+};
 ```
 
 **4. 路由**
@@ -110,16 +110,16 @@ export { prismaEnum };
 ```typescript
 import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({ prefix: '/users' });
 
 router.post('/', {
   mount: [
-    body(prismaInput.user), // [!code highlight]
+    body(userInput), // [!code highlight]
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
   ],
   action: async (ctx) => {
@@ -143,7 +143,7 @@ await prisma.user.create({ data });
 
 ## 事務裡繼續用原客戶端：withPrismaTransactionContext
 
-Prisma 互動式事務的回呼會給你一個 `tx`。若業務 Service 仍 `import { prisma }` 去寫庫，查詢會落到**事務外**的連線上——半截已提交、半截回滾。通常要把 `tx` 一路傳下去。
+Prisma 互動式事務的回撥會給你一個 `tx`。若業務 Service 仍 `import { prisma }` 去寫庫，查詢會落到**事務外**的連線上——半截已提交、半截回滾。通常要把 `tx` 一路傳下去。
 
 組合根匯出客戶端時包一層 `withPrismaTransactionContext`：之後在 `$transaction` 進行期間，再通過這份代理訪問模型 / `$queryRaw`，會自動進**當前事務客戶端**，不必把 `tx` 層層下傳。
 
@@ -156,7 +156,7 @@ const raw = new PrismaClient({/* adapter… */});
 export const prisma = withPrismaTransactionContext(raw); // [!code highlight]
 ```
 
-業務裡照常開事務。以前要把 `tx` 一路傳進 Service；包過後回呼裡繼續用模組級 `prisma` 即可（內部再 import 同一份也會進事務）：
+業務裡照常開事務。以前要把 `tx` 一路傳進 Service；包過後回撥裡繼續用模組級 `prisma` 即可（內部再 import 同一份也會進事務）：
 
 ```typescript
 import { prisma } from '@/services/prisma.service';
@@ -170,7 +170,7 @@ await prisma.$transaction(async (tx) => {
 });
 ```
 
-⚠️ 不要在事務回呼裡用 `setTimeout` 延後寫庫：登記時進了非同步上下文，回呼返回後跑起來仍綁在**當時**那筆事務上，提交時機和錯誤邊界都難控。寫庫在回呼裡 `await` 做完：
+⚠️ 不要在事務回撥裡用 `setTimeout` 延後寫庫：登記時進了非同步上下文，回撥返回後跑起來仍綁在**當時**那筆事務上，提交時機和錯誤邊界都難控。寫庫在回撥裡 `await` 做完：
 
 ```typescript
 await prisma.$transaction(async () => {
@@ -183,7 +183,7 @@ await prisma.$transaction(async () => {
 });
 ```
 
-⚠️ 已開啟的事務裡不能再傳**陣列形式**；巢狀請用回呼：
+⚠️ 已開啟的事務裡不能再傳**陣列形式**；巢狀請用回撥：
 
 ```typescript
 await prisma.$transaction(async () => {
@@ -209,7 +209,7 @@ await prisma.$transaction(async () => {
 ```typescript
 import { prismaUniqueConstraint } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({
   prefix: '/users',
@@ -218,10 +218,10 @@ export const router = new Router({
 
 router.post('/', {
   mount: [
-    body(prismaInput.user),
+    body(userInput),
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
     response({ statusCode: 409 }), // [!code highlight]
   ],
@@ -243,10 +243,7 @@ mount: [prismaUniqueConstraint('郵箱已被佔用')],
 業務側自己判斷是否唯一衝突時用 `isDuplicateKey`（按錯誤的 `name` 與 `code === 'P2002'` 識別，不用 `instanceof`，避免多份 `@prisma/client` 對不上）。中介軟體改寫後的錯誤請用 `instanceof PrismaUniqueConstraintError`——`isDuplicateKey` **不會**認它：
 
 ```typescript
-import {
-  isDuplicateKey,
-  PrismaUniqueConstraintError,
-} from '@aomex/prisma';
+import { isDuplicateKey, PrismaUniqueConstraintError } from '@aomex/prisma';
 
 try {
   await prisma.user.create({ data });
@@ -263,29 +260,23 @@ OpenAPI 要露出 409，須像上面一樣用 `response({ statusCode: 409 })` �
 
 ## 路由型別與 omit / extend
 
-- ctx.body 掛上 body(prismaInput.user) 後，profile 應是 { theme?, bio? } | null | undefined 這一檔，而不是裸 JsonValue。
+- ctx.body 掛上 body(userInput) 後，profile 應是 { theme?, bio? } | null | undefined 這一檔，而不是裸 JsonValue。
 - PrismaJson.UserProfile 與 userProfile 規則應來自**同一份** rule.object——用 `Validator.Infer<typeof userProfile>` 宣告，避免手寫兩份 interface 漂移。Json 不 extend 對齊時，HTTP 幾乎什麼都能 POST，Client 卻是具名型別，型別和執行時會裂開。
-- prismaInput.user.pick('name', 'profile')、partial() 等鏈式方法在型別上會收窄子集欄位，適合 PATCH、部分更新。
+- generatedInput.user.pick('name', 'profile')、partial() 等鏈式方法在型別上會收窄子集欄位，適合 PATCH、部分更新。
 
-建立使用者時藏欄位、校驗密碼長度，在業務側對生成物 `omit` / `extend`：
+建立使用者時藏欄位、校驗密碼長度，在業務側對生成物 `omit` / `extend`。同樣不要攤開整表：
 
 ```typescript
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user // [!code focus:6]
-    .omit('id', 'created_at', 'updated_at')
-    .extend({
-      password: rule.string().length({ min: 8 }),
-      profile: userProfile.optional().nullable(),
-    }),
-};
+export const userInput = generatedInput.user // [!code focus:6]
+  .omit('id', 'created_at', 'updated_at')
+  .extend({
+    password: rule.string().length({ min: 8 }),
+    profile: userProfile.optional().nullable(),
+  });
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.omit('password').extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.omit('password').extend({
+  profile: userProfile.nullable(),
+});
 ```
 
 ## 改表後的步驟與匯出
@@ -298,16 +289,16 @@ export const prismaOutput = {
 | 業務側 `omit` / `extend`     | 生成預設太寬 / 要藏 `password`       |
 | `prisma generate`            | 每次改 `schema.prisma` 後            |
 
-| 匯出                           | 路由裡常見用法                                            |
-| ------------------------------ | --------------------------------------------------------- |
-| `prismaInput`                  | `body()`、部分 `pick` / `partial`                         |
-| `prismaOutput`                 | `response({ content })`                                   |
-| `prismaEnum`                   | 和表列舉對齊的 `rule.enum`（見下）                        |
-| `nullToDbNull`                 | 可空 Json 寫入前，把欄位上的 JS `null` 換成 `DbNull`      |
-| `withPrismaTransactionContext` | 包裝 `PrismaClient`，事務內再訪問原客戶端會自動進當前事務 |
-| `prismaUniqueConstraint`       | 掛在路由 / 應用上，把冒出的 `P2002` 換成 409 固定文案     |
+| 匯出                           | 路由裡常見用法                                               |
+| ------------------------------ | ------------------------------------------------------------ |
+| `prismaInput`                  | 按模型取 getter，如 `prismaInput.user`；不要 spread          |
+| `prismaOutput`                 | `response({ content })`；同樣按模型取                        |
+| `prismaEnum`                   | 和表列舉對齊的 `rule.enum`（見下）                           |
+| `nullToDbNull`                 | 可空 Json 寫入前，把欄位上的 JS `null` 換成 `DbNull`         |
+| `withPrismaTransactionContext` | 包裝 `PrismaClient`，事務內再訪問原客戶端會自動進當前事務    |
+| `prismaUniqueConstraint`       | 掛在路由 / 應用上，把冒出的 `P2002` 換成 409 固定文案        |
 | `isDuplicateKey`               | 業務側判斷原始 Prisma 唯一鍵衝突（不認中介軟體改寫後的錯誤） |
-| `PrismaUniqueConstraintError`  | 中介軟體拋出的 409 錯誤；改寫後用 `instanceof` 識別          |
+| `PrismaUniqueConstraintError`  | 中介軟體丟擲的 409 錯誤；改寫後用 `instanceof` 識別          |
 
 表裡有 Prisma `enum` 時，`prisma generate` 會在 `prismaEnum` 裡匯出同名常量陣列。路由上與手寫 `rule.enum(['a','b'])` 一樣用——**優先引用生成物**，別抄一份字面量：
 

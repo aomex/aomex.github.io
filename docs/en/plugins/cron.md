@@ -39,7 +39,7 @@ const app = new ConsoleApp({
 
 `commanders` must be the **same directory** as `commanders()` below so the scheduler can find `cron()`. `port` is for local status and stop (valid range 1–65535).
 
-Child tasks **inherit** the scheduler process’s `process.execArgv` as-is (`--config-file`, `--env-file`, `--import`, etc.); the framework no longer auto-adds flags based on `node.config.json` in cwd. Pass the Node flags you need when starting the Cron process in scripts / launch commands so children get them too.
+Child tasks **inherit** the scheduler process’s `process.execArgv` as-is (`--config-file`, `--env-file`, `--import`, etc.); the framework no longer auto-adds flags based on `node.config.json` in cwd. Pass the Node flags you need when starting the Cron process in scripts / launch commands so children get them too. Heap limits and thread pools for a child process itself go through `child` below—changing the scheduler’s flags will not isolate one command.
 
 Declare the schedule on the command (same file as [command routing](/en/console/commander) is fine):
 
@@ -167,6 +167,76 @@ commander.create('reconcile', {
 ```
 
 If a semi-permanent loop may run past the next trigger, the next tick can take the freed slot instead of skipping the whole round because the previous run still “owned” the quota. The loop should still stop in-window with `isCurrentEpoch()`—the scheduler will not trim business work for you.
+
+## Child process flags: `child`
+
+Each scheduled run `spawn`s its own Node child to execute the action. `child` applies only to those children, not to the `cron:start` scheduler. Even if you omit `child`, this library still applies a more memory-tight default set—when many jobs run in parallel, a little less RSS per process lets the machine host more of them.
+
+| Option | Library default if omitted | Maps to |
+| --- | --- | --- |
+| `optimizeForSize` | `true` | `--optimize-for-size` |
+| `maxOldSpaceSize` | not injected | Heap limit left to Node; inherited `--max-old-space-size` / `--max-old-space-size-percentage` from the scheduler still apply |
+| `uvThreadpoolSize` | `2` | env `UV_THREADPOOL_SIZE` (libuv’s own default is 4) |
+| `v8PoolSize` | `1` | `--v8-pool-size=1` (Node is often 4 when unset) |
+| `mallocArenaMax` | `2` | env `MALLOC_ARENA_MAX` (meaningful on Linux glibc) |
+
+If the defaults are enough, skip `child`. To cap heap when many children share one machine, set a global default on `crons()`:
+
+```typescript
+crons({
+  commanders: './src/commanders',
+  port: 9786,
+  child: { // [!code focus:3]
+    maxOldSpaceSize: 512, // MiB; a 1 GiB container can leave headroom outside the heap
+  },
+});
+```
+
+A number is MiB and must be an integer greater than 0. You can also pass a percentage string such as `'15%'` (greater than 0 and at most 100); that injects `--max-old-space-size-percentage`. `0`, a fraction, `'20 %'`, or `'120%'` throws when you mount `crons()` / `cron()`, and the process will not start.
+
+When one command needs different values, put `child` on that `cron()`. Fields **override** the same names on `crons()`; omitted fields keep the global values:
+
+```typescript
+commander.create('report:heavy', {
+  mount: [
+    cron({
+      time: '0 3 * * *',
+      child: { // [!code focus:5]
+        optimizeForSize: false, // CPU-heavy; prefer speed
+        maxOldSpaceSize: '50%',
+        uvThreadpoolSize: 4,
+      },
+    }),
+  ],
+  action: async () => {
+    await heavyReport();
+  },
+});
+```
+
+`optimizeForSize: true` (the default) shrinks per-process RSS and slows execution. For heavy regex or latency-sensitive runs, set `false` to inject `--no-optimize-for-size`.
+
+`uvThreadpoolSize` must be an integer from 1 to 1024. Raise to 4 when the job often does parallel file I/O, compression, async crypto, or `dns.lookup()`; go to 8 or higher if concurrency is higher. HTTP / TCP do not use this pool.
+
+`v8PoolSize` must be an integer from 1 to 16. Use 2 or 4 when startup compiles many modules, or a batch is clearly stuck on background compile / GC.
+
+`mallocArenaMax` must be an integer greater than 0. On Linux glibc the default 2 holds down RSS growth from many arenas; raise to 4 if the job uses many `worker_threads` and native allocation slows down. On Alpine, macOS, and other non-glibc hosts, changing this usually does nothing useful.
+
+To drop this library’s default and follow the scheduler again, set the field to `'system'`: that flag is not injected / that env var is not overwritten. If the scheduler already has the same flag or env var, the child still inherits it.
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    optimizeForSize: 'system',
+    uvThreadpoolSize: 'system',
+    v8PoolSize: 'system',
+    mallocArenaMax: 'system',
+  },
+});
+```
+
+`child` flags are appended **after** the inherited `execArgv`, so the child’s copy wins for the same Node flag. `UV_THREADPOOL_SIZE` / `MALLOC_ARENA_MAX` also override the values inherited from the scheduler.
 
 ## Scheduled CLI args
 

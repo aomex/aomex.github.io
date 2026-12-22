@@ -61,13 +61,15 @@ npx prisma generate
 
 **3. `src/schemas/prisma.schema.ts`**
 
+Каждая модель на `prismaInput` / `prismaOutput` — getter: первое чтение `prismaInput.user` строит валидаторы таблицы, дальше возвращается тот же экземпляр. Не разворачивайте `{ ...prismaInput }` — spread сразу читает все модели и отключает ленивую загрузку.
+
 Без Json и без секретов можно пропустить файл:
 
 ```typescript
 import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
 ```
 
-Для формы Json — производные от generated:
+Для формы Json производите нужную модель от generated и экспортируйте для маршрутов. Остальные модели берите по имени с generated — всю таблицу не разворачивайте:
 
 ```typescript
 import { rule, type Validator } from '@aomex/common';
@@ -88,21 +90,19 @@ declare global {
   }
 }
 
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user.extend({
-    profile: userProfile.optional().nullable(),
-  }),
-};
+export const userInput = generatedInput.user.extend({
+  profile: userProfile.optional().nullable(),
+});
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.extend({
+  profile: userProfile.nullable(),
+});
 
-export { prismaEnum };
+export {
+  generatedInput as prismaInput,
+  generatedOutput as prismaOutput,
+  prismaEnum,
+};
 ```
 
 **4. Маршруты**
@@ -110,16 +110,16 @@ export { prismaEnum };
 ```typescript
 import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({ prefix: '/users' });
 
 router.post('/', {
   mount: [
-    body(prismaInput.user), // [!code highlight]
+    body(userInput), // [!code highlight]
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
   ],
   action: async (ctx) => {
@@ -209,7 +209,7 @@ await prisma.$transaction(async () => {
 ```typescript
 import { prismaUniqueConstraint } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({
   prefix: '/users',
@@ -218,10 +218,10 @@ export const router = new Router({
 
 router.post('/', {
   mount: [
-    body(prismaInput.user),
+    body(userInput),
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
     response({ statusCode: 409 }), // [!code highlight]
   ],
@@ -260,29 +260,23 @@ try {
 
 ## Типы маршрута, omit / extend
 
-- После `body(prismaInput.user)` у `ctx.body.profile` ожидается `{ theme?, bio? } | null | undefined`, не голый JsonValue.
+- После `body(userInput)` у `ctx.body.profile` ожидается `{ theme?, bio? } | null | undefined`, не голый JsonValue.
 - `PrismaJson.UserProfile` и `userProfile` — **один** `rule.object`, объявление через `Validator.Infer<typeof userProfile>`, без второго interface.
-- `prismaInput.user.pick('name', 'profile')`, `partial()` сужают поля для PATCH.
+- `generatedInput.user.pick('name', 'profile')`, `partial()` сужают поля для PATCH.
 
-Скрыть поля при создании, проверить пароль — `omit` / `extend` в бизнес-слое:
+Скрыть поля при создании, проверить пароль — `omit` / `extend` в бизнес-слое. Снова не разворачивайте всю таблицу:
 
 ```typescript
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user // [!code focus:6]
-    .omit('id', 'created_at', 'updated_at')
-    .extend({
-      password: rule.string().length({ min: 8 }),
-      profile: userProfile.optional().nullable(),
-    }),
-};
+export const userInput = generatedInput.user // [!code focus:6]
+  .omit('id', 'created_at', 'updated_at')
+  .extend({
+    password: rule.string().length({ min: 8 }),
+    profile: userProfile.optional().nullable(),
+  });
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.omit('password').extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.omit('password').extend({
+  profile: userProfile.nullable(),
+});
 ```
 
 ## После изменения схемы
@@ -297,8 +291,8 @@ export const prismaOutput = {
 
 | Экспорт                        | В маршрутах                                                          |
 | ------------------------------ | -------------------------------------------------------------------- |
-| `prismaInput`                  | `body()`, `pick` / `partial`                                         |
-| `prismaOutput`                 | `response({ content })`                                              |
+| `prismaInput`                  | Берите getter модели, напр. `prismaInput.user`; без spread           |
+| `prismaOutput`                 | `response({ content })`; тоже по модели                              |
 | `prismaEnum`                   | `rule.enum` как enum таблицы                                         |
 | `nullToDbNull`                 | Перед записью nullable Json                                          |
 | `withPrismaTransactionContext` | Обернуть `PrismaClient`, чтобы доступ в tx шёл в текущую транзакцию  |

@@ -61,13 +61,15 @@ npx prisma generate
 
 **3. `src/schemas/prisma.schema.ts`**
 
+`prismaInput` / `prismaOutput` 上每个模型都是 getter：第一次读 `prismaInput.user` 才建该表的校验规则，之后再读仍是同一份。不要 `{ ...prismaInput }` 整表摊开——展开会立刻读遍所有模型，懒加载就失效了。
+
 无 Json、无敏感字段时，可跳过本文件，路由直接：
 
 ```typescript
 import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
 ```
 
-要对齐 Json 形状时，从生成物派生后再导出，供路由统一引用：
+要对齐 Json 形状时，从生成物按模型派生后再导出，供路由统一引用。其它模型继续从生成物按名取，不必摊开整表：
 
 ```typescript
 import { rule, type Validator } from '@aomex/common';
@@ -88,21 +90,15 @@ declare global {
   }
 }
 
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user.extend({
-    profile: userProfile.optional().nullable(),
-  }),
-};
+export const userInput = generatedInput.user.extend({
+  profile: userProfile.optional().nullable(),
+});
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.extend({
+  profile: userProfile.nullable(),
+});
 
-export { prismaEnum };
+export { generatedInput as prismaInput, generatedOutput as prismaOutput, prismaEnum };
 ```
 
 **4. 路由**
@@ -110,16 +106,16 @@ export { prismaEnum };
 ```typescript
 import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({ prefix: '/users' });
 
 router.post('/', {
   mount: [
-    body(prismaInput.user), // [!code highlight]
+    body(userInput), // [!code highlight]
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
   ],
   action: async (ctx) => {
@@ -209,7 +205,7 @@ await prisma.$transaction(async () => {
 ```typescript
 import { prismaUniqueConstraint } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({
   prefix: '/users',
@@ -218,10 +214,10 @@ export const router = new Router({
 
 router.post('/', {
   mount: [
-    body(prismaInput.user),
+    body(userInput),
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
     response({ statusCode: 409 }), // [!code highlight]
   ],
@@ -260,29 +256,23 @@ OpenAPI 要露出 409，须像上面一样用 `response({ statusCode: 409 })` �
 
 ## 路由类型与 omit / extend
 
-- ctx.body 挂上 body(prismaInput.user) 后，profile 应是 { theme?, bio? } | null | undefined 这一档，而不是裸 JsonValue。
+- ctx.body 挂上 body(userInput) 后，profile 应是 { theme?, bio? } | null | undefined 这一档，而不是裸 JsonValue。
 - PrismaJson.UserProfile 与 userProfile 规则应来自**同一份** rule.object——用 `Validator.Infer<typeof userProfile>` 声明，避免手写两份 interface 漂移。Json 不 extend 对齐时，HTTP 几乎什么都能 POST，Client 却是具名类型，类型和运行时会裂开。
-- prismaInput.user.pick('name', 'profile')、partial() 等链式方法在类型上会收窄子集字段，适合 PATCH、部分更新。
+- generatedInput.user.pick('name', 'profile')、partial() 等链式方法在类型上会收窄子集字段，适合 PATCH、部分更新。
 
-创建用户时藏字段、校验密码长度，在业务侧对生成物 `omit` / `extend`：
+创建用户时藏字段、校验密码长度，在业务侧对生成物 `omit` / `extend`。同样不要摊开整表：
 
 ```typescript
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user // [!code focus:6]
-    .omit('id', 'created_at', 'updated_at')
-    .extend({
-      password: rule.string().length({ min: 8 }),
-      profile: userProfile.optional().nullable(),
-    }),
-};
+export const userInput = generatedInput.user // [!code focus:6]
+  .omit('id', 'created_at', 'updated_at')
+  .extend({
+    password: rule.string().length({ min: 8 }),
+    profile: userProfile.optional().nullable(),
+  });
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.omit('password').extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.omit('password').extend({
+  profile: userProfile.nullable(),
+});
 ```
 
 ## 改表后的步骤与导出
@@ -297,8 +287,8 @@ export const prismaOutput = {
 
 | 导出                           | 路由里常见用法                                             |
 | ------------------------------ | ---------------------------------------------------------- |
-| `prismaInput`                  | `body()`、部分 `pick` / `partial`                          |
-| `prismaOutput`                 | `response({ content })`                                    |
+| `prismaInput`                  | 按模型取 getter，如 `prismaInput.user`；不要 spread         |
+| `prismaOutput`                 | `response({ content })`；同样按模型取                      |
 | `prismaEnum`                   | 和表枚举对齐的 `rule.enum`（见下）                         |
 | `nullToDbNull`                 | 可空 Json 写入前，把字段上的 JS `null` 换成 `DbNull`       |
 | `withPrismaTransactionContext` | 包装 `PrismaClient`，事务内再访问原客户端会自动进当前事务  |

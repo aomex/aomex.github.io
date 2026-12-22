@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 Файл входа — в корне или в `src/` (`cli.ts` / `cli.js` и т.п.) с `new ConsoleApp` и `await app.run()`. `@aomex/console` **больше не** публикует глобальный bin `aomex` — используйте подпуть `@aomex/console/bin`: он находит cli-файл и ставит `AOMEX_RUNTIME=cli`.
 
-Добавьте локальный script в `package.json`, после чего можно `pnpm aomex …`. `--config-file` читает корневой `node.config.json`; `.env` подхватится, если есть. Дочерние Cron наследуют эти `execArgv` как есть — флаги держите в этом одном script:
+Добавьте локальный script в `package.json`, после чего можно `pnpm aomex …`. `--config-file` читает корневой `node.config.json`; `.env` подхватится, если есть. Дочерние Cron сначала наследуют эти `execArgv`, затем добавляют свои Node-флаги из [`child`](/ru/plugins/cron#параметры-запуска-child-процесса-child) — CLI-флаги держите в этом одном script:
 
 ```json
 {

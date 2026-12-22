@@ -39,7 +39,7 @@ const app = new ConsoleApp({
 
 `commanders` は下の `commanders()` と**同じディレクトリ**で、スケジューラが `cron()` を見つけられる。`port` はローカルで状態確認・停止用（有効範囲 1–65535）。
 
-子タスクはスケジューラプロセスの `process.execArgv` を**そのまま継承**（`--config-file`、`--env-file`、`--import` など）。フレームワークは cwd の `node.config.json` の有無で自動補完しない。Cron プロセス起動時に scripts / 起動コマンドで必要な Node フラグを付け、子も同じになるようにする。
+子タスクはスケジューラプロセスの `process.execArgv` を**そのまま継承**（`--config-file`、`--env-file`、`--import` など）。フレームワークは cwd の `node.config.json` の有無で自動補完しない。Cron プロセス起動時に scripts / 起動コマンドで必要な Node フラグを付け、子も同じになるようにする。子プロセス自身のヒープ上限やスレッドプールは下の `child` で指定する。スケジューラ側のフラグを変えても、1 本のコマンドだけを切り分けられない。
 
 コマンドに計画を宣言（[コマンドルーティング](/ja/console/commander) と同ファイルでよい）：
 
@@ -167,6 +167,78 @@ commander.create('reconcile', {
 ```
 
 半永久ループが次トリガーを跨ぎうるとき、次の到点は空いたスロットを取れる。前回が「枠を握ったまま」で今回丸ごとスキップ、にはならない。ループは引き続き `isCurrentEpoch()` で窓内に収める。スケジューラが業務を代わりに切ってくれることはない。
+
+## 子プロセス起動引数 child
+
+各定時タスクは action を走らせるために独立した Node 子プロセスを `spawn` する。`child` はこの子プロセスだけに効き、`cron:start` のスケジューラ本体は変えない。`child` を書かなくても、本ライブラリはよりメモリを抑える既定値を子に載せる——複数ジョブが並ぶとき、1 プロセスが少し減れば同じマシンでより多く回せる。
+
+| オプション         | 省略時の本ライブラリ既定 | 対応                                                                                                                   |
+| ------------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `optimizeForSize`  | `true`                   | `--optimize-for-size`                                                                                                  |
+| `maxOldSpaceSize`  | 注入しない               | ヒープ上限は Node 任せ。スケジューラが既に持つ `--max-old-space-size` / `--max-old-space-size-percentage` は継承される |
+| `uvThreadpoolSize` | `2`                      | 環境変数 `UV_THREADPOOL_SIZE`（libuv 自身の既定は 4）                                                                  |
+| `v8PoolSize`       | `1`                      | `--v8-pool-size=1`（Node 未設定時は多くが 4）                                                                          |
+| `mallocArenaMax`   | `2`                      | 環境変数 `MALLOC_ARENA_MAX`（Linux glibc でのみ意味がある）                                                            |
+
+既定で足りるなら `child` は書かなくてよい。1 台で多くの子を並べ、ヒープに硬い上限を付けたいときは `crons()` に全体既定を置く：
+
+```typescript
+crons({
+  commanders: './src/commanders',
+  port: 9786,
+  child: {
+    // [!code focus:3]
+    maxOldSpaceSize: 512, // MiB。1 GiB コンテナならヒープ外の余白を残せる
+  },
+});
+```
+
+数値の単位は MiB で、0 より大きい整数。`'15%'` のような百分率文字列も可（0 より大きく 100 以下）。そのとき `--max-old-space-size-percentage` を注入する。`0`、小数、`'20 %'`、`'120%'` は `crons()` / `cron()` を掛けた時点で throw し、プロセスは起動しない。
+
+特定コマンドだけ全体既定と違うときは、その `cron()` の `child` に書く。**フィールド単位で** `crons()` の同名を上書きし、書いていないフィールドは全体値のまま：
+
+```typescript
+commander.create('report:heavy', {
+  mount: [
+    cron({
+      time: '0 3 * * *',
+      child: {
+        // [!code focus:5]
+        optimizeForSize: false, // CPU 集約で速く回したい
+        maxOldSpaceSize: '50%',
+        uvThreadpoolSize: 4,
+      },
+    }),
+  ],
+  action: async () => {
+    await heavyReport();
+  },
+});
+```
+
+`optimizeForSize: true`（既定）はプロセス常駐メモリを抑え、実行速度は落ちる。正規表現が多い、単発の所要時間に敏感なら `false` にし、`--no-optimize-for-size` を注入する。
+
+`uvThreadpoolSize` は 1–1024 の整数。ファイル読み書き、圧縮、非同期 crypto、`dns.lookup()` を同時に何度もするなら 4。さらに並列が高いなら 8 以上。HTTP / TCP はこのプールを使わない。
+
+`v8PoolSize` は 1–16 の整数。起動時に大量モジュールをコンパイルする、またはバッチがバックグラウンドのコンパイル / GC で明らかに詰まるなら 2 か 4。
+
+`mallocArenaMax` は 0 より大きい整数。Linux glibc では既定 2 で、多数 arena による RSS のじわ上がりを抑える。`worker_threads` が多くネイティブ確保が明らかに遅いなら 4。Alpine や macOS など非 glibc では、この値を変えても得はほぼない。
+
+本ライブラリ既定を使わず、スケジューラに合わせたいときは該当フィールドを `'system'` にする。そのスイッチは注入せず、その環境変数も上書きしない。スケジューラが同じフラグや環境変数を既に持っていれば、子はそれを継承する。
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    optimizeForSize: 'system',
+    uvThreadpoolSize: 'system',
+    v8PoolSize: 'system',
+    mallocArenaMax: 'system',
+  },
+});
+```
+
+`child` は継承した `execArgv` の**後ろ**に付き、同名 Node フラグは子側が勝つ。`UV_THREADPOOL_SIZE` / `MALLOC_ARENA_MAX` もスケジューラから継承した同名環境変数を上書きする。
 
 ## スケジュール実行で引数 args
 

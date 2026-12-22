@@ -61,13 +61,15 @@ npx prisma generate
 
 **3. `src/schemas/prisma.schema.ts`**
 
+`prismaInput` / `prismaOutput` の各モデルは getter。初めて `prismaInput.user` を読んだときその表の検証規則を作り、以降は同じインスタンスを返す。`{ ...prismaInput }` で表全体を展開しない——展開すると全モデルを直ちに読み、遅延ロードが無効になる。
+
 Json も機微も無いときは本ファイルをスキップし、ルートは直接：
 
 ```typescript
 import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
 ```
 
-Json 形状を揃えるときは生成物から派生して exportし、ルートはここを統一参照：
+Json 形状を揃えるときは生成物からモデル単位で派生して export し、ルートはここを統一参照。他モデルは生成物を名前で取り、表全体は展開しない：
 
 ```typescript
 import { rule, type Validator } from '@aomex/common';
@@ -88,21 +90,19 @@ declare global {
   }
 }
 
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user.extend({
-    profile: userProfile.optional().nullable(),
-  }),
-};
+export const userInput = generatedInput.user.extend({
+  profile: userProfile.optional().nullable(),
+});
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.extend({
+  profile: userProfile.nullable(),
+});
 
-export { prismaEnum };
+export {
+  generatedInput as prismaInput,
+  generatedOutput as prismaOutput,
+  prismaEnum,
+};
 ```
 
 **4. ルート**
@@ -110,16 +110,16 @@ export { prismaEnum };
 ```typescript
 import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({ prefix: '/users' });
 
 router.post('/', {
   mount: [
-    body(prismaInput.user), // [!code highlight]
+    body(userInput), // [!code highlight]
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
   ],
   action: async (ctx) => {
@@ -209,7 +209,7 @@ create / update が一意制約に当たると Prisma は `P2002` を投げ、�
 ```typescript
 import { prismaUniqueConstraint } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({
   prefix: '/users',
@@ -218,10 +218,10 @@ export const router = new Router({
 
 router.post('/', {
   mount: [
-    body(prismaInput.user),
+    body(userInput),
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
     response({ statusCode: 409 }), // [!code highlight]
   ],
@@ -263,29 +263,23 @@ OpenAPI に 409 を出すには、上のように `response({ statusCode: 409 })
 
 ## ルート型と omit / extend
 
-- `body(prismaInput.user)` の後、`ctx.body.profile` は `{ theme?, bio? } | null | undefined` 程度で、裸の JsonValue ではない。
+- `body(userInput)` の後、`ctx.body.profile` は `{ theme?, bio? } | null | undefined` 程度で、裸の JsonValue ではない。
 - `PrismaJson.UserProfile` と `userProfile` ルールは**同じ** `rule.object` から——`Validator.Infer<typeof userProfile>` で宣言し、interface を二重手書きしてずらさない。Json を extend しないと HTTP はほぼ何でも POST でき、Client は名前付き型で型と実行時が裂ける。
-- `prismaInput.user.pick('name', 'profile')`、`partial()` などチェーンは型上サブセットに狭まり、PATCH 向き。
+- `generatedInput.user.pick('name', 'profile')`、`partial()` などチェーンは型上サブセットに狭まり、PATCH 向き。
 
-作成時にフィールドを隠しパスワード長を検証するなら業務側で生成物に `omit` / `extend`：
+作成時にフィールドを隠しパスワード長を検証するなら業務側で生成物に `omit` / `extend`。ここでも表全体は展開しない：
 
 ```typescript
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user // [!code focus:6]
-    .omit('id', 'created_at', 'updated_at')
-    .extend({
-      password: rule.string().length({ min: 8 }),
-      profile: userProfile.optional().nullable(),
-    }),
-};
+export const userInput = generatedInput.user // [!code focus:6]
+  .omit('id', 'created_at', 'updated_at')
+  .extend({
+    password: rule.string().length({ min: 8 }),
+    profile: userProfile.optional().nullable(),
+  });
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.omit('password').extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.omit('password').extend({
+  profile: userProfile.nullable(),
+});
 ```
 
 ## 表変更後の手順と export
@@ -300,8 +294,8 @@ export const prismaOutput = {
 
 | export                         | ルートでの典型                                                        |
 | ------------------------------ | --------------------------------------------------------------------- |
-| `prismaInput`                  | `body()`、一部 `pick` / `partial`                                     |
-| `prismaOutput`                 | `response({ content })`                                               |
+| `prismaInput`                  | モデル getter で取る。例 `prismaInput.user`。spread しない            |
+| `prismaOutput`                 | `response({ content })`。同じくモデル単位                             |
 | `prismaEnum`                   | 表 enum と揃う `rule.enum`（下記）                                    |
 | `nullToDbNull`                 | nullable Json 書き込み前。フィールド上の JS `null` を `DbNull` に     |
 | `withPrismaTransactionContext` | `PrismaClient` をラップし、トランザクション内のアクセスを現在の tx へ |

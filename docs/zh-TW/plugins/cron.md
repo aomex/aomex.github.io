@@ -39,7 +39,7 @@ const app = new ConsoleApp({
 
 `commanders` 要和下面的 `commanders()` **同目錄**，排程才能掃到 `cron()`。`port` 給本機查狀態、停任務用（有效範圍 1–65535）。
 
-子任務**原樣繼承**排程程序的 `process.execArgv`（`--config-file`、`--env-file`、`--import` 等），框架不再根據 cwd 裡有沒有 `node.config.json` 自動補引數。起 Cron 程序時自己在 scripts / 啟動命令裡帶上需要的 Node 旗標，子任務才會一起帶上。
+子任務**原樣繼承**排程程序的 `process.execArgv`（`--config-file`、`--env-file`、`--import` 等），框架不再根據 cwd 裡有沒有 `node.config.json` 自動補引數。起 Cron 程序時自己在 scripts / 啟動命令裡帶上需要的 Node 旗標，子任務才會一起帶上。子程序自己的堆上限、執行緒池等，用下面的 `child`，不要指望改排程程序的旗標就能單獨管住某一條任務。
 
 在指令上宣告計劃（與 [指令路由](/zh-TW/console/commander) 同文件即可）：
 
@@ -167,6 +167,76 @@ commander.create('reconcile', {
 ```
 
 半永久迴圈若可能拖過下次觸發，下一趟會去搶已經空出來的槽，而不是因為上一輪「還佔著名額」被整輪跳過。迴圈裡仍應按 [`isCurrentEpoch()`](#iscurrentepoch本輪窗內做完就收) 在窗內收工，不要指望排程替你裁切業務。
+
+## 子程序啟動引數 child
+
+每條定時任務都會 `spawn` 一個獨立 Node 子程序去跑 action。`child` 只作用於這些子程序，不改 `cron:start` 排程程序本身。不寫 `child` 時，本庫仍會給子程序套一套更省記憶體的預設值——多條任務並行時，單程序少佔一點，整機才能多跑幾趟。
+
+| 選項 | 不配時本庫預設 | 對應 |
+| --- | --- | --- |
+| `optimizeForSize` | `true` | `--optimize-for-size` |
+| `maxOldSpaceSize` | 不注入 | 堆上限交給 Node；排程程序已帶的 `--max-old-space-size` / `--max-old-space-size-percentage` 仍會繼承 |
+| `uvThreadpoolSize` | `2` | 環境變數 `UV_THREADPOOL_SIZE`（libuv 自己預設是 4） |
+| `v8PoolSize` | `1` | `--v8-pool-size=1`（Node 未設定時常為 4） |
+| `mallocArenaMax` | `2` | 環境變數 `MALLOC_ARENA_MAX`（只在 Linux glibc 上有意義） |
+
+預設就夠用時，不必寫 `child`。單機要並行很多子程序、又想給堆加硬頂時，在 `crons()` 上配一份全集預設：
+
+```typescript
+crons({
+  commanders: './src/commanders',
+  port: 9786,
+  child: { // [!code focus:3]
+    maxOldSpaceSize: 512, // MiB；1 GiB 容器可這樣留出堆外餘量
+  },
+});
+```
+
+數字單位是 MiB，必須是大於 0 的整數。也可以寫百分比字串，如 `'15%'`（須大於 0 且不超過 100），會注入 `--max-old-space-size-percentage`。寫成 `0`、小數、`'20 %'`、`'120%'` 會在掛 `crons()` / `cron()` 時直接拋錯，程序起不來。
+
+個別任務和全集預設不一樣時，寫在那條 `cron()` 的 `child` 裡，**按欄位覆蓋** `crons()` 的同名欄位，沒寫的欄位仍用全集值：
+
+```typescript
+commander.create('report:heavy', {
+  mount: [
+    cron({
+      time: '0 3 * * *',
+      child: { // [!code focus:5]
+        optimizeForSize: false, // CPU 密集、要跑得快
+        maxOldSpaceSize: '50%',
+        uvThreadpoolSize: 4,
+      },
+    }),
+  ],
+  action: async () => {
+    await heavyReport();
+  },
+});
+```
+
+`optimizeForSize: true`（預設）會壓低單程序常駐記憶體，執行速度會下降。正則很多、對單次耗時敏感時設 `false`，注入 `--no-optimize-for-size`。
+
+`uvThreadpoolSize` 必須是 1–1024 的整數。任務裡經常同時做多次檔案讀寫、壓縮、非同步 crypto 或 `dns.lookup()` 時改成 4；再高按實際併發加到 8 或以上。HTTP / TCP 不走這個池。
+
+`v8PoolSize` 必須是 1–16 的整數。啟動要編譯大量模組、或批處理明顯示卡在後臺編譯 / GC 時改成 2 或 4。
+
+`mallocArenaMax` 必須是大於 0 的整數。Linux glibc 上預設 2，用來壓住多 arena 把 RSS 慢慢抬高；任務裡開了很多 `worker_threads` 且原生分配明顯變慢時改成 4。Alpine、macOS 等非 glibc 環境改這個值通常沒有收益。
+
+不想用本庫預設、改回「跟排程程序走」時，把對應欄位設為 `'system'`：不注入該開關 / 不覆蓋該環境變數。排程程序若已經帶了同名旗標或環境變數，子程序仍會繼承。
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    optimizeForSize: 'system',
+    uvThreadpoolSize: 'system',
+    v8PoolSize: 'system',
+    mallocArenaMax: 'system',
+  },
+});
+```
+
+`child` 追加在繼承來的 `execArgv` **之後**，同名 Node 旗標以子程序這份為準。`UV_THREADPOOL_SIZE` / `MALLOC_ARENA_MAX` 也會覆蓋從排程程序繼承來的同名環境變數。
 
 ## 定時帶參 args
 

@@ -61,13 +61,15 @@ Do not hand-edit `src/generated/aomex/prisma*`. The file header comment also sho
 
 **3. `src/schemas/prisma.schema.ts`**
 
+Each model on `prismaInput` / `prismaOutput` is a getter: the first read of `prismaInput.user` builds that table’s validators; later reads return the same instance. Do not spread `{ ...prismaInput }`—spreading reads every model immediately and defeats lazy loading.
+
 With no Json and no sensitive fields, skip this file and import on the route:
 
 ```typescript
 import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
 ```
 
-To align Json shapes, derive from the generated exports and re-export for routes:
+To align Json shapes, derive per model from the generated exports and re-export for routes. Other models stay accessed by name on the generated object—do not spread the whole table:
 
 ```typescript
 import { rule, type Validator } from '@aomex/common';
@@ -88,21 +90,15 @@ declare global {
   }
 }
 
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user.extend({
-    profile: userProfile.optional().nullable(),
-  }),
-};
+export const userInput = generatedInput.user.extend({
+  profile: userProfile.optional().nullable(),
+});
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.extend({
+  profile: userProfile.nullable(),
+});
 
-export { prismaEnum };
+export { generatedInput as prismaInput, generatedOutput as prismaOutput, prismaEnum };
 ```
 
 **4. Route**
@@ -110,16 +106,16 @@ export { prismaEnum };
 ```typescript
 import { nullToDbNull } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({ prefix: '/users' });
 
 router.post('/', {
   mount: [
-    body(prismaInput.user), // [!code highlight]
+    body(userInput), // [!code highlight]
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
   ],
   action: async (ctx) => {
@@ -209,7 +205,7 @@ Mount `prismaUniqueConstraint()`: a bubbling `P2002` becomes `PrismaUniqueConstr
 ```typescript
 import { prismaUniqueConstraint } from '@aomex/prisma';
 import { body, response, Router } from '@aomex/web';
-import { prismaInput, prismaOutput } from '@/schemas/prisma.schema';
+import { userInput, userOutput } from '@/schemas/prisma.schema';
 
 export const router = new Router({
   prefix: '/users',
@@ -218,10 +214,10 @@ export const router = new Router({
 
 router.post('/', {
   mount: [
-    body(prismaInput.user),
+    body(userInput),
     response({
       statusCode: 201,
-      content: prismaOutput.user,
+      content: userOutput,
     }),
     response({ statusCode: 409 }), // [!code highlight]
   ],
@@ -260,29 +256,23 @@ To show 409 in OpenAPI, declare `response({ statusCode: 409 })` as above (it can
 
 ## Route types and omit / extend
 
-- After body(prismaInput.user), profile should be `{ theme?, bio? } | null | undefined`, not bare JsonValue.
+- After body(userInput), profile should be `{ theme?, bio? } | null | undefined`, not bare JsonValue.
 - `PrismaJson.UserProfile` and `userProfile` rules must be the **same** `rule.object`—declare with `Validator.Infer<typeof userProfile>`, not duplicate interfaces.
-- Chain helpers like `prismaInput.user.pick('name', 'profile')` and `partial()` narrow field subsets for PATCH-style updates.
+- Chain helpers like `generatedInput.user.pick('name', 'profile')` and `partial()` narrow field subsets for PATCH-style updates.
 
-Hide fields and validate password length by deriving from the generated model:
+Hide fields and validate password length by deriving from the generated model. Again, do not spread the whole table:
 
 ```typescript
-export const prismaInput = {
-  ...generatedInput,
-  user: generatedInput.user // [!code focus:6]
-    .omit('id', 'created_at', 'updated_at')
-    .extend({
-      password: rule.string().length({ min: 8 }),
-      profile: userProfile.optional().nullable(),
-    }),
-};
+export const userInput = generatedInput.user // [!code focus:6]
+  .omit('id', 'created_at', 'updated_at')
+  .extend({
+    password: rule.string().length({ min: 8 }),
+    profile: userProfile.optional().nullable(),
+  });
 
-export const prismaOutput = {
-  ...generatedOutput,
-  user: generatedOutput.user.omit('password').extend({
-    profile: userProfile.nullable(),
-  }),
-};
+export const userOutput = generatedOutput.user.omit('password').extend({
+  profile: userProfile.nullable(),
+});
 ```
 
 ## After schema changes and exports
@@ -297,8 +287,8 @@ export const prismaOutput = {
 
 | Export                         | Typical route use                                                 |
 | ------------------------------ | ----------------------------------------------------------------- |
-| `prismaInput`                  | `body()`, sometimes `pick` / `partial`                            |
-| `prismaOutput`                 | `response({ content })`                                           |
+| `prismaInput`                  | Access by model getter, e.g. `prismaInput.user`; do not spread    |
+| `prismaOutput`                 | `response({ content })`; also access by model                     |
 | `prismaEnum`                   | `rule.enum` aligned with table enums                              |
 | `nullToDbNull`                 | Before writing nullable Json: JS `null` → `DbNull`                |
 | `withPrismaTransactionContext` | Wrap `PrismaClient` so in-transaction access joins the current tx |

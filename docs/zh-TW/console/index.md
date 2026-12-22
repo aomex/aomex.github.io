@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 入口檔案放在專案根或 `src/`（`cli.ts` / `cli.js` 等），裡面 `new ConsoleApp` 並 `await app.run()`。`@aomex/console` **不再**釋出全域性 `aomex` bin——用子路徑 `@aomex/console/bin`：它會找到這份 cli 檔案，並設 `AOMEX_RUNTIME=cli`。
 
-在 `package.json` 掛本地指令碼，之後就能 `pnpm aomex …`。`--config-file` 讀專案根 `node.config.json`；有 `.env` 再載入。Cron 子任務會原樣繼承這些 `execArgv`，所以旗標寫在這一條腳本里即可：
+在 `package.json` 掛本地指令碼，之後就能 `pnpm aomex …`。`--config-file` 讀專案根 `node.config.json`；有 `.env` 再載入。Cron 子任務會先繼承這些 `execArgv`，再按 [`child`](/zh-TW/plugins/cron#子程序啟動引數-child) 追加自己的 Node 引數，所以 CLI 旗標寫在這一條腳本里即可：
 
 ```json
 {
@@ -75,7 +75,7 @@ await app.run('export', '--out', 'a.csv');
 
 ## exit：跑完後銷燬服務
 
-指令跑完後，Logger、資料庫、快取連線等常還佔著控制代碼，事件迴圈不會空，程序就掛著。這時調 **`await app.exit(code)`**：銷燬已登記的 `combineServices` / `registerLifecycle`，把 `process.exitCode` 寫成傳入的 `0 | 1`，並觸發 **`exit` 事件**。框架**不會**呼叫 `process.exit`——控制代碼放乾淨後程序應能**自己退出**（並帶上剛才寫的碼）；還有殘留控制代碼時程序會掛起，方便你排查生命週期。若銷燬拋錯，會 `console.error`、把碼置為 `1` 並觸發事件（此時不用 Logger，避免銷燬後再懶連佔住控制代碼）。
+指令跑完後，Logger、資料庫、快取連線等常還佔著控制代碼，事件迴圈不會空，程序就掛著。這時調 **`await app.exit(code)`**：銷燬已登記的 `combineServices` / `registerLifecycle`，把 `process.exitCode` 寫成傳入的 `0 | 1`，並觸發 **`exit` 事件**。框架**不會**呼叫 `process.exit`——控制代碼放乾淨後進程應能**自己退出**（並帶上剛才寫的碼）；還有殘留控制代碼時程序會掛起，方便你排查生命週期。若銷燬拋錯，會 `console.error`、把碼置為 `1` 並觸發事件（此時不用 Logger，避免銷燬後再懶連佔住控制代碼）。
 
 ```typescript
 const code = await app.run();

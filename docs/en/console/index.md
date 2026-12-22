@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 Put the entry at the project root or under `src/` (`cli.ts` / `cli.js`, …) with `new ConsoleApp` and `await app.run()`. `@aomex/console` **no longer** ships a global `aomex` bin—use the `@aomex/console/bin` subpath: it finds that cli file and sets `AOMEX_RUNTIME=cli`.
 
-Add a local script in `package.json`, then you can run `pnpm aomex …`. `--config-file` loads root `node.config.json`; `.env` loads when present. Cron children inherit these `execArgv` as-is, so keep the flags on this one script:
+Add a local script in `package.json`, then you can run `pnpm aomex …`. `--config-file` loads root `node.config.json`; `.env` loads when present. Cron children inherit these `execArgv` first, then append their own Node flags from [`child`](/en/plugins/cron#child-process-flags-child), so keep the CLI flags on this one script:
 
 ```json
 {

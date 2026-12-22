@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 入口文件放在项目根或 `src/`（`cli.ts` / `cli.js` 等），里面 `new ConsoleApp` 并 `await app.run()`。`@aomex/console` **不再**发布全局 `aomex` bin——用子路径 `@aomex/console/bin`：它会找到这份 cli 文件，并设 `AOMEX_RUNTIME=cli`。
 
-在 `package.json` 挂本地脚本，之后就能 `pnpm aomex …`。`--config-file` 读项目根 `node.config.json`；有 `.env` 再加载。Cron 子任务会原样继承这些 `execArgv`，所以旗标写在这一条脚本里即可：
+在 `package.json` 挂本地脚本，之后就能 `pnpm aomex …`。`--config-file` 读项目根 `node.config.json`；有 `.env` 再加载。Cron 子任务会先继承这些 `execArgv`，再按 [`child`](/zh/plugins/cron#子进程启动参数-child) 追加自己的 Node 参数，所以 CLI 旗标写在这一条脚本里即可：
 
 ```json
 {

@@ -39,7 +39,7 @@ const app = new ConsoleApp({
 
 `commanders` 要和下面的 `commanders()` **同目录**，调度才能扫到 `cron()`。`port` 给本机查状态、停任务用（有效范围 1–65535）。
 
-子任务**原样继承**调度进程的 `process.execArgv`（`--config-file`、`--env-file`、`--import` 等），框架不再根据 cwd 里有没有 `node.config.json` 自动补参数。起 Cron 进程时自己在 scripts / 启动命令里带上需要的 Node 旗标，子任务才会一起带上。
+子任务**原样继承**调度进程的 `process.execArgv`（`--config-file`、`--env-file`、`--import` 等），框架不再根据 cwd 里有没有 `node.config.json` 自动补参数。起 Cron 进程时自己在 scripts / 启动命令里带上需要的 Node 旗标，子任务才会一起带上。子进程自己的堆上限、线程池等，用下面的 `child`，不要指望改调度进程的旗标就能单独管住某一条任务。
 
 在指令上声明计划（与 [指令路由](/zh/console/commander) 同文件即可）：
 
@@ -167,6 +167,76 @@ commander.create('reconcile', {
 ```
 
 半永久循环若可能拖过下次触发，下一趟会去抢已经空出来的槽，而不是因为上一轮「还占着名额」被整轮跳过。循环里仍应按 [`isCurrentEpoch()`](#iscurrentepoch本轮窗内做完就收) 在窗内收工，不要指望调度替你裁切业务。
+
+## 子进程启动参数 child
+
+每条定时任务都会 `spawn` 一个独立 Node 子进程去跑 action。`child` 只作用于这些子进程，不改 `cron:start` 调度进程本身。不写 `child` 时，本库仍会给子进程套一套更省内存的默认值——多条任务并行时，单进程少占一点，整机才能多跑几趟。
+
+| 选项 | 不配时本库默认 | 对应 |
+| --- | --- | --- |
+| `optimizeForSize` | `true` | `--optimize-for-size` |
+| `maxOldSpaceSize` | 不注入 | 堆上限交给 Node；调度进程已带的 `--max-old-space-size` / `--max-old-space-size-percentage` 仍会继承 |
+| `uvThreadpoolSize` | `2` | 环境变量 `UV_THREADPOOL_SIZE`（libuv 自己默认是 4） |
+| `v8PoolSize` | `1` | `--v8-pool-size=1`（Node 未设置时常为 4） |
+| `mallocArenaMax` | `2` | 环境变量 `MALLOC_ARENA_MAX`（只在 Linux glibc 上有意义） |
+
+默认就够用时，不必写 `child`。单机要并行很多子进程、又想给堆加硬顶时，在 `crons()` 上配一份全集默认：
+
+```typescript
+crons({
+  commanders: './src/commanders',
+  port: 9786,
+  child: { // [!code focus:3]
+    maxOldSpaceSize: 512, // MiB；1 GiB 容器可这样留出堆外余量
+  },
+});
+```
+
+数字单位是 MiB，必须是大于 0 的整数。也可以写百分比字符串，如 `'15%'`（须大于 0 且不超过 100），会注入 `--max-old-space-size-percentage`。写成 `0`、小数、`'20 %'`、`'120%'` 会在挂 `crons()` / `cron()` 时直接抛错，进程起不来。
+
+个别任务和全集默认不一样时，写在那条 `cron()` 的 `child` 里，**按字段覆盖** `crons()` 的同名字段，没写的字段仍用全集值：
+
+```typescript
+commander.create('report:heavy', {
+  mount: [
+    cron({
+      time: '0 3 * * *',
+      child: { // [!code focus:5]
+        optimizeForSize: false, // CPU 密集、要跑得快
+        maxOldSpaceSize: '50%',
+        uvThreadpoolSize: 4,
+      },
+    }),
+  ],
+  action: async () => {
+    await heavyReport();
+  },
+});
+```
+
+`optimizeForSize: true`（默认）会压低单进程常驻内存，执行速度会下降。正则很多、对单次耗时敏感时设 `false`，注入 `--no-optimize-for-size`。
+
+`uvThreadpoolSize` 必须是 1–1024 的整数。任务里经常同时做多次文件读写、压缩、异步 crypto 或 `dns.lookup()` 时改成 4；再高按实际并发加到 8 或以上。HTTP / TCP 不走这个池。
+
+`v8PoolSize` 必须是 1–16 的整数。启动要编译大量模块、或批处理明显卡在后台编译 / GC 时改成 2 或 4。
+
+`mallocArenaMax` 必须是大于 0 的整数。Linux glibc 上默认 2，用来压住多 arena 把 RSS 慢慢抬高；任务里开了很多 `worker_threads` 且原生分配明显变慢时改成 4。Alpine、macOS 等非 glibc 环境改这个值通常没有收益。
+
+不想用本库默认、改回「跟调度进程走」时，把对应字段设为 `'system'`：不注入该开关 / 不覆盖该环境变量。调度进程若已经带了同名旗标或环境变量，子进程仍会继承。
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    optimizeForSize: 'system',
+    uvThreadpoolSize: 'system',
+    v8PoolSize: 'system',
+    mallocArenaMax: 'system',
+  },
+});
+```
+
+`child` 追加在继承来的 `execArgv` **之后**，同名 Node 旗标以子进程这份为准。`UV_THREADPOOL_SIZE` / `MALLOC_ARENA_MAX` 也会覆盖从调度进程继承来的同名环境变量。
 
 ## 定时带参 args
 
