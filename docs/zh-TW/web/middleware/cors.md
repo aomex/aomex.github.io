@@ -52,7 +52,7 @@ node --import tsx/esm --watch src/web.ts
 另開一個終端，假裝瀏覽器帶上 Origin：
 
 ```bash
-curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+curl -i -H 'Origin: http://localhost:5173' http://localhost:3000/users
 ```
 
 成功時響應頭裡能看到類似：
@@ -68,8 +68,8 @@ Vary: Origin
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: http://localhost:5173" \
-  -H "Access-Control-Request-Method: POST" \
+  -H 'Origin: http://localhost:5173' \
+  -H 'Access-Control-Request-Method: POST' \
   http://localhost:3000/users
 ```
 
@@ -91,16 +91,17 @@ curl -i -X OPTIONS \
 
 ```typescript
 // src/web.ts 的 mount 裡
-cors({
-  origin: 'https://app.example.com', // [!code highlight]
-  credentials: true, // [!code highlight]
-  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'],
-  exposeHeaders: ['X-Request-Id'],
-}),
+cors(), // [!code --]
+cors({ // [!code ++]
+  origin: 'https://app.example.com', // [!code ++]
+  credentials: true, // [!code ++]
+  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'], // [!code ++]
+  exposeHeaders: ['X-Request-Id'], // [!code ++]
+}), // [!code ++]
 ```
 
 ```bash
-curl -i -H "Origin: https://app.example.com" http://localhost:3000/users
+curl -i -H 'Origin: https://app.example.com' http://localhost:3000/users
 ```
 
 成功時除了 `Access-Control-Allow-Origin: https://app.example.com`，還會有 `Access-Control-Allow-Credentials: true`。名單外的 Origin（例如 `https://evil.example`）這兩項都不會出現，頁面指令碼讀不到 body。
@@ -232,7 +233,7 @@ cors({
 ```
 
 ```bash
-curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+curl -i -H 'Origin: http://localhost:5173' http://localhost:3000/users
 ```
 
 應看到 `Access-Control-Allow-Origin: http://localhost:5173`。帶 `https://evil.com` 則沒有這行。`origin: ''` 或函式返回空串時，本機開關也不會再生效。
@@ -254,8 +255,8 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: POST" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: POST' \
   http://localhost:3000/users
 ```
 
@@ -282,9 +283,9 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: POST" \
-  -H "Access-Control-Request-Headers: x-csrf-token" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: x-csrf-token' \
   http://localhost:3000/users
 ```
 
@@ -351,9 +352,9 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: GET" \
-  -H "Access-Control-Request-Private-Network: true" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: GET' \
+  -H 'Access-Control-Request-Private-Network: true' \
   http://localhost:3000/users
 ```
 

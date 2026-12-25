@@ -163,8 +163,8 @@ router.post('/', {
 自分で確かめる:
 
 ```bash
-curl -i "http://localhost:3000/users?page=2"
-curl -i "http://localhost:3000/users?page=abc"
+curl -i 'http://localhost:3000/users?page=2'
+curl -i 'http://localhost:3000/users?page=abc'
 curl -i http://localhost:3000/users/1
 curl -i http://localhost:3000/users/abc
 curl -i -X POST http://localhost:3000/users \

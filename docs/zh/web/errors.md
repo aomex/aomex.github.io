@@ -43,8 +43,9 @@ curl -i http://localhost:3000/users/0
 
 ```typescript
 // src/web.ts
-import { rule } from '@aomex/common';
-import { formatError, routers, WebApp } from '@aomex/web';
+import { rule } from '@aomex/common'; // [!code ++]
+import { routers, WebApp } from '@aomex/web'; // [!code --]
+import { formatError, routers, WebApp } from '@aomex/web'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
@@ -52,18 +53,18 @@ export const app = new WebApp({
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [
-    formatError({ // [!code focus:12]
-      content: {
-        code: rule.string(),
-        message: rule.string(),
-      },
-      handler(err) {
-        return {
-          code: err.code ?? 'ERROR',
-          message: err.message,
-        };
-      },
-    }),
+    formatError({ // [!code ++]
+      content: { // [!code ++]
+        code: rule.string(), // [!code ++]
+        message: rule.string(), // [!code ++]
+      }, // [!code ++]
+      handler(err) { // [!code ++]
+        return { // [!code ++]
+          code: err.code ?? 'ERROR', // [!code ++]
+          message: err.message, // [!code ++]
+        }; // [!code ++]
+      }, // [!code ++]
+    }), // [!code ++]
     routers('./src/routers'),
   ],
 });
@@ -81,12 +82,12 @@ curl -i http://localhost:3000/users/0
 
 `handler` 收到的 `err` 里，常用这些字段：
 
-| 字段 | 含义 |
-| --- | --- |
-| `err.statusCode` | HTTP 状态码，如 404、422 |
-| `err.code` | 业务码。`ctx.throw(403, { code: 'FORBIDDEN' })` 时能读到 |
-| `err.message` | 已经按规则处理过的文案：允许公开时用你传入的说明，否则用该状态码的标准短句 |
-| `err.expose` | 是否允许把细节给客户端。4xx 默认允许，5xx 默认不允许 |
+| 字段             | 含义                                                                       |
+| ---------------- | -------------------------------------------------------------------------- |
+| `err.statusCode` | HTTP 状态码，如 404、422                                                   |
+| `err.code`       | 业务码。`ctx.throw(403, { code: 'FORBIDDEN' })` 时能读到                   |
+| `err.message`    | 已经按规则处理过的文案：允许公开时用你传入的说明，否则用该状态码的标准短句 |
+| `err.expose`     | 是否允许把细节给客户端。4xx 默认允许，5xx 默认不允许                       |
 
 `handler` 的返回值必须和 `content` 一致。多写字段、少写字段，TypeScript 会报错。
 
@@ -98,15 +99,15 @@ curl -i http://localhost:3000/users/0
 
 都写在 `formatError({ ... })` 里。
 
-| 选项 | 必填 | 做什么 |
-| --- | --- | --- |
-| `handler` | 是 | 根据错误生成响应 body |
-| `content` | 否 | body 的字段形状。写了之后，handler 返回值必须对得上；OpenAPI 也可借用这份形状 |
-| `statusCodes` | 否 | 只处理列出的 4xx / 5xx。不写则处理全部错误状态 |
-| `contentType` | 否 | 文档里的媒体类型。不写时，有对象型 `content` 则按 JSON |
-| `description` | 否 | 写进文档的说明 |
-| `example` | 否 | 文档里的示例 |
-| `headers` | 否 | 文档里声明的响应头形状 |
+| 选项          | 必填 | 做什么                                                                        |
+| ------------- | ---- | ----------------------------------------------------------------------------- |
+| `handler`     | 是   | 根据错误生成响应 body                                                         |
+| `content`     | 否   | body 的字段形状。写了之后，handler 返回值必须对得上；OpenAPI 也可借用这份形状 |
+| `statusCodes` | 否   | 只处理列出的 4xx / 5xx。不写则处理全部错误状态                                |
+| `contentType` | 否   | 文档里的媒体类型。不写时，有对象型 `content` 则按 JSON                        |
+| `description` | 否   | 写进文档的说明                                                                |
+| `example`     | 否   | 文档里的示例                                                                  |
+| `headers`     | 否   | 文档里声明的响应头形状                                                        |
 
 `handler` 必填，所以上面的最小例子已经包含它。`content` 强烈建议写上，否则类型和文档都锁不住形状。
 

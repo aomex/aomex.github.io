@@ -87,12 +87,12 @@ WebSocket не открывает свой отдельный порт. Ему �
 2. Вызовите `ws.attach(app, server)` и повесьте upgrade
 3. Затем `server.listen(3000)`
 
-Откройте `src/web.ts` (или тот файл, который в вашем проекте реально поднимает HTTP) и приведите к виду ниже. Прежний `mount` и middleware можно оставить; здесь отмечены только строки, связанные с realtime-каналом:
+Откройте `src/web.ts` (или тот файл, который в вашем проекте реально поднимает HTTP) и приведите к виду ниже. Прежний `mount` и middleware можно оставить. Удалённые строки отмечены минусом, новые — плюсом:
 
 ```typescript
 // src/web.ts — вход, который реально поднимает HTTP
 import { routers, WebApp } from '@aomex/web';
-import { ws } from '@/ws';
+import { ws } from '@/ws'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -107,11 +107,14 @@ app.on('exit', (code) => {
 });
 
 if (import.meta.main) {
-  const server = app.http({}); // [!code focus:6]
-  ws.attach(app, server);
-  server.listen(3000, () => {
-    console.log('HTTP + WebSocket запущены');
-  });
+  app.listen(3000, () => { // [!code --]
+    console.log('HTTP-сервер запущен'); // [!code --]
+  }); // [!code --]
+  const server = app.http({}); // [!code ++]
+  ws.attach(app, server); // [!code ++]
+  server.listen(3000, () => { // [!code ++]
+    console.log('HTTP + WebSocket запущены'); // [!code ++]
+  }); // [!code ++]
 }
 ```
 

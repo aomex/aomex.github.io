@@ -178,7 +178,7 @@ Egg では `ctx.body` に代入すると応答が出ます。aomex では必ず 
 自分で確かめる:
 
 ```bash
-curl -i "http://localhost:3000/users?page=2"
+curl -i 'http://localhost:3000/users?page=2'
 curl -i http://localhost:3000/users/1
 curl -i http://localhost:3000/users/99
 curl -i http://localhost:3000/users/abc

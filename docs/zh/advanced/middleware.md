@@ -10,11 +10,11 @@ outline: deep
 
 ## 先分清 mixin、web、console
 
-| 你要的效果 | 用哪个 |
-| --- | --- |
-| 只改运行时 `ctx`，文档不用管 | `middleware.mixin`（见 [中间件](/zh/core/middleware)） |
-| Web：运行时 + 改 OpenAPI | `middleware.web({ fn, openapi })` |
-| Console：运行时 + 改 `--help` | `middleware.console({ fn, help })` |
+| 你要的效果                    | 用哪个                                                 |
+| ----------------------------- | ------------------------------------------------------ |
+| 只改运行时 `ctx`，文档不用管  | `middleware.mixin`（见 [中间件](/zh/core/middleware)） |
+| Web：运行时 + 改 OpenAPI      | `middleware.web({ fn, openapi })`                      |
+| Console：运行时 + 改 `--help` | `middleware.console({ fn, help })`                     |
 
 `middleware.web` 只能挂到 Web；`middleware.console` 只能挂到 Console。两边都要同一段逻辑时，先抽成普通函数，再各包一层。
 
@@ -98,14 +98,14 @@ curl -i http://localhost:3000/
 
 钩子按扫描顺序选用，不必全写：
 
-| 钩子 | 什么时候用 |
-| --- | --- |
-| `onDocument` | 扫具体路径前，写入鉴权方案、全局 `components` |
-| `onPath` | 进入某一条 path 时改 path 对象 |
-| `onMethod` | 给当前这条 operation 加参数、响应、security |
-| `postMethod` | 同一条 operation 上，其它注入写完后再收尾 |
-| `postPath` | 这条 path 收尾 |
-| `postDocument` | 整份文档收尾 |
+| 钩子           | 什么时候用                                    |
+| -------------- | --------------------------------------------- |
+| `onDocument`   | 扫具体路径前，写入鉴权方案、全局 `components` |
+| `onPath`       | 进入某一条 path 时改 path 对象                |
+| `onMethod`     | 给当前这条 operation 加参数、响应、security   |
+| `postMethod`   | 同一条 operation 上，其它注入写完后再收尾     |
+| `postPath`     | 这条 path 收尾                                |
+| `postDocument` | 整份文档收尾                                  |
 
 钩子里改错结构，服务启动时不一定报错，要在生成结果里核对。生成步骤见 [生成OpenAPI](/zh/openapi/)。
 
@@ -127,19 +127,19 @@ export const traceId = middleware.web<{
     ctx.response.setHeader('X-Trace-Id', ctx.traceId);
     return next();
   },
-  openapi: { // [!code focus:12]
-    onMethod(methodItem) {
-      methodItem.responses ||= {};
-      const ok = methodItem.responses['200'];
-      if (ok && typeof ok === 'object' && 'description' in ok) {
-        ok.headers ||= {};
-        ok.headers['X-Trace-Id'] = {
-          schema: { type: 'string', format: 'uuid' },
-          description: '请求追踪 ID',
-        };
-      }
-    },
-  },
+  openapi: { // [!code ++]
+    onMethod(methodItem) { // [!code ++]
+      methodItem.responses ||= {}; // [!code ++]
+      const ok = methodItem.responses['200']; // [!code ++]
+      if (ok && typeof ok === 'object' && 'description' in ok) { // [!code ++]
+        ok.headers ||= {}; // [!code ++]
+        ok.headers['X-Trace-Id'] = { // [!code ++]
+          schema: { type: 'string', format: 'uuid' }, // [!code ++]
+          description: '请求追踪 ID', // [!code ++]
+        }; // [!code ++]
+      } // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
 });
 ```
 
@@ -246,12 +246,12 @@ export const finishOpenapi = middleware.web({
 
 帮助钩子：
 
-| 钩子 | 什么时候用 |
-| --- | --- |
-| `onDocument` | 整份帮助开始收集时 |
-| `onCommandItem` | 改某一条指令的 summary、参数 |
-| `postCommandItem` | 该指令其它注入写完后再改 |
-| `postDocument` | 整份帮助收尾 |
+| 钩子              | 什么时候用                   |
+| ----------------- | ---------------------------- |
+| `onDocument`      | 整份帮助开始收集时           |
+| `onCommandItem`   | 改某一条指令的 summary、参数 |
+| `postCommandItem` | 该指令其它注入写完后再改     |
+| `postDocument`    | 整份帮助收尾                 |
 
 `onCommandItem` 的 `commandItem` 上可以改这些字段：`showInHelp`、`summary`、`description`、`parameters`。参数项常见字段：`name`、`alias`、`description`、`required`、`deprecated`、`type`（`'array' | 'count' | 'boolean' | 'number' | 'string'`）、`defaultValue`。
 

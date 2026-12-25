@@ -295,7 +295,7 @@ const app = new WebApp({
 
 ```typescript
 // src/web.ts
-import { middleware } from '@aomex/common';
+import { middleware } from '@aomex/common'; // [!code ++]
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
@@ -304,13 +304,13 @@ export const app = new WebApp({
   language: { mode: 'fixed', language: 'ru-RU' },
   proxyIP: { mode: 'detect' },
   mount: [
-    middleware.web(async (ctx, next) => { // [!code focus:7]
-      const start = Date.now();
-      await next();
-      const cost = Date.now() - start;
-      const { method, url } = ctx.request;
-      logger.info(`${method} ${url} ${cost}ms`);
-    }),
+    middleware.web(async (ctx, next) => { // [!code ++]
+      const start = Date.now(); // [!code ++]
+      await next(); // [!code ++]
+      const cost = Date.now() - start; // [!code ++]
+      const { method, url } = ctx.request; // [!code ++]
+      logger.info(`${method} ${url} ${cost}ms`); // [!code ++]
+    }), // [!code ++]
     routers('./src/routers'),
   ],
 });

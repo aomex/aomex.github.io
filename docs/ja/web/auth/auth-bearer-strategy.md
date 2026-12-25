@@ -170,7 +170,7 @@ curl -s -X POST http://localhost:3000/api/login \
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 成功時はだいたい次のとおりです：
@@ -187,11 +187,11 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # token だけ書き、Bearer が無い → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: <token>"
+  -H 'Authorization: <token>'
 
 # ログイン済みだが role が足りない → 403
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://localhost:3000/api/posts/1 \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 `formatError` を載せていないとき、401 の本文はよく `Unauthorized`、403 はよく `Forbidden` です。第 1 手順で 404 になったら、先にルートファイルが走査されたか、接頭辞を `/api` と書いたかを確認します。

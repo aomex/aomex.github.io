@@ -93,7 +93,8 @@ import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
 
-export const app = new WebApp({
+const app = new WebApp({ // [!code --]
+export const app = new WebApp({ // [!code ++]
   logger,
   language: { mode: 'fixed', language: 'ru-RU' },
   proxyIP: { mode: 'detect' },
@@ -111,12 +112,16 @@ export const app = new WebApp({
   ],
 });
 
-if (import.meta.main) { // [!code focus:6]
-  app.on('exit', (code) => {
-    process.exit(code);
-  });
-  app.listen(3000);
-}
+app.on('exit', (code) => { // [!code --]
+  process.exit(code); // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+if (import.meta.main) { // [!code ++]
+  app.on('exit', (code) => { // [!code ++]
+    process.exit(code); // [!code ++]
+  }); // [!code ++]
+  app.listen(3000); // [!code ++]
+} // [!code ++]
 ```
 
 Если нет `export const app`, `import { app }` в скрипте генерации упадёт. Если нет `import.meta.main`, запуск `pnpm aomex openapi` может ещё и поднять HTTP и занять порт.

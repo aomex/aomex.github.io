@@ -146,11 +146,14 @@ export const app = new WebApp({
   mount: [routers('./src/routers')],
 });
 
-if (import.meta.main) { // [!code focus:5]
-  app.listen(3000, () => {
-    console.log('HTTP server started');
-  });
-}
+app.listen(3000, () => { // [!code --]
+  console.log('HTTP server started'); // [!code --]
+}); // [!code --]
+if (import.meta.main) { // [!code ++]
+  app.listen(3000, () => { // [!code ++]
+    console.log('HTTP server started'); // [!code ++]
+  }); // [!code ++]
+} // [!code ++]
 ```
 
 After the change, `pnpm start` (or however you usually start HTTP) still opens the site. In another terminal, `pnpm aomex -h` should no longer print the HTTP start log. Full OpenAPI dump usage is on [Generate OpenAPI](/en/openapi/).

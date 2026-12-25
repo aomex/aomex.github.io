@@ -52,7 +52,7 @@ node --import tsx/esm --watch src/web.ts
 Open another terminal and pretend the browser sent an Origin:
 
 ```bash
-curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+curl -i -H 'Origin: http://localhost:5173' http://localhost:3000/users
 ```
 
 On success the response headers look like:
@@ -68,8 +68,8 @@ Simulate a preflight next:
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: http://localhost:5173" \
-  -H "Access-Control-Request-Method: POST" \
+  -H 'Origin: http://localhost:5173' \
+  -H 'Access-Control-Request-Method: POST' \
   http://localhost:3000/users
 ```
 
@@ -91,16 +91,17 @@ Replace `cors()` in `src/web.ts` with:
 
 ```typescript
 // inside src/web.ts mount
-cors({
-  origin: 'https://app.example.com', // [!code highlight]
-  credentials: true, // [!code highlight]
-  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'],
-  exposeHeaders: ['X-Request-Id'],
-}),
+cors(), // [!code --]
+cors({ // [!code ++]
+  origin: 'https://app.example.com', // [!code ++]
+  credentials: true, // [!code ++]
+  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'], // [!code ++]
+  exposeHeaders: ['X-Request-Id'], // [!code ++]
+}), // [!code ++]
 ```
 
 ```bash
-curl -i -H "Origin: https://app.example.com" http://localhost:3000/users
+curl -i -H 'Origin: https://app.example.com' http://localhost:3000/users
 ```
 
 On success you get `Access-Control-Allow-Origin: https://app.example.com` and also `Access-Control-Allow-Credentials: true`. An Origin outside the list (for example `https://evil.example`) gets neither header, and page scripts cannot read the body.
@@ -232,7 +233,7 @@ cors({
 ```
 
 ```bash
-curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+curl -i -H 'Origin: http://localhost:5173' http://localhost:3000/users
 ```
 
 You should see `Access-Control-Allow-Origin: http://localhost:5173`. `https://evil.com` should not get that line. With `origin: ''`, or a function that returns an empty string, the local switch no longer applies.
@@ -254,8 +255,8 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: POST" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: POST' \
   http://localhost:3000/users
 ```
 
@@ -282,9 +283,9 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: POST" \
-  -H "Access-Control-Request-Headers: x-csrf-token" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: x-csrf-token' \
   http://localhost:3000/users
 ```
 
@@ -351,9 +352,9 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: GET" \
-  -H "Access-Control-Request-Private-Network: true" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: GET' \
+  -H 'Access-Control-Request-Private-Network: true' \
   http://localhost:3000/users
 ```
 

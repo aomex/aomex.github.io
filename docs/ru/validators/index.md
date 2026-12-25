@@ -86,18 +86,26 @@ node --import tsx/esm src/scripts/check-user.ts
 Сломайте вход специально и посмотрите, как выглядит отказ. Замените `check-user.ts` на:
 
 ```typescript
+// src/scripts/check-user.ts
 import { rule, validate } from '@aomex/common';
 
-const input = { name: '', age: 'восемнадцать' }; // [!code highlight]
+const input = { name: '  Ada  ', age: '18', hack: true }; // [!code --]
+const input = { name: '', age: 'восемнадцать' }; // [!code ++]
 
-try {
-  await validate(input, {
-    name: rule.string().trim().length({ min: 1, max: 32 }),
-    age: rule.int().min(0).optional(),
-  });
-} catch (error) {
-  console.error(error);
-}
+const user = await validate(input, { // [!code --]
+  name: rule.string().trim().length({ min: 1, max: 32 }), // [!code --]
+  age: rule.int().min(0).optional(), // [!code --]
+}); // [!code --]
+console.log(user); // [!code --]
+
+try { // [!code ++]
+  await validate(input, { // [!code ++]
+    name: rule.string().trim().length({ min: 1, max: 32 }), // [!code ++]
+    age: rule.int().min(0).optional(), // [!code ++]
+  }); // [!code ++]
+} catch (error) { // [!code ++]
+  console.error(error); // [!code ++]
+} // [!code ++]
 ```
 
 Запустите ту же команду. По умолчанию `validate` бросает ошибку, и в терминале видна первая причина (например, имя слишком короткое). Чтобы собрать все причины сразу, смотрите `throwOnError: false` на странице [ручная валидация](./validate).

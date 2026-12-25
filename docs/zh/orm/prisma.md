@@ -179,7 +179,11 @@ Json 列在生成物里默认很宽松（对象或数组都能过）。要对齐
 
 ```typescript
 // src/schemas/article.schema.ts
-import { prismaInput, prismaOutput, prismaEnum } from '@/generated/aomex/prisma';
+import {
+  prismaInput,
+  prismaOutput,
+  prismaEnum,
+} from '@/generated/aomex/prisma';
 import { rule, type Validator } from '@aomex/common';
 
 const tags = rule.array(rule.string());
@@ -445,15 +449,39 @@ await prisma.$transaction(async () => {
 
 在路由或应用的 `mount` 里挂上 `prismaUniqueConstraint()`：下游继续往外抛的这类冲突会被换成固定错误。客户端看到 HTTP **409**，文案默认是「记录已存在」（或你传入的字符串）。其它错误原样继续抛。
 
+打开本页前面写好的 `src/routers/article.router.ts`，按下面改。减号是原来的行，加号是新加上的：
+
 ```typescript
-import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma';
-import { body, response, Router } from '@aomex/web';
-import { articleCreateBody, articleResponse } from '@/schemas/article.schema';
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { nullToDbNull } from '@aomex/prisma'; // [!code --]
+import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma'; // [!code ++]
+import { body, params, response, Router } from '@aomex/web';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
 import { prisma } from '@/services/prisma.service';
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [prismaUniqueConstraint()], // [!code highlight]
+  mount: [prismaUniqueConstraint()], // [!code ++]
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
+  action: async (ctx) => {
+    const articles = await prisma.article.findMany({
+      orderBy: { id: 'desc' },
+    });
+    ctx.send(articles);
+  },
 });
 
 router.post('/', {
@@ -463,13 +491,53 @@ router.post('/', {
       statusCode: 201,
       content: articleResponse,
     }),
-    response({ statusCode: 409 }), // [!code highlight]
+    response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
       data: nullToDbNull(ctx.body, ['tags']),
     });
     ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+  ],
+  action: async (ctx) => {
+    const article = await prisma.article.findUnique({
+      where: { id: ctx.params.id },
+    });
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 409 }), // [!code ++]
+  ],
+  action: async (ctx) => {
+    const exists = await prisma.article.findUnique({
+      where: { id: ctx.params.id },
+    });
+    if (!exists) {
+      return ctx.throw(404);
+    }
+    const article = await prisma.article.update({
+      where: { id: ctx.params.id },
+      data: nullToDbNull(ctx.body, ['tags']),
+    });
+    ctx.send(article);
   },
 });
 ```
@@ -485,10 +553,7 @@ mount: [prismaUniqueConstraint('标题已被占用')],
 业务里自己判断是不是原始的唯一冲突，用 `isDuplicateKey`。中间件已经改写过的错误，用 `instanceof PrismaUniqueConstraintError`——`isDuplicateKey` 不会把它当成原始冲突：
 
 ```typescript
-import {
-  isDuplicateKey,
-  PrismaUniqueConstraintError,
-} from '@aomex/prisma';
+import { isDuplicateKey, PrismaUniqueConstraintError } from '@aomex/prisma';
 import { prisma } from '@/services/prisma.service';
 
 try {
@@ -507,13 +572,13 @@ OpenAPI 要露出 409，须像上面一样用 `response({ statusCode: 409 })` �
 
 ## 改表之后动哪些文件
 
-| 你改了什么 | 接下来做什么 |
-| --- | --- |
-| `prisma/schema.prisma` 增删列 | `npx prisma generate`，再检查业务侧 `pick` / `extend` |
-| 新增 Json 且要具名类型 | 字段上一行写 `/// [TypeName]`，并补 `PrismaJson` + 规则 |
-| 生成路径和脚手架不一致 | 改 `generator aomex` 的 `output`，业务 import 跟着改 |
-| 要藏 `password`、收紧标题长度 | 业务侧 `omit` / `extend`，路由改引用派生结果 |
-| 路由上的 schema 变了 | 再跑一遍 [生成OpenAPI](/zh/openapi/) |
+| 你改了什么                    | 接下来做什么                                            |
+| ----------------------------- | ------------------------------------------------------- |
+| `prisma/schema.prisma` 增删列 | `npx prisma generate`，再检查业务侧 `pick` / `extend`   |
+| 新增 Json 且要具名类型        | 字段上一行写 `/// [TypeName]`，并补 `PrismaJson` + 规则 |
+| 生成路径和脚手架不一致        | 改 `generator aomex` 的 `output`，业务 import 跟着改    |
+| 要藏 `password`、收紧标题长度 | 业务侧 `omit` / `extend`，路由改引用派生结果            |
+| 路由上的 schema 变了          | 再跑一遍 [生成OpenAPI](/zh/openapi/)                    |
 
 改表忘了 generate 时，类型仍是旧的，派生项可能对不上新字段。路由引用的 schema 会进 OpenAPI。
 

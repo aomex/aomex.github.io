@@ -207,13 +207,16 @@ export default class ArticleService extends Service {
 }
 ```
 
-開啟 `src/services/index.ts`，把 `article` 加進袋裡（袋裡已有別的服務時只追加這一項）：
+開啟 `src/services/index.ts`，把 `article` 加進袋裡。腳手架裡通常已經有 `passport` 和 `mongoose.service` 的副作用 import，不要刪：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
+import './mongoose.service.js';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -300,7 +303,30 @@ router.patch('/:id', {
 });
 ```
 
-若列表只想返回業務欄位，Service 裡改成 `formatMongoResult(docs, true)`，同時把 `articleResponse` 裡的 `id`、時間欄位拿掉，否則 `response()` 會對不上。
+若列表只想返回業務欄位，按下面改。`response()` 的形狀必須和 `formatMongoResult` 實際返回的欄位一致：
+
+```typescript
+// src/services/article.service.ts
+async findArticles() {
+  const docs = await ArticleModel.find().sort({ created_at: -1 }).lean();
+  return formatMongoResult(docs); // [!code --]
+  return formatMongoResult(docs, true); // [!code ++]
+}
+```
+
+```typescript
+// src/schemas/article.schema.ts
+export const articleResponse = rule.object({
+  id: rule.string(), // [!code --]
+  title: rule.string(),
+  content: rule.string(),
+  summary: rule.string().nullable(),
+  published: rule.boolean(),
+  tags: rule.array(rule.string()).nullable(),
+  created_at: rule.date(), // [!code --]
+  updated_at: rule.date(), // [!code --]
+});
+```
 
 確認 `src/web.ts` 的 `mount` 裡有 `routers('./src/routers')`。啟動：
 

@@ -59,7 +59,7 @@ import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
     scalarUI({ openapi: './openapi.json' }), // [!code highlight]

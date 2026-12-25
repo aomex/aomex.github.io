@@ -178,7 +178,7 @@ Egg 里给 `ctx.body` 赋值就会发出响应。aomex 必须 `ctx.send`。只�
 自测：
 
 ```bash
-curl -i "http://localhost:3000/users?page=2"
+curl -i 'http://localhost:3000/users?page=2'
 curl -i http://localhost:3000/users/1
 curl -i http://localhost:3000/users/99
 curl -i http://localhost:3000/users/abc

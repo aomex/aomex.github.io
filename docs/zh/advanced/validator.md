@@ -81,40 +81,41 @@ node --import tsx/esm src/scripts/check-employee-id.ts
 
 ```typescript
 // src/validators/employee-id.validator.ts
-import {
-  Validator,
-  ValidateResult,
-  type TransformedValidator,
-} from '@aomex/common';
+import { Validator, ValidateResult } from '@aomex/common'; // [!code --]
+import { // [!code ++]
+  Validator, // [!code ++]
+  ValidateResult, // [!code ++]
+  type TransformedValidator, // [!code ++]
+} from '@aomex/common'; // [!code ++]
 
-export declare namespace EmployeeIdValidator {
-  export interface Options<T> extends Validator.Options<T> {}
-}
+export declare namespace EmployeeIdValidator { // [!code ++]
+  export interface Options<T> extends Validator.Options<T> {} // [!code ++]
+} // [!code ++]
 
 export class EmployeeIdValidator<T = string> extends Validator<T> {
-  declare protected config: EmployeeIdValidator.Options<T>;
+  declare protected config: EmployeeIdValidator.Options<T>; // [!code ++]
 
-  declare public docs: ( // [!code focus:21]
-    docs: Validator.PartialOpenAPISchema,
-    mode?: Validator.DocumentMergeMode,
-  ) => this;
-  declare public optional: () => EmployeeIdValidator<T | Validator.TOptional>;
-  declare public required: () => EmployeeIdValidator<
-    Exclude<T, Validator.TOptional>
-  >;
-  declare public nullable: () => EmployeeIdValidator<T | null>;
-  declare public default: (
-    value: Validator.ParameterOrFn<T>,
-  ) => EmployeeIdValidator<T | Validator.TDefault>;
-  declare public refine: (
-    check: Validator.RefineCheck<T>,
-    message?: Validator.RefineMessage<T>,
-  ) => EmployeeIdValidator<T>;
-  declare public transform: <T1>(
-    fn: Validator.TransformFn<T, T1>,
-  ) => TransformedValidator<T1>;
+  declare public docs: ( // [!code ++]
+    docs: Validator.PartialOpenAPISchema, // [!code ++]
+    mode?: Validator.DocumentMergeMode, // [!code ++]
+  ) => this; // [!code ++]
+  declare public optional: () => EmployeeIdValidator<T | Validator.TOptional>; // [!code ++]
+  declare public required: () => EmployeeIdValidator< // [!code ++]
+    Exclude<T, Validator.TOptional> // [!code ++]
+  >; // [!code ++]
+  declare public nullable: () => EmployeeIdValidator<T | null>; // [!code ++]
+  declare public default: ( // [!code ++]
+    value: Validator.ParameterOrFn<T>, // [!code ++]
+  ) => EmployeeIdValidator<T | Validator.TDefault>; // [!code ++]
+  declare public refine: ( // [!code ++]
+    check: Validator.RefineCheck<T>, // [!code ++]
+    message?: Validator.RefineMessage<T>, // [!code ++]
+  ) => EmployeeIdValidator<T>; // [!code ++]
+  declare public transform: <T1>( // [!code ++]
+    fn: Validator.TransformFn<T, T1>, // [!code ++]
+  ) => TransformedValidator<T1>; // [!code ++]
 
-  declare protected copy: () => EmployeeIdValidator<T>;
+  declare protected copy: () => EmployeeIdValidator<T>; // [!code ++]
 
   protected validateValue(
     value: unknown,
@@ -131,14 +132,14 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 
 这些声明分别对应你在业务里会写的链：
 
-| 声明 | 你之后可以写 |
-| --- | --- |
-| `docs` | `rule.employeeId().docs({ description: '工号' })` |
-| `optional` / `required` | 字段可缺、或再收回必填 |
-| `nullable` | 允许 `null` |
-| `default` | 没传时用默认工号 |
-| `refine` | 再加一条自定义检查 |
-| `transform` | 通过后改写成别的形状 |
+| 声明                    | 你之后可以写                                      |
+| ----------------------- | ------------------------------------------------- |
+| `docs`                  | `rule.employeeId().docs({ description: '工号' })` |
+| `optional` / `required` | 字段可缺、或再收回必填                            |
+| `nullable`              | 允许 `null`                                       |
+| `default`               | 没传时用默认工号                                  |
+| `refine`                | 再加一条自定义检查                                |
+| `transform`             | 通过后改写成别的形状                              |
 
 `declare protected copy` 让后面的专属链（例如 `allowLowerE()`）克隆时，返回类型仍是 `EmployeeIdValidator`。现在还没有专属链，也先写上。
 

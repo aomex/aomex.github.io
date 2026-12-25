@@ -115,8 +115,8 @@ prettyJson({
 ```
 
 ```bash
-curl -s "http://localhost:3000/demo/user"
-curl -s "http://localhost:3000/demo/user?pretty"
+curl -s 'http://localhost:3000/demo/user'
+curl -s 'http://localhost:3000/demo/user?pretty'
 ```
 
 1 本目は 1 行、2 本目はインデント付きのはずです。パラメータ名は `query` の値と完全に一致している必要があります。`'pretty'` と設定したのに `?Pretty` や `?format=pretty` と書くと効きません。

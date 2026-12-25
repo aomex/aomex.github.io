@@ -207,13 +207,16 @@ export default class ArticleService extends Service {
 }
 ```
 
-`src/services/index.ts` を開き、`article` を袋に足します（袋にすでにほかのサービスがあるときは、この1項目だけ足す）：
+`src/services/index.ts` を開き、`article` を袋に足します。スキャフォールドにはたいていすでに `passport` と `mongoose.service` の副作用 import があるので、消さないでください：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
+import './mongoose.service.js';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -300,7 +303,30 @@ router.patch('/:id', {
 });
 ```
 
-リストが業務フィールドだけ返したいなら、Service を `formatMongoResult(docs, true)` に変え、同時に `articleResponse` から `id` と時刻フィールドを外します。でないと `response()` が合いません。
+リストが業務フィールドだけ返したいなら、下のように変えます。`response()` の形は、`formatMongoResult` が実際に返すフィールドと一致している必要があります：
+
+```typescript
+// src/services/article.service.ts
+async findArticles() {
+  const docs = await ArticleModel.find().sort({ created_at: -1 }).lean();
+  return formatMongoResult(docs); // [!code --]
+  return formatMongoResult(docs, true); // [!code ++]
+}
+```
+
+```typescript
+// src/schemas/article.schema.ts
+export const articleResponse = rule.object({
+  id: rule.string(), // [!code --]
+  title: rule.string(),
+  content: rule.string(),
+  summary: rule.string().nullable(),
+  published: rule.boolean(),
+  tags: rule.array(rule.string()).nullable(),
+  created_at: rule.date(), // [!code --]
+  updated_at: rule.date(), // [!code --]
+});
+```
 
 `src/web.ts` の `mount` に `routers('./src/routers')` があることを確認します。起動：
 

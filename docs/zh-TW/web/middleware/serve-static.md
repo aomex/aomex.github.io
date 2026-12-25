@@ -123,7 +123,7 @@ serveStatic({
 驗證：在 `dist` 放好 `app.js` 和 `app.js.br` 後，保持預設 `true`，執行：
 
 ```bash
-curl -i -H "Accept-Encoding: br" http://localhost:3000/app.js
+curl -i -H 'Accept-Encoding: br' http://localhost:3000/app.js
 ```
 
 命中 `.br` 時，響應頭有 `Content-Encoding: br`。若只有 `.gz`、且客戶端宣告 gzip，你會看到 `Content-Encoding: gz`。關掉 `useCompressedFile` 後，同一請求應返回未帶該編碼頭的原始 `app.js`。

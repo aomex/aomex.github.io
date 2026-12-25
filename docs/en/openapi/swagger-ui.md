@@ -38,7 +38,7 @@ import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
     swaggerUI({ openapi: './openapi.json' }), // [!code highlight]
@@ -70,28 +70,29 @@ If you do not want to maintain a static file, write `openapi` as a function that
 ```typescript
 // src/web.ts
 import { swaggerUI } from '@aomex/swagger-ui';
-import { generateOpenapi } from '@aomex/openapi-generator';
+import { generateOpenapi } from '@aomex/openapi-generator'; // [!code ++]
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:14]
-    swaggerUI({
-      uriPrefix: '/docs',
-      openapi: () => {
-        return generateOpenapi({
-          routers: './src/routers',
-          app,
-          docs: {
-            openapi: '3.2.1',
-            info: { title: 'My API', version: '1.0.0' },
-          },
-        });
-      },
-    }),
+  mount: [
+    swaggerUI({ openapi: './openapi.json' }), // [!code --]
+    swaggerUI({ // [!code ++]
+      uriPrefix: '/docs', // [!code ++]
+      openapi: () => { // [!code ++]
+        return generateOpenapi({ // [!code ++]
+          routers: './src/routers', // [!code ++]
+          app, // [!code ++]
+          docs: { // [!code ++]
+            openapi: '3.2.1', // [!code ++]
+            info: { title: 'My API', version: '1.0.0' }, // [!code ++]
+          }, // [!code ++]
+        }); // [!code ++]
+      }, // [!code ++]
+    }), // [!code ++]
     routers('./src/routers'),
   ],
 });

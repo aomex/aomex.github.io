@@ -208,13 +208,15 @@ export default class ArticleService extends Service {
 }
 ```
 
-若项目用 `combineServices`，打开 `src/services/index.ts`，把 `article` 加进袋里：
+若项目用 `combineServices`，打开 `src/services/index.ts`，把 `article` 加进袋里。脚手架里通常已经有 `passport`，不要删：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -408,15 +410,36 @@ await db.transaction(async () => {
 
 在路由或应用的 `mount` 里挂上 `drizzleUniqueConstraint()`：下游继续往外抛的这类冲突会被换成固定错误。客户端看到 HTTP **409**，文案默认是「记录已存在」（或你传入的字符串）。其它错误原样继续抛。
 
+打开本页前面写好的 `src/routers/article.router.ts`，按下面改。减号是原来的行，加号是新加上的：
+
 ```typescript
-import { drizzleUniqueConstraint } from '@aomex/drizzle';
-import { body, response, Router } from '@aomex/web';
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { drizzleUniqueConstraint } from '@aomex/drizzle'; // [!code ++]
+import { body, params, response, Router } from '@aomex/web';
 import { services } from '@/services';
-import { articleCreateBody, articleResponse } from '@/schemas/article.schema';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code highlight]
+  mount: [drizzleUniqueConstraint()], // [!code ++]
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
+  action: async (ctx) => {
+    const articles = await services.article.findArticles();
+    ctx.send(articles);
+  },
 });
 
 router.post('/', {
@@ -426,11 +449,46 @@ router.post('/', {
       statusCode: 201,
       content: articleResponse,
     }),
-    response({ statusCode: 409 }), // [!code highlight]
+    response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
     const article = await services.article.createArticle(ctx.body);
     ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.findArticleById(ctx.params.id);
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 409 }), // [!code ++]
+  ],
+  action: async (ctx) => {
+    const article = await services.article.updateArticle(
+      ctx.params.id,
+      ctx.body,
+    );
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
   },
 });
 ```
@@ -446,10 +504,7 @@ mount: [drizzleUniqueConstraint('标题已被占用')],
 业务里自己判断是不是原始的唯一冲突，用 `isDuplicateKey`。中间件已经改写过的错误，用 `instanceof DrizzleUniqueConstraintError`——`isDuplicateKey` 不会把它当成原始冲突：
 
 ```typescript
-import {
-  isDuplicateKey,
-  DrizzleUniqueConstraintError,
-} from '@aomex/drizzle';
+import { isDuplicateKey, DrizzleUniqueConstraintError } from '@aomex/drizzle';
 import { services } from '@/services';
 
 try {
@@ -468,11 +523,11 @@ OpenAPI 要露出 409，须像上面一样用 `response({ statusCode: 409 })` �
 
 ## 改表之后动哪些文件
 
-| 你改了什么 | 接下来做什么 |
-| --- | --- |
-| `src/models/*.model.ts` 增删列 | `npx drizzle-kit push`，再改 `src/schemas/*.schema.ts` 的 `pick` / `extend` |
-| Json 要钉形状 | 先配好列，再 `withValidator` |
-| `drizzle-orm` 升到 1.x 或低于 0.45 | 停下来，peer 要求 `>=0.45.0 <1` |
-| 路由上的 schema 变了 | 再跑一遍 [生成OpenAPI](/zh/openapi/) |
+| 你改了什么                         | 接下来做什么                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------- |
+| `src/models/*.model.ts` 增删列     | `npx drizzle-kit push`，再改 `src/schemas/*.schema.ts` 的 `pick` / `extend` |
+| Json 要钉形状                      | 先配好列，再 `withValidator`                                                |
+| `drizzle-orm` 升到 1.x 或低于 0.45 | 停下来，peer 要求 `>=0.45.0 <1`                                             |
+| 路由上的 schema 变了               | 再跑一遍 [生成OpenAPI](/zh/openapi/)                                        |
 
 另外两套 ORM 见 [Prisma](/zh/orm/prisma) · [Mongoose](/zh/orm/mongoose)。字段怎么从 schema 派生，见 [schema 派生](/zh/validators/schema)。

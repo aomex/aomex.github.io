@@ -445,15 +445,39 @@ await prisma.$transaction(async () => {
 
 在路由或應用的 `mount` 裡掛上 `prismaUniqueConstraint()`：下游繼續往外拋的這類衝突會被換成固定錯誤。客戶端看到 HTTP **409**，文案預設是「記錄已存在」（或你傳入的字串）。其它錯誤原樣繼續拋。
 
+開啟本頁前面寫好的 `src/routers/article.router.ts`，按下面改。減號是原來的行，加號是新加上的：
+
 ```typescript
-import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma';
-import { body, response, Router } from '@aomex/web';
-import { articleCreateBody, articleResponse } from '@/schemas/article.schema';
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { nullToDbNull } from '@aomex/prisma'; // [!code --]
+import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma'; // [!code ++]
+import { body, params, response, Router } from '@aomex/web';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
 import { prisma } from '@/services/prisma.service';
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [prismaUniqueConstraint()], // [!code highlight]
+  mount: [prismaUniqueConstraint()], // [!code ++]
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
+  action: async (ctx) => {
+    const articles = await prisma.article.findMany({
+      orderBy: { id: 'desc' },
+    });
+    ctx.send(articles);
+  },
 });
 
 router.post('/', {
@@ -463,13 +487,53 @@ router.post('/', {
       statusCode: 201,
       content: articleResponse,
     }),
-    response({ statusCode: 409 }), // [!code highlight]
+    response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
       data: nullToDbNull(ctx.body, ['tags']),
     });
     ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+  ],
+  action: async (ctx) => {
+    const article = await prisma.article.findUnique({
+      where: { id: ctx.params.id },
+    });
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 409 }), // [!code ++]
+  ],
+  action: async (ctx) => {
+    const exists = await prisma.article.findUnique({
+      where: { id: ctx.params.id },
+    });
+    if (!exists) {
+      return ctx.throw(404);
+    }
+    const article = await prisma.article.update({
+      where: { id: ctx.params.id },
+      data: nullToDbNull(ctx.body, ['tags']),
+    });
+    ctx.send(article);
   },
 });
 ```

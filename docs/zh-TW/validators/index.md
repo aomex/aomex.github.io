@@ -86,18 +86,26 @@ node --import tsx/esm src/scripts/check-user.ts
 再故意把輸入改壞，確認失敗時長什麼樣。把 `check-user.ts` 改成：
 
 ```typescript
+// src/scripts/check-user.ts
 import { rule, validate } from '@aomex/common';
 
-const input = { name: '', age: '十八' }; // [!code highlight]
+const input = { name: '  Ada  ', age: '18', hack: true }; // [!code --]
+const input = { name: '', age: '十八' }; // [!code ++]
 
-try {
-  await validate(input, {
-    name: rule.string().trim().length({ min: 1, max: 32 }),
-    age: rule.int().min(0).optional(),
-  });
-} catch (error) {
-  console.error(error);
-}
+const user = await validate(input, { // [!code --]
+  name: rule.string().trim().length({ min: 1, max: 32 }), // [!code --]
+  age: rule.int().min(0).optional(), // [!code --]
+}); // [!code --]
+console.log(user); // [!code --]
+
+try { // [!code ++]
+  await validate(input, { // [!code ++]
+    name: rule.string().trim().length({ min: 1, max: 32 }), // [!code ++]
+    age: rule.int().min(0).optional(), // [!code ++]
+  }); // [!code ++]
+} catch (error) { // [!code ++]
+  console.error(error); // [!code ++]
+} // [!code ++]
 ```
 
 再跑同一條命令。預設情況下 `validate` 會拋錯，終端裡能看到第一條失敗原因（例如名字太短）。需要一次拿出全部原因時，見 [手動校驗](./validate) 的 `throwOnError: false`。

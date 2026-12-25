@@ -81,40 +81,41 @@ Open `src/validators/employee-id.validator.ts` and change it to:
 
 ```typescript
 // src/validators/employee-id.validator.ts
-import {
-  Validator,
-  ValidateResult,
-  type TransformedValidator,
-} from '@aomex/common';
+import { Validator, ValidateResult } from '@aomex/common'; // [!code --]
+import { // [!code ++]
+  Validator, // [!code ++]
+  ValidateResult, // [!code ++]
+  type TransformedValidator, // [!code ++]
+} from '@aomex/common'; // [!code ++]
 
-export declare namespace EmployeeIdValidator {
-  export interface Options<T> extends Validator.Options<T> {}
-}
+export declare namespace EmployeeIdValidator { // [!code ++]
+  export interface Options<T> extends Validator.Options<T> {} // [!code ++]
+} // [!code ++]
 
 export class EmployeeIdValidator<T = string> extends Validator<T> {
-  declare protected config: EmployeeIdValidator.Options<T>;
+  declare protected config: EmployeeIdValidator.Options<T>; // [!code ++]
 
-  declare public docs: ( // [!code focus:21]
-    docs: Validator.PartialOpenAPISchema,
-    mode?: Validator.DocumentMergeMode,
-  ) => this;
-  declare public optional: () => EmployeeIdValidator<T | Validator.TOptional>;
-  declare public required: () => EmployeeIdValidator<
-    Exclude<T, Validator.TOptional>
-  >;
-  declare public nullable: () => EmployeeIdValidator<T | null>;
-  declare public default: (
-    value: Validator.ParameterOrFn<T>,
-  ) => EmployeeIdValidator<T | Validator.TDefault>;
-  declare public refine: (
-    check: Validator.RefineCheck<T>,
-    message?: Validator.RefineMessage<T>,
-  ) => EmployeeIdValidator<T>;
-  declare public transform: <T1>(
-    fn: Validator.TransformFn<T, T1>,
-  ) => TransformedValidator<T1>;
+  declare public docs: ( // [!code ++]
+    docs: Validator.PartialOpenAPISchema, // [!code ++]
+    mode?: Validator.DocumentMergeMode, // [!code ++]
+  ) => this; // [!code ++]
+  declare public optional: () => EmployeeIdValidator<T | Validator.TOptional>; // [!code ++]
+  declare public required: () => EmployeeIdValidator< // [!code ++]
+    Exclude<T, Validator.TOptional> // [!code ++]
+  >; // [!code ++]
+  declare public nullable: () => EmployeeIdValidator<T | null>; // [!code ++]
+  declare public default: ( // [!code ++]
+    value: Validator.ParameterOrFn<T>, // [!code ++]
+  ) => EmployeeIdValidator<T | Validator.TDefault>; // [!code ++]
+  declare public refine: ( // [!code ++]
+    check: Validator.RefineCheck<T>, // [!code ++]
+    message?: Validator.RefineMessage<T>, // [!code ++]
+  ) => EmployeeIdValidator<T>; // [!code ++]
+  declare public transform: <T1>( // [!code ++]
+    fn: Validator.TransformFn<T, T1>, // [!code ++]
+  ) => TransformedValidator<T1>; // [!code ++]
 
-  declare protected copy: () => EmployeeIdValidator<T>;
+  declare protected copy: () => EmployeeIdValidator<T>; // [!code ++]
 
   protected validateValue(
     value: unknown,

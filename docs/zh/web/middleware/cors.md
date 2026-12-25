@@ -52,7 +52,7 @@ node --import tsx/esm --watch src/web.ts
 另开一个终端，假装浏览器带上 Origin：
 
 ```bash
-curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+curl -i -H 'Origin: http://localhost:5173' http://localhost:3000/users
 ```
 
 成功时响应头里能看到类似：
@@ -68,8 +68,8 @@ Vary: Origin
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: http://localhost:5173" \
-  -H "Access-Control-Request-Method: POST" \
+  -H 'Origin: http://localhost:5173' \
+  -H 'Access-Control-Request-Method: POST' \
   http://localhost:3000/users
 ```
 
@@ -91,16 +91,17 @@ curl -i -X OPTIONS \
 
 ```typescript
 // src/web.ts 的 mount 里
-cors({
-  origin: 'https://app.example.com', // [!code highlight]
-  credentials: true, // [!code highlight]
-  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'],
-  exposeHeaders: ['X-Request-Id'],
-}),
+cors(), // [!code --]
+cors({ // [!code ++]
+  origin: 'https://app.example.com', // [!code ++]
+  credentials: true, // [!code ++]
+  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'], // [!code ++]
+  exposeHeaders: ['X-Request-Id'], // [!code ++]
+}), // [!code ++]
 ```
 
 ```bash
-curl -i -H "Origin: https://app.example.com" http://localhost:3000/users
+curl -i -H 'Origin: https://app.example.com' http://localhost:3000/users
 ```
 
 成功时除了 `Access-Control-Allow-Origin: https://app.example.com`，还会有 `Access-Control-Allow-Credentials: true`。名单外的 Origin（例如 `https://evil.example`）这两项都不会出现，页面脚本读不到 body。
@@ -122,15 +123,15 @@ Session 还要挂 [CSRF](/zh/web/security/csrf)，并让前端 `fetch` 使用 `c
 
 `origin` 决定响应头 `Access-Control-Allow-Origin` 写成什么，也就是**哪些页面源可以读你的 API**。
 
-| 写法 | 不配或这样写会怎样 | 什么时候用 |
-| --- | --- | --- |
-| 不写 `origin`，也不开 `allowLocalhost` | 未开凭证时，回写请求里的 `Origin` | 本机联调、不带 Cookie 的公开接口 |
-| 字符串，一个具体源 | 只有这个源能过 | 生产只有一个前端域名 |
-| 字符串数组 | 只有名单里的源能过 | App、管理端各一个域名 |
-| 带 `*` 的模式 | 按后面的通配规则匹配 | 多环境子域共用一个父域 |
-| 函数 | 按请求算出允许的源 | 名单在数据库里，或要按路径区分 |
-| `'*'` | 写死 `Access-Control-Allow-Origin: *` | 完全公开、**不开**凭证的只读接口 |
-| `''` | 显式关闭 CORS | 某套环境要关掉跨域 |
+| 写法                                   | 不配或这样写会怎样                    | 什么时候用                       |
+| -------------------------------------- | ------------------------------------- | -------------------------------- |
+| 不写 `origin`，也不开 `allowLocalhost` | 未开凭证时，回写请求里的 `Origin`     | 本机联调、不带 Cookie 的公开接口 |
+| 字符串，一个具体源                     | 只有这个源能过                        | 生产只有一个前端域名             |
+| 字符串数组                             | 只有名单里的源能过                    | App、管理端各一个域名            |
+| 带 `*` 的模式                          | 按后面的通配规则匹配                  | 多环境子域共用一个父域           |
+| 函数                                   | 按请求算出允许的源                    | 名单在数据库里，或要按路径区分   |
+| `'*'`                                  | 写死 `Access-Control-Allow-Origin: *` | 完全公开、**不开**凭证的只读接口 |
+| `''`                                   | 显式关闭 CORS                         | 某套环境要关掉跨域               |
 
 没有 `*` 时，条目必须和浏览器发来的 Origin **整串一致**：协议、主机、端口都要对上，不要带路径，不要带末尾 `/`。写成 `HTTPS://App.Example.com` 或 `https://app.example.com:443`，对不上 `https://app.example.com`，就不会放行。
 
@@ -232,7 +233,7 @@ cors({
 ```
 
 ```bash
-curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+curl -i -H 'Origin: http://localhost:5173' http://localhost:3000/users
 ```
 
 应看到 `Access-Control-Allow-Origin: http://localhost:5173`。带 `https://evil.com` 则没有这行。`origin: ''` 或函数返回空串时，本机开关也不会再生效。
@@ -254,8 +255,8 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: POST" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: POST' \
   http://localhost:3000/users
 ```
 
@@ -282,9 +283,9 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: POST" \
-  -H "Access-Control-Request-Headers: x-csrf-token" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: x-csrf-token' \
   http://localhost:3000/users
 ```
 
@@ -351,9 +352,9 @@ cors({
 
 ```bash
 curl -i -X OPTIONS \
-  -H "Origin: https://app.example.com" \
-  -H "Access-Control-Request-Method: GET" \
-  -H "Access-Control-Request-Private-Network: true" \
+  -H 'Origin: https://app.example.com' \
+  -H 'Access-Control-Request-Method: GET' \
+  -H 'Access-Control-Request-Private-Network: true' \
   http://localhost:3000/users
 ```
 

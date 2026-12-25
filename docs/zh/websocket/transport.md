@@ -10,9 +10,9 @@ outline: deep
 
 现在有两条现成实现。入门先用标准 WebSocket。
 
-| 你更在意 | 选哪个包 | 浏览器怎么连 |
-| --- | --- | --- |
-| 原生 `WebSocket`、协议尽量简单、网关只转发升级 | `@aomex/websocket-ws-transport` | `new WebSocket('ws://localhost:3000/ws')` |
+| 你更在意                                         | 选哪个包                               | 浏览器怎么连                                   |
+| ------------------------------------------------ | -------------------------------------- | ---------------------------------------------- |
+| 原生 `WebSocket`、协议尽量简单、网关只转发升级   | `@aomex/websocket-ws-transport`        | `new WebSocket('ws://localhost:3000/ws')`      |
 | 前端已经是 Socket.IO，或需要自动重连、长轮询降级 | `@aomex/websocket-socket-io-transport` | `io('http://localhost:3000', { path: '/ws' })` |
 
 还没有 `src/ws.ts`、也还没有回 `pong` 的 Channel 时，先做完 [WebSocket 应用入口](/zh/websocket/)。HTTP 入口也要已经 `attach`。
@@ -122,14 +122,16 @@ pnpm add socket.io-client
 ```typescript
 // src/ws.ts
 import { WebsocketApp, channels } from '@aomex/websocket';
-import { SocketIoTransport } from '@aomex/websocket-socket-io-transport';
+import { WsTransport } from '@aomex/websocket-ws-transport'; // [!code --]
+import { SocketIoTransport } from '@aomex/websocket-socket-io-transport'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 export const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   path: '/ws',
-  transport: new SocketIoTransport(), // [!code highlight]
+  transport: new WsTransport(), // [!code --]
+  transport: new SocketIoTransport(), // [!code ++]
   mount: [channels('./src/channels')],
 });
 ```

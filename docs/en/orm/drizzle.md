@@ -208,13 +208,15 @@ export default class ArticleService extends Service {
 }
 ```
 
-If the project uses `combineServices`, open `src/services/index.ts` and add `article` to the bag:
+If the project uses `combineServices`, open `src/services/index.ts` and add `article` to the bag. The scaffold usually already has `passport`; do not delete it:
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -408,15 +410,36 @@ When create or update hits a unique constraint or a primary-key conflict, the dr
 
 Hang `drizzleUniqueConstraint()` on the route or app `mount`: conflicts of this kind that still propagate become a fixed error. The client sees HTTP **409**, with the default message “The record already exists” (or the string you pass). Other errors keep propagating as-is.
 
+Open the `src/routers/article.router.ts` you wrote earlier on this page and change it as below. Minus marks the old lines; plus marks the new ones:
+
 ```typescript
-import { drizzleUniqueConstraint } from '@aomex/drizzle';
-import { body, response, Router } from '@aomex/web';
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { drizzleUniqueConstraint } from '@aomex/drizzle'; // [!code ++]
+import { body, params, response, Router } from '@aomex/web';
 import { services } from '@/services';
-import { articleCreateBody, articleResponse } from '@/schemas/article.schema';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code highlight]
+  mount: [drizzleUniqueConstraint()], // [!code ++]
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
+  action: async (ctx) => {
+    const articles = await services.article.findArticles();
+    ctx.send(articles);
+  },
 });
 
 router.post('/', {
@@ -426,11 +449,46 @@ router.post('/', {
       statusCode: 201,
       content: articleResponse,
     }),
-    response({ statusCode: 409 }), // [!code highlight]
+    response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
     const article = await services.article.createArticle(ctx.body);
     ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: 'Article not found' }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.findArticleById(ctx.params.id);
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: 'Article not found' }),
+    response({ statusCode: 409 }), // [!code ++]
+  ],
+  action: async (ctx) => {
+    const article = await services.article.updateArticle(
+      ctx.params.id,
+      ctx.body,
+    );
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
   },
 });
 ```

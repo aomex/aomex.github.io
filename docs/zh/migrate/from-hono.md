@@ -251,8 +251,8 @@ router.get('/', { // [!code focus:11]
 ```
 
 ```bash
-curl -i "http://localhost:3000/users?page=2"
-curl -i "http://localhost:3000/users?page=abc"
+curl -i 'http://localhost:3000/users?page=2'
+curl -i 'http://localhost:3000/users?page=abc'
 ```
 
 | Hono | aomex |

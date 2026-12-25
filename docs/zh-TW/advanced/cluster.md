@@ -119,24 +119,33 @@ curl -s http://localhost:3000/hello
 
 ```typescript
 // src/web.ts
-import { clusterListen, routers, WebApp } from '@aomex/web';
+import { routers, WebApp } from '@aomex/web'; // [!code --]
+import { clusterListen, routers, WebApp } from '@aomex/web'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
-clusterListen({
-  workers: 'max', // [!code highlight]
-  listen: async () => {
-    const app = new WebApp({
-      logger,
-      language: { mode: 'fixed', language: 'zh-CN' },
-      proxyIP: { mode: 'detect' },
-      mount: [routers('./src/routers')],
-    });
-    app.on('exit', (code) => {
-      process.exit(code);
-    });
-    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
-  },
-});
+const app = new WebApp({ // [!code --]
+  logger, // [!code --]
+  language: { mode: 'fixed', language: 'zh-CN' }, // [!code --]
+  proxyIP: { mode: 'detect' }, // [!code --]
+  mount: [routers('./src/routers')], // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+
+clusterListen({ // [!code ++]
+  workers: 'max', // [!code ++]
+  listen: async () => { // [!code ++]
+    const app = new WebApp({ // [!code ++]
+      logger, // [!code ++]
+      language: { mode: 'fixed', language: 'zh-CN' }, // [!code ++]
+      proxyIP: { mode: 'detect' }, // [!code ++]
+      mount: [routers('./src/routers')], // [!code ++]
+    }); // [!code ++]
+    app.on('exit', (code) => { // [!code ++]
+      process.exit(code); // [!code ++]
+    }); // [!code ++]
+    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000); // [!code ++]
+  }, // [!code ++]
+}); // [!code ++]
 ```
 
 `workers: 'max'` 使用本機可用核數；也可以先封頂，例如寫成 `4`。在專案根目錄啟動後，終端裡應能看到多份程序（可用 `ps` 看 Node）。再用瀏覽器或 curl 訪問原來的地址，響應應和單程序時一樣。

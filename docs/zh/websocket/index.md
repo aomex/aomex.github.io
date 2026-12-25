@@ -87,12 +87,12 @@ WebSocket 不能自己再开一个端口听。它要借 Web 那个 HTTP Server �
 2. 调用 `ws.attach(app, server)`，把升级挂上去
 3. 再 `server.listen(3000)`
 
-打开 `src/web.ts`（或你项目里真正启动 HTTP 的那个文件），改成下面这样。原来的 `mount`、中间件可以保留，这里只标出和实时通道有关的几行：
+打开 `src/web.ts`（或你项目里真正启动 HTTP 的那个文件），按下面改。原来的 `mount`、中间件可以保留。删掉的行标了减号，新加上的行标了加号：
 
 ```typescript
 // src/web.ts —— 真正启动 HTTP 的入口
 import { routers, WebApp } from '@aomex/web';
-import { ws } from '@/ws';
+import { ws } from '@/ws'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -107,11 +107,14 @@ app.on('exit', (code) => {
 });
 
 if (import.meta.main) {
-  const server = app.http({}); // [!code focus:6]
-  ws.attach(app, server);
-  server.listen(3000, () => {
-    console.log('HTTP + WebSocket 已启动');
-  });
+  app.listen(3000, () => { // [!code --]
+    console.log('HTTP 服务已启动'); // [!code --]
+  }); // [!code --]
+  const server = app.http({}); // [!code ++]
+  ws.attach(app, server); // [!code ++]
+  server.listen(3000, () => { // [!code ++]
+    console.log('HTTP + WebSocket 已启动'); // [!code ++]
+  }); // [!code ++]
 }
 ```
 
@@ -153,11 +156,11 @@ socket.onerror = () => {
 
 配错时常见现象：
 
-| 你看到的 | 多半是 |
-| --- | --- |
-| 控制台报 WebSocket 连接失败 | 没启动、端口不对、`path` 改了但地址没改，或忘了 `attach` |
+| 你看到的                     | 多半是                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| 控制台报 WebSocket 连接失败  | 没启动、端口不对、`path` 改了但地址没改，或忘了 `attach`                |
 | 已连上，发了 `ping` 却没有回 | Channel 没挂上、事件名不是 `ping`，或帧不是 `{ event, data }` 这种 JSON |
-| 浏览器提示握手被拒绝 | `verify` 返回了 `false` 或状态码，见后面「握手时先拦一把」 |
+| 浏览器提示握手被拒绝         | `verify` 返回了 `false` 或状态码，见后面「握手时先拦一把」              |
 
 标准 WebSocket 约定：每一帧是 JSON，里面必须有字符串 `event`，`data` 是这一次的载荷。事件名要和 `channel.on('ping', ...)` 一字不差。
 
@@ -312,13 +315,13 @@ export const ws = new WebsocketApp({
 
 `onMetric` 还能收到这些本机事件。数字都是当前进程的，不是全集群汇总：
 
-| `e.type` | 什么时候出现 | 你能用来做什么 |
-| --- | --- | --- |
-| `online` | 有人连上或断开 | 看本机在线数 `e.online` |
-| `inbound` | 一条入站消息处理完 | `e.ok` 为 false 表示处理函数抛了错；`e.durationMs` 是耗时 |
-| `fanout` | 一次房间或全员推送结束 | `e.targets` 实际推了几条连接，`e.failed` 有几条没写出去 |
-| `publish` | 仅 Redis Hub | 往 Redis 发布成功或失败 |
-| `subscribe` / `unsubscribe` | 仅 Redis Hub | 本机开始或停止收某个房间的跨机消息 |
+| `e.type`                    | 什么时候出现           | 你能用来做什么                                            |
+| --------------------------- | ---------------------- | --------------------------------------------------------- |
+| `online`                    | 有人连上或断开         | 看本机在线数 `e.online`                                   |
+| `inbound`                   | 一条入站消息处理完     | `e.ok` 为 false 表示处理函数抛了错；`e.durationMs` 是耗时 |
+| `fanout`                    | 一次房间或全员推送结束 | `e.targets` 实际推了几条连接，`e.failed` 有几条没写出去   |
+| `publish`                   | 仅 Redis Hub           | 往 Redis 发布成功或失败                                   |
+| `subscribe` / `unsubscribe` | 仅 Redis Hub           | 本机开始或停止收某个房间的跨机消息                        |
 
 也可以自己定时拉一份本机快照。这同样是单机数据：
 
@@ -388,12 +391,12 @@ await ws.room('lobby').send('system.notice', { text: '后台已处理' });
 
 ## 和 Web、Console 放一起看
 
-| | Web | WebSocket | Console |
-| --- | --- | --- | --- |
-| 怎么匹配 | 方法 + 路径 | 事件名 | 指令名 |
-| 入参怎么校验 | query / body / params | `payload()` | `options()` |
-| 出口怎么声明 | `response()` | `emit()` | — |
-| 进程怎么活着 | listen 一直挂着 | attach 到同一个 Server | `run` 完就退出 |
+|              | Web                   | WebSocket              | Console        |
+| ------------ | --------------------- | ---------------------- | -------------- |
+| 怎么匹配     | 方法 + 路径           | 事件名                 | 指令名         |
+| 入参怎么校验 | query / body / params | `payload()`            | `options()`    |
+| 出口怎么声明 | `response()`          | `emit()`               | —              |
+| 进程怎么活着 | listen 一直挂着       | attach 到同一个 Server | `run` 完就退出 |
 
 查库、发信继续放 [服务层](/zh/core/service)。实时进出放 Channel。写库成功后再推一把，放在路由或 Console 指令里调 `ws.room`。
 

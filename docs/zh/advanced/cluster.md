@@ -119,24 +119,33 @@ curl -s http://localhost:3000/hello
 
 ```typescript
 // src/web.ts
-import { clusterListen, routers, WebApp } from '@aomex/web';
+import { routers, WebApp } from '@aomex/web'; // [!code --]
+import { clusterListen, routers, WebApp } from '@aomex/web'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
-clusterListen({
-  workers: 'max', // [!code highlight]
-  listen: async () => {
-    const app = new WebApp({
-      logger,
-      language: { mode: 'fixed', language: 'zh-CN' },
-      proxyIP: { mode: 'detect' },
-      mount: [routers('./src/routers')],
-    });
-    app.on('exit', (code) => {
-      process.exit(code);
-    });
-    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
-  },
-});
+const app = new WebApp({ // [!code --]
+  logger, // [!code --]
+  language: { mode: 'fixed', language: 'zh-CN' }, // [!code --]
+  proxyIP: { mode: 'detect' }, // [!code --]
+  mount: [routers('./src/routers')], // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+
+clusterListen({ // [!code ++]
+  workers: 'max', // [!code ++]
+  listen: async () => { // [!code ++]
+    const app = new WebApp({ // [!code ++]
+      logger, // [!code ++]
+      language: { mode: 'fixed', language: 'zh-CN' }, // [!code ++]
+      proxyIP: { mode: 'detect' }, // [!code ++]
+      mount: [routers('./src/routers')], // [!code ++]
+    }); // [!code ++]
+    app.on('exit', (code) => { // [!code ++]
+      process.exit(code); // [!code ++]
+    }); // [!code ++]
+    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000); // [!code ++]
+  }, // [!code ++]
+}); // [!code ++]
 ```
 
 `workers: 'max'` 使用本机可用核数；也可以先封顶，例如写成 `4`。在项目根目录启动后，终端里应能看到多份进程（可用 `ps` 看 Node）。再用浏览器或 curl 访问原来的地址，响应应和单进程时一样。

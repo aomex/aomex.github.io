@@ -222,8 +222,8 @@ router.post('/', {
 自测：
 
 ```bash
-curl -i "http://localhost:3000/users?page=2"
-curl -i "http://localhost:3000/users?page=0"
+curl -i 'http://localhost:3000/users?page=2'
+curl -i 'http://localhost:3000/users?page=0'
 curl -i -X POST http://localhost:3000/users \
   -H 'content-type: application/json' \
   -d '{"username":"ada"}'

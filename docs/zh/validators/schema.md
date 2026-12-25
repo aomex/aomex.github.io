@@ -108,16 +108,16 @@ Web 路由里能挂 `body` / `query` 就挂中间件。报错文案语言跟应�
 
 `pick` / `omit` / `extend` / `partial` / `required` 都会产出**新的** schema，原来那份不变。OpenAPI 组件名也不会自动带到派生结果上；要进组件库，每一份形状自己再 `asName(...)`。
 
-| 方法 | 什么时候用 |
-| --- | --- |
-| `schema({ ... })` | 第一次把字段收成单元 |
-| `asName('User')` | OpenAPI `components.schemas` 里要用 `$ref` |
-| `pick('email', 'password')` | 登录只要两个字段 |
-| `omit('password')` | 对外资料、注册不让传 `id` |
-| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | 在已有形状上加字段 |
-| `extend('name', (v) => { return v.trim(); })` | 改已有字段的链（trim、optional、换成别的验证器） |
-| `partial()` / `partial('name')` | PATCH、草稿 |
-| `required()` / `required('name')` | 草稿变正式提交 |
+| 方法                                                          | 什么时候用                                       |
+| ------------------------------------------------------------- | ------------------------------------------------ |
+| `schema({ ... })`                                             | 第一次把字段收成单元                             |
+| `asName('User')`                                              | OpenAPI `components.schemas` 里要用 `$ref`       |
+| `pick('email', 'password')`                                   | 登录只要两个字段                                 |
+| `omit('password')`                                            | 对外资料、注册不让传 `id`                        |
+| `extend({ nickname: rule.string() })` / `extend(otherSchema)` | 在已有形状上加字段                               |
+| `extend('name', (v) => { return v.trim(); })`                 | 改已有字段的链（trim、optional、换成别的验证器） |
+| `partial()` / `partial('name')`                               | PATCH、草稿                                      |
+| `required()` / `required('name')`                             | 草稿变正式提交                                   |
 
 键名可以逐个传入，也可以放进一个数组：`pick('id', 'name')` 与 `pick(['id', 'name'])` 等价。`omit` / `partial` / `required` 同样支持这两种写法。
 
@@ -128,15 +128,18 @@ Web 路由里能挂 `body` / `query` 就挂中间件。报错文案语言跟应�
 把 `src/schemas/user.schema.ts` 改成：
 
 ```typescript
+// src/schemas/user.schema.ts
 import { schema, rule, type Validator } from '@aomex/common';
 
 export const userSchema = schema({
   id: rule.int(),
-  name: rule.string(),
-  password: rule.string(),
-}).asName('User'); // [!code highlight]
+  name: rule.string().trim().length({ min: 1 }),
+  email: rule.email(),
+  password: rule.string().length({ min: 8 }),
+}); // [!code --]
+}).asName('User'); // [!code ++]
 
-export const publicUserSchema = userSchema.omit('password').asName('PublicUser');
+export const publicUserSchema = userSchema.omit('password').asName('PublicUser'); // [!code ++]
 
 export type User = Validator.Infer<typeof userSchema>;
 ```

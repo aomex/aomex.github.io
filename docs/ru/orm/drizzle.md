@@ -208,13 +208,15 @@ export default class ArticleService extends Service {
 }
 ```
 
-Если проект использует `combineServices`, открой `src/services/index.ts` и добавь `article` в мешок:
+Если проект использует `combineServices`, открой `src/services/index.ts` и добавь `article` в мешок. В скаффолде обычно уже есть `passport` — его не удаляй:
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -408,15 +410,36 @@ await db.transaction(async () => {
 
 Повесь `drizzleUniqueConstraint()` на `mount` маршрута или приложения: такие конфликты, которые продолжают всплывать, станут фиксированной ошибкой. Клиент видит HTTP **409**, текст по умолчанию «Запись уже существует» (или строка, которую ты передашь). Другие ошибки продолжают всплывать как есть.
 
+Открой `src/routers/article.router.ts`, который ты написал выше на этой странице, и измени так. Минус — прежние строки, плюс — новые:
+
 ```typescript
-import { drizzleUniqueConstraint } from '@aomex/drizzle';
-import { body, response, Router } from '@aomex/web';
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { drizzleUniqueConstraint } from '@aomex/drizzle'; // [!code ++]
+import { body, params, response, Router } from '@aomex/web';
 import { services } from '@/services';
-import { articleCreateBody, articleResponse } from '@/schemas/article.schema';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code highlight]
+  mount: [drizzleUniqueConstraint()], // [!code ++]
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
+  action: async (ctx) => {
+    const articles = await services.article.findArticles();
+    ctx.send(articles);
+  },
 });
 
 router.post('/', {
@@ -426,11 +449,46 @@ router.post('/', {
       statusCode: 201,
       content: articleResponse,
     }),
-    response({ statusCode: 409 }), // [!code highlight]
+    response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
     const article = await services.article.createArticle(ctx.body);
     ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: 'Статья не найдена' }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.findArticleById(ctx.params.id);
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: 'Статья не найдена' }),
+    response({ statusCode: 409 }), // [!code ++]
+  ],
+  action: async (ctx) => {
+    const article = await services.article.updateArticle(
+      ctx.params.id,
+      ctx.body,
+    );
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
   },
 });
 ```

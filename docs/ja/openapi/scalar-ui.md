@@ -68,7 +68,7 @@ pnpm start
 ```typescript
 // src/web.ts
 import { scalarUI } from '@aomex/scalar-ui';
-import { generateOpenapi } from '@aomex/openapi-generator';
+import { generateOpenapi } from '@aomex/openapi-generator'; // [!code ++]
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
@@ -76,20 +76,21 @@ export const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:14]
-    scalarUI({
-      uriPrefix: '/api-docs',
-      openapi: () => {
-        return generateOpenapi({
-          routers: './src/routers',
-          app,
-          docs: {
-            openapi: '3.2.1',
-            info: { title: 'My API', version: '1.0.0' },
-          },
-        });
-      },
-    }),
+  mount: [
+    scalarUI({ openapi: './openapi.json' }), // [!code --]
+    scalarUI({ // [!code ++]
+      uriPrefix: '/api-docs', // [!code ++]
+      openapi: () => { // [!code ++]
+        return generateOpenapi({ // [!code ++]
+          routers: './src/routers', // [!code ++]
+          app, // [!code ++]
+          docs: { // [!code ++]
+            openapi: '3.2.1', // [!code ++]
+            info: { title: 'My API', version: '1.0.0' }, // [!code ++]
+          }, // [!code ++]
+        }); // [!code ++]
+      }, // [!code ++]
+    }), // [!code ++]
     routers('./src/routers'),
   ],
 });

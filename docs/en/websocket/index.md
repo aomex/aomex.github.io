@@ -87,12 +87,12 @@ WebSocket cannot listen on a second port of its own. It borrows the Web HTTP Ser
 2. Call `ws.attach(app, server)` so the upgrade is attached
 3. Then `server.listen(3000)`
 
-Open `src/web.ts` (or whichever file actually starts HTTP in your project) and change it to the block below. Keep your existing `mount` and middleware; only the realtime lines are marked:
+Open `src/web.ts` (or whichever file actually starts HTTP in your project) and change it as below. Keep your existing `mount` and middleware. Removed lines are marked with a minus; added lines are marked with a plus:
 
 ```typescript
 // src/web.ts — the entry that actually starts HTTP
 import { routers, WebApp } from '@aomex/web';
-import { ws } from '@/ws';
+import { ws } from '@/ws'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -107,11 +107,14 @@ app.on('exit', (code) => {
 });
 
 if (import.meta.main) {
-  const server = app.http({}); // [!code focus:6]
-  ws.attach(app, server);
-  server.listen(3000, () => {
-    console.log('HTTP + WebSocket started');
-  });
+  app.listen(3000, () => { // [!code --]
+    console.log('HTTP server started'); // [!code --]
+  }); // [!code --]
+  const server = app.http({}); // [!code ++]
+  ws.attach(app, server); // [!code ++]
+  server.listen(3000, () => { // [!code ++]
+    console.log('HTTP + WebSocket started'); // [!code ++]
+  }); // [!code ++]
 }
 ```
 

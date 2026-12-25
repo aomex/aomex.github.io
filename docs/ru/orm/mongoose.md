@@ -207,13 +207,16 @@ export default class ArticleService extends Service {
 }
 ```
 
-Открой `src/services/index.ts` и добавь `article` в мешок (если в мешке уже есть другие сервисы, допиши только этот пункт):
+Открой `src/services/index.ts` и добавь `article` в мешок. В скаффолде обычно уже есть `passport` и побочный import `mongoose.service` — их не удаляй:
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
+import './mongoose.service.js';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -300,7 +303,30 @@ router.patch('/:id', {
 });
 ```
 
-Если список должен вернуть только бизнес-поля, в Service поставь `formatMongoResult(docs, true)` и убери из `articleResponse` поля `id` и времени, иначе `response()` не совпадёт.
+Если список должен вернуть только бизнес-поля, измени так. Форма `response()` должна совпасть с полями, которые реально возвращает `formatMongoResult`:
+
+```typescript
+// src/services/article.service.ts
+async findArticles() {
+  const docs = await ArticleModel.find().sort({ created_at: -1 }).lean();
+  return formatMongoResult(docs); // [!code --]
+  return formatMongoResult(docs, true); // [!code ++]
+}
+```
+
+```typescript
+// src/schemas/article.schema.ts
+export const articleResponse = rule.object({
+  id: rule.string(), // [!code --]
+  title: rule.string(),
+  content: rule.string(),
+  summary: rule.string().nullable(),
+  published: rule.boolean(),
+  tags: rule.array(rule.string()).nullable(),
+  created_at: rule.date(), // [!code --]
+  updated_at: rule.date(), // [!code --]
+});
+```
 
 Проверь, что в `mount` у `src/web.ts` есть `routers('./src/routers')`. Запуск:
 

@@ -146,11 +146,14 @@ export const app = new WebApp({
   mount: [routers('./src/routers')],
 });
 
-if (import.meta.main) { // [!code focus:5]
-  app.listen(3000, () => {
-    console.log('HTTP 服务已启动');
-  });
-}
+app.listen(3000, () => { // [!code --]
+  console.log('HTTP 服务已启动'); // [!code --]
+}); // [!code --]
+if (import.meta.main) { // [!code ++]
+  app.listen(3000, () => { // [!code ++]
+    console.log('HTTP 服务已启动'); // [!code ++]
+  }); // [!code ++]
+} // [!code ++]
 ```
 
 改完后：`pnpm start`（或你平时起 HTTP 的方式）仍能打开站点；再在另一个终端跑 `pnpm aomex -h`，不应该再看到 HTTP 启动日志。OpenAPI 落盘的完整写法见 [生成OpenAPI](/zh/openapi/)。

@@ -127,19 +127,19 @@ export const traceId = middleware.web<{
     ctx.response.setHeader('X-Trace-Id', ctx.traceId);
     return next();
   },
-  openapi: { // [!code focus:12]
-    onMethod(methodItem) {
-      methodItem.responses ||= {};
-      const ok = methodItem.responses['200'];
-      if (ok && typeof ok === 'object' && 'description' in ok) {
-        ok.headers ||= {};
-        ok.headers['X-Trace-Id'] = {
-          schema: { type: 'string', format: 'uuid' },
-          description: 'ID трассировки запроса',
-        };
-      }
-    },
-  },
+  openapi: { // [!code ++]
+    onMethod(methodItem) { // [!code ++]
+      methodItem.responses ||= {}; // [!code ++]
+      const ok = methodItem.responses['200']; // [!code ++]
+      if (ok && typeof ok === 'object' && 'description' in ok) { // [!code ++]
+        ok.headers ||= {}; // [!code ++]
+        ok.headers['X-Trace-Id'] = { // [!code ++]
+          schema: { type: 'string', format: 'uuid' }, // [!code ++]
+          description: 'ID трассировки запроса', // [!code ++]
+        }; // [!code ++]
+      } // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
 });
 ```
 

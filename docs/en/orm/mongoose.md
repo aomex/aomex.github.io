@@ -207,13 +207,16 @@ export default class ArticleService extends Service {
 }
 ```
 
-Open `src/services/index.ts` and add `article` to the bag (if the bag already has other services, append only this item):
+Open `src/services/index.ts` and add `article` to the bag. The scaffold usually already has `passport` and the side-effect import of `mongoose.service`; do not delete them:
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
+import './mongoose.service.js';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -300,7 +303,30 @@ router.patch('/:id', {
 });
 ```
 
-If the list should return only business fields, change the Service to `formatMongoResult(docs, true)`, and drop `id` and the time fields from `articleResponse`, or `response()` will not match.
+If the list should return only business fields, change it as below. The `response()` shape must match the fields `formatMongoResult` actually returns:
+
+```typescript
+// src/services/article.service.ts
+async findArticles() {
+  const docs = await ArticleModel.find().sort({ created_at: -1 }).lean();
+  return formatMongoResult(docs); // [!code --]
+  return formatMongoResult(docs, true); // [!code ++]
+}
+```
+
+```typescript
+// src/schemas/article.schema.ts
+export const articleResponse = rule.object({
+  id: rule.string(), // [!code --]
+  title: rule.string(),
+  content: rule.string(),
+  summary: rule.string().nullable(),
+  published: rule.boolean(),
+  tags: rule.array(rule.string()).nullable(),
+  created_at: rule.date(), // [!code --]
+  updated_at: rule.date(), // [!code --]
+});
+```
 
 Confirm `src/web.ts` `mount` has `routers('./src/routers')`. Start:
 

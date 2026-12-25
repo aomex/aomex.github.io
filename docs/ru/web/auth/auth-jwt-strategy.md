@@ -139,7 +139,7 @@ curl -s -X POST http://localhost:3000/api/login \
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 При успехе похоже на `{ "userId": "1", "roles": ["user"] }`.
@@ -152,7 +152,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # изменить последний символ token → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>x"
+  -H 'Authorization: Bearer <token>x'
 ```
 
 Без [формата ошибок](/ru/web/errors) тело 401 часто `Unauthorized`. Если `onVerified` вернул `false` (например пользователя уже нет), это тоже 401. Неверный email или пароль на входе тоже 401; тело похоже на `Неверный email или пароль`.

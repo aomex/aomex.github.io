@@ -115,8 +115,8 @@ prettyJson({
 ```
 
 ```bash
-curl -s "http://localhost:3000/demo/user"
-curl -s "http://localhost:3000/demo/user?pretty"
+curl -s 'http://localhost:3000/demo/user'
+curl -s 'http://localhost:3000/demo/user?pretty'
 ```
 
 Первый должен быть одной строкой; второй — с отступами. Имя параметра должно точно совпадать со значением `query`: если задали `'pretty'`, `?Pretty` или `?format=pretty` не сработают.

@@ -63,13 +63,22 @@ commander.create(['flush', 'clear'], {
 
 ```typescript
 // src/cli.ts
-import { commanders, ConsoleApp } from '@aomex/console';
+import { Commander, commanders, ConsoleApp } from '@aomex/console'; // [!code --]
+import { commanders, ConsoleApp } from '@aomex/console'; // [!code ++]
 import { logger } from '@/services/logger.service';
+
+const commander = new Commander(); // [!code --]
+commander.create('hello', { // [!code --]
+  action: async () => { // [!code --]
+    logger.info('hello from console'); // [!code --]
+  }, // [!code --]
+}); // [!code --]
 
 const app = new ConsoleApp({
   logger,
   language: 'ru-RU',
-  mount: [commanders('./src/commanders')], // [!code highlight]
+  mount: [commanders([commander])], // [!code --]
+  mount: [commanders('./src/commanders')], // [!code ++]
 });
 
 if (import.meta.main) {

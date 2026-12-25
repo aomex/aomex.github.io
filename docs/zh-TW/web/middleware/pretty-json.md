@@ -115,8 +115,8 @@ prettyJson({
 ```
 
 ```bash
-curl -s "http://localhost:3000/demo/user"
-curl -s "http://localhost:3000/demo/user?pretty"
+curl -s 'http://localhost:3000/demo/user'
+curl -s 'http://localhost:3000/demo/user?pretty'
 ```
 
 第一條應是一行；第二條應帶縮排。引數名必須和 `query` 的值完全一致：配了 `'pretty'`，寫成 `?Pretty` 或 `?format=pretty` 都不會生效。

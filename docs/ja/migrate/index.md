@@ -192,7 +192,7 @@ router.post('/', {
 起動したあと自分で確かめる:
 
 ```bash
-curl "http://localhost:3000/users?page=2"
+curl 'http://localhost:3000/users?page=2'
 curl -X POST http://localhost:3000/users \
   -H 'content-type: application/json' \
   -d '{"username":"ada"}'

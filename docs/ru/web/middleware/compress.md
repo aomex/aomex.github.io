@@ -62,7 +62,7 @@ router.get('/demo/large', { // [!code focus:8]
 Запустите приложение (скаффолд обычно использует `pnpm start`):
 
 ```bash
-curl -i -H "Accept-Encoding: gzip" http://localhost:3000/demo/large
+curl -i -H 'Accept-Encoding: gzip' http://localhost:3000/demo/large
 ```
 
 При успехе в заголовках ответа есть:
@@ -100,9 +100,10 @@ Vary: Accept-Encoding
 Откройте `src/web.ts` и добавьте порог к уже повешенному `compress()`:
 
 ```typescript
-compress({
-  threshold: '4kb',
-}),
+compress(), // [!code --]
+compress({ // [!code ++]
+  threshold: '4kb', // [!code ++]
+}), // [!code ++]
 ```
 
 Ударьте API примерно на 2KB: `Content-Encoding` не должно быть. Верните порог к значению по умолчанию или `'1kb'`; тот же запрос снова должен показать заголовок сжатия.

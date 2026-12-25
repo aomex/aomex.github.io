@@ -192,7 +192,7 @@ router.post('/', {
 启动后自测：
 
 ```bash
-curl "http://localhost:3000/users?page=2"
+curl 'http://localhost:3000/users?page=2'
 curl -X POST http://localhost:3000/users \
   -H 'content-type: application/json' \
   -d '{"username":"ada"}'

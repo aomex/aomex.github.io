@@ -36,7 +36,7 @@ import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
     redocUI({ openapi: './openapi.json' }), // [!code highlight]
@@ -66,27 +66,28 @@ If you do not want to maintain a static file, write `openapi` as a function. `ge
 ```typescript
 // src/web.ts
 import { redocUI } from '@aomex/redoc-ui';
-import { generateOpenapi } from '@aomex/openapi-generator';
+import { generateOpenapi } from '@aomex/openapi-generator'; // [!code ++]
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:13]
-    redocUI({
-      openapi: () => {
-        return generateOpenapi({
-          routers: './src/routers',
-          app,
-          docs: {
-            openapi: '3.2.1',
-            info: { title: 'My API', version: '1.0.0' },
-          },
-        });
-      },
-    }),
+  mount: [
+    redocUI({ openapi: './openapi.json' }), // [!code --]
+    redocUI({ // [!code ++]
+      openapi: () => { // [!code ++]
+        return generateOpenapi({ // [!code ++]
+          routers: './src/routers', // [!code ++]
+          app, // [!code ++]
+          docs: { // [!code ++]
+            openapi: '3.2.1', // [!code ++]
+            info: { title: 'My API', version: '1.0.0' }, // [!code ++]
+          }, // [!code ++]
+        }); // [!code ++]
+      }, // [!code ++]
+    }), // [!code ++]
     routers('./src/routers'),
   ],
 });

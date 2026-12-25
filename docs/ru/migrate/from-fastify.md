@@ -186,8 +186,8 @@ router.get('/', { // [!code focus:13]
 ```
 
 ```bash
-curl -i "http://localhost:3000/users?page=2&size=10"
-curl -i "http://localhost:3000/users?page=abc"
+curl -i 'http://localhost:3000/users?page=2&size=10'
+curl -i 'http://localhost:3000/users?page=abc'
 ```
 
 В корректном запросе `page` и `size` уже number; `page=abc` даёт 422.

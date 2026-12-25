@@ -445,15 +445,39 @@ When create or update hits a unique constraint, Prisma throws, and the text ofte
 
 Hang `prismaUniqueConstraint()` on the route or app `mount`: conflicts of this kind that still propagate become a fixed error. The client sees HTTP **409**, with the default message “The record already exists” (or the string you pass). Other errors keep propagating as-is.
 
+Open the `src/routers/article.router.ts` you wrote earlier on this page and change it as below. Minus marks the old lines; plus marks the new ones:
+
 ```typescript
-import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma';
-import { body, response, Router } from '@aomex/web';
-import { articleCreateBody, articleResponse } from '@/schemas/article.schema';
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { nullToDbNull } from '@aomex/prisma'; // [!code --]
+import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma'; // [!code ++]
+import { body, params, response, Router } from '@aomex/web';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
 import { prisma } from '@/services/prisma.service';
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [prismaUniqueConstraint()], // [!code highlight]
+  mount: [prismaUniqueConstraint()], // [!code ++]
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
+  action: async (ctx) => {
+    const articles = await prisma.article.findMany({
+      orderBy: { id: 'desc' },
+    });
+    ctx.send(articles);
+  },
 });
 
 router.post('/', {
@@ -463,13 +487,53 @@ router.post('/', {
       statusCode: 201,
       content: articleResponse,
     }),
-    response({ statusCode: 409 }), // [!code highlight]
+    response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
       data: nullToDbNull(ctx.body, ['tags']),
     });
     ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: 'Article not found' }),
+  ],
+  action: async (ctx) => {
+    const article = await prisma.article.findUnique({
+      where: { id: ctx.params.id },
+    });
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: 'Article not found' }),
+    response({ statusCode: 409 }), // [!code ++]
+  ],
+  action: async (ctx) => {
+    const exists = await prisma.article.findUnique({
+      where: { id: ctx.params.id },
+    });
+    if (!exists) {
+      return ctx.throw(404);
+    }
+    const article = await prisma.article.update({
+      where: { id: ctx.params.id },
+      data: nullToDbNull(ctx.body, ['tags']),
+    });
+    ctx.send(article);
   },
 });
 ```

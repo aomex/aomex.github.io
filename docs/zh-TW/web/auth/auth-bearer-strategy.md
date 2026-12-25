@@ -170,7 +170,7 @@ curl -s -X POST http://localhost:3000/api/login \
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 成功時類似：
@@ -187,11 +187,11 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # 只寫了 token、沒寫 Bearer → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: <token>"
+  -H 'Authorization: <token>'
 
 # 已登入但 role 不夠 → 403
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://localhost:3000/api/posts/1 \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 沒掛 `formatError` 時，401 的正文常常是 `Unauthorized`，403 常常是 `Forbidden`。若第 1 步得到 404，先檢查路由檔案是否被掃到、字首是否寫成了 `/api`。

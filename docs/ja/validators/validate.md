@@ -88,15 +88,18 @@ try { // [!code focus:10]
 import { validate } from '@aomex/common';
 import { userSchema } from '@/schemas/user.schema';
 
-const input = { name: '', email: 'not-email' };
+const input = { name: 'Ada', email: 'ada@example.com' }; // [!code --]
+const input = { name: '', email: 'not-email' }; // [!code ++]
 
-const result = await validate(input, userSchema, { throwOnError: false }); // [!code highlight]
+const user = await validate(input, userSchema); // [!code --]
+console.log(user); // [!code --]
+const result = await validate(input, userSchema, { throwOnError: false }); // [!code ++]
 
-if (result.errors === null) {
-  console.log('通過', result.data);
-} else {
-  console.log('未通過', result.errors);
-}
+if (result.errors === null) { // [!code ++]
+  console.log('通過', result.data); // [!code ++]
+} else { // [!code ++]
+  console.log('未通過', result.errors); // [!code ++]
+} // [!code ++]
 ```
 
 再度実行します。

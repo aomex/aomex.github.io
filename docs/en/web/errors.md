@@ -43,8 +43,9 @@ Open `src/web.ts` and put `formatError` **before** `routers(...)`. Then a throw 
 
 ```typescript
 // src/web.ts
-import { rule } from '@aomex/common';
-import { formatError, routers, WebApp } from '@aomex/web';
+import { rule } from '@aomex/common'; // [!code ++]
+import { routers, WebApp } from '@aomex/web'; // [!code --]
+import { formatError, routers, WebApp } from '@aomex/web'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
@@ -52,18 +53,18 @@ export const app = new WebApp({
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
-    formatError({ // [!code focus:12]
-      content: {
-        code: rule.string(),
-        message: rule.string(),
-      },
-      handler(err) {
-        return {
-          code: err.code ?? 'ERROR',
-          message: err.message,
-        };
-      },
-    }),
+    formatError({ // [!code ++]
+      content: { // [!code ++]
+        code: rule.string(), // [!code ++]
+        message: rule.string(), // [!code ++]
+      }, // [!code ++]
+      handler(err) { // [!code ++]
+        return { // [!code ++]
+          code: err.code ?? 'ERROR', // [!code ++]
+          message: err.message, // [!code ++]
+        }; // [!code ++]
+      }, // [!code ++]
+    }), // [!code ++]
     routers('./src/routers'),
   ],
 });

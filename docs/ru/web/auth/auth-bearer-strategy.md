@@ -170,7 +170,7 @@ curl -s -X POST http://localhost:3000/api/login \
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 При успехе похоже на:
@@ -187,11 +187,11 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # только token, без Bearer → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: <token>"
+  -H 'Authorization: <token>'
 
 # вошёл, но роли не хватает → 403
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://localhost:3000/api/posts/1 \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 Без `formatError` тело 401 часто `Unauthorized`, тело 403 часто `Forbidden`. Если шаг 1 вернул 404, сначала проверьте, что файл маршрутов просканирован и префикс `/api`.

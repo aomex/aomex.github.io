@@ -44,7 +44,7 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger, // [!code highlight]
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });

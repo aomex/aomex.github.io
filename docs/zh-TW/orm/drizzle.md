@@ -208,13 +208,15 @@ export default class ArticleService extends Service {
 }
 ```
 
-若專案用 `combineServices`，開啟 `src/services/index.ts`，把 `article` 加進袋裡：
+若專案用 `combineServices`，開啟 `src/services/index.ts`，把 `article` 加進袋裡。腳手架裡通常已經有 `passport`，不要刪：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -408,15 +410,36 @@ await db.transaction(async () => {
 
 在路由或應用的 `mount` 裡掛上 `drizzleUniqueConstraint()`：下游繼續往外拋的這類衝突會被換成固定錯誤。客戶端看到 HTTP **409**，文案預設是「記錄已存在」（或你傳入的字串）。其它錯誤原樣繼續拋。
 
+開啟本頁前面寫好的 `src/routers/article.router.ts`，按下面改。減號是原來的行，加號是新加上的：
+
 ```typescript
-import { drizzleUniqueConstraint } from '@aomex/drizzle';
-import { body, response, Router } from '@aomex/web';
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { drizzleUniqueConstraint } from '@aomex/drizzle'; // [!code ++]
+import { body, params, response, Router } from '@aomex/web';
 import { services } from '@/services';
-import { articleCreateBody, articleResponse } from '@/schemas/article.schema';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code highlight]
+  mount: [drizzleUniqueConstraint()], // [!code ++]
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
+  action: async (ctx) => {
+    const articles = await services.article.findArticles();
+    ctx.send(articles);
+  },
 });
 
 router.post('/', {
@@ -426,11 +449,46 @@ router.post('/', {
       statusCode: 201,
       content: articleResponse,
     }),
-    response({ statusCode: 409 }), // [!code highlight]
+    response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
     const article = await services.article.createArticle(ctx.body);
     ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.findArticleById(ctx.params.id);
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.int() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 409 }), // [!code ++]
+  ],
+  action: async (ctx) => {
+    const article = await services.article.updateArticle(
+      ctx.params.id,
+      ctx.body,
+    );
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
   },
 });
 ```

@@ -139,7 +139,7 @@ curl -s -X POST http://localhost:3000/api/login \
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 成功時類似 `{ "userId": "1", "roles": ["user"] }`。
@@ -152,7 +152,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # 隨便改 token 最後一個字元 → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>x"
+  -H 'Authorization: Bearer <token>x'
 ```
 
 沒掛 [錯誤格式](/zh-TW/web/errors) 時，401 正文常常是 `Unauthorized`。若你在 `onVerified` 裡返回了 `false`（例如使用者已登出），同樣是 401。登入介面郵箱或密碼錯時也是 401，正文類似 `郵箱或密碼不對`。

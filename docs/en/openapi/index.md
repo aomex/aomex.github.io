@@ -93,9 +93,10 @@ import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
 
-export const app = new WebApp({
+const app = new WebApp({ // [!code --]
+export const app = new WebApp({ // [!code ++]
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
     formatError({
@@ -111,12 +112,16 @@ export const app = new WebApp({
   ],
 });
 
-if (import.meta.main) { // [!code focus:6]
-  app.on('exit', (code) => {
-    process.exit(code);
-  });
-  app.listen(3000);
-}
+app.on('exit', (code) => { // [!code --]
+  process.exit(code); // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+if (import.meta.main) { // [!code ++]
+  app.on('exit', (code) => { // [!code ++]
+    process.exit(code); // [!code ++]
+  }); // [!code ++]
+  app.listen(3000); // [!code ++]
+} // [!code ++]
 ```
 
 If you omit `export const app`, the generate script’s `import { app }` fails. If you omit `import.meta.main`, running `pnpm aomex openapi` may also start HTTP and occupy the port.
@@ -308,7 +313,7 @@ import { logger } from '@/services/logger.service';
 
 const cli = new ConsoleApp({
   logger,
-  language: 'zh-CN',
+  language: 'en-US',
   mount: [
     openapi({ // [!code focus:16]
       routers: './src/routers',

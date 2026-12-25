@@ -186,8 +186,8 @@ router.get('/', { // [!code focus:13]
 ```
 
 ```bash
-curl -i "http://localhost:3000/users?page=2&size=10"
-curl -i "http://localhost:3000/users?page=abc"
+curl -i 'http://localhost:3000/users?page=2&size=10'
+curl -i 'http://localhost:3000/users?page=abc'
 ```
 
 正当なリクエストでは `page`、`size` はすでに number、`page=abc` は 422 です。

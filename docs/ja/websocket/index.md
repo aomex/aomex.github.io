@@ -87,12 +87,12 @@ WebSocket は、自分でもう一つのポートを待ちません。Web の HT
 2. `ws.attach(app, server)` を呼び、アップグレードを載せる
 3. それから `server.listen(3000)`
 
-`src/web.ts`（またはプロジェクトで本当に HTTP を起動しているファイル）を開き、下のように変えてください。元の `mount` やミドルウェアは残して構いません。ここではリアルタイム通路に関係する数行だけ印を付けます。
+`src/web.ts`（またはプロジェクトで本当に HTTP を起動しているファイル）を開き、下のように変えてください。元の `mount` やミドルウェアは残して構いません。消す行はマイナス、足す行はプラスで示します。
 
 ```typescript
 // src/web.ts —— 本当に HTTP を起動する入口
 import { routers, WebApp } from '@aomex/web';
-import { ws } from '@/ws';
+import { ws } from '@/ws'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -107,11 +107,14 @@ app.on('exit', (code) => {
 });
 
 if (import.meta.main) {
-  const server = app.http({}); // [!code focus:6]
-  ws.attach(app, server);
-  server.listen(3000, () => {
-    console.log('HTTP + WebSocket を起動しました');
-  });
+  app.listen(3000, () => { // [!code --]
+    console.log('HTTP サーバーを起動しました'); // [!code --]
+  }); // [!code --]
+  const server = app.http({}); // [!code ++]
+  ws.attach(app, server); // [!code ++]
+  server.listen(3000, () => { // [!code ++]
+    console.log('HTTP + WebSocket を起動しました'); // [!code ++]
+  }); // [!code ++]
 }
 ```
 

@@ -123,7 +123,7 @@ serveStatic({
 検証：`dist` に `app.js` と `app.js.br` を置いたあと、既定の `true` のまま実行します：
 
 ```bash
-curl -i -H "Accept-Encoding: br" http://localhost:3000/app.js
+curl -i -H 'Accept-Encoding: br' http://localhost:3000/app.js
 ```
 
 `.br` にヒットすると、応答ヘッダに `Content-Encoding: br` があります。`.gz` だけがあり、クライアントが gzip を宣言していれば、`Content-Encoding: gz` が見えます。`useCompressedFile` を切ると、同じリクエストはエンコーディングヘッダ無しの元の `app.js` を返すはずです。

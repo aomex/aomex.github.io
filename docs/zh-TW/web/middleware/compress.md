@@ -62,7 +62,7 @@ router.get('/demo/large', { // [!code focus:8]
 啟動應用（腳手架常用 `pnpm start`）後：
 
 ```bash
-curl -i -H "Accept-Encoding: gzip" http://localhost:3000/demo/large
+curl -i -H 'Accept-Encoding: gzip' http://localhost:3000/demo/large
 ```
 
 成功時響應頭裡有：
@@ -100,9 +100,10 @@ Nginx / CDN 已經 gzip 或 Brotli 時，應用裡再掛 `compress()`，體積�
 開啟 `src/web.ts`，給已經掛上的 `compress()` 加上閾值：
 
 ```typescript
-compress({
-  threshold: '4kb',
-}),
+compress(), // [!code --]
+compress({ // [!code ++]
+  threshold: '4kb', // [!code ++]
+}), // [!code ++]
 ```
 
 用大約 2KB 的介面再請求：不應出現 `Content-Encoding`。把閾值改回預設或 `'1kb'`，同樣的請求應重新出現壓縮頭。

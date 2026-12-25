@@ -186,8 +186,8 @@ router.get('/', { // [!code focus:13]
 ```
 
 ```bash
-curl -i "http://localhost:3000/users?page=2&size=10"
-curl -i "http://localhost:3000/users?page=abc"
+curl -i 'http://localhost:3000/users?page=2&size=10'
+curl -i 'http://localhost:3000/users?page=abc'
 ```
 
 合法請求裡 `page`、`size` 已是 number；`page=abc` 為 422。

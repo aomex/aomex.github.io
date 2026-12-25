@@ -88,16 +88,23 @@ Break the input on purpose and confirm the failure. Change `check-user.ts` to:
 ```typescript
 import { rule, validate } from '@aomex/common';
 
-const input = { name: '', age: 'eighteen' }; // [!code highlight]
+const input = { name: '  Ada  ', age: '18', hack: true }; // [!code --]
+const input = { name: '', age: 'eighteen' }; // [!code ++]
 
-try {
-  await validate(input, {
-    name: rule.string().trim().length({ min: 1, max: 32 }),
-    age: rule.int().min(0).optional(),
-  });
-} catch (error) {
-  console.error(error);
-}
+const user = await validate(input, { // [!code --]
+  name: rule.string().trim().length({ min: 1, max: 32 }), // [!code --]
+  age: rule.int().min(0).optional(), // [!code --]
+}); // [!code --]
+console.log(user); // [!code --]
+
+try { // [!code ++]
+  await validate(input, { // [!code ++]
+    name: rule.string().trim().length({ min: 1, max: 32 }), // [!code ++]
+    age: rule.int().min(0).optional(), // [!code ++]
+  }); // [!code ++]
+} catch (error) { // [!code ++]
+  console.error(error); // [!code ++]
+} // [!code ++]
 ```
 
 Run the same command again. By default `validate` throws, and the terminal shows the first failure (for example the name is too short). To collect every reason at once, see `throwOnError: false` on [Manual validation](./validate).

@@ -139,7 +139,7 @@ Call with the ticket:
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 On success it looks like `{ "userId": "1", "roles": ["user"] }`.
@@ -152,7 +152,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # change the last character of the token → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>x"
+  -H 'Authorization: Bearer <token>x'
 ```
 
 Without [error format](/en/web/errors), a 401 body is often `Unauthorized`. If `onVerified` returned `false` (for example the user is gone), that is also 401. Wrong email or password on login is also 401; the body looks like `Wrong email or password`.

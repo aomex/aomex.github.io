@@ -115,8 +115,8 @@ prettyJson({
 ```
 
 ```bash
-curl -s "http://localhost:3000/demo/user"
-curl -s "http://localhost:3000/demo/user?pretty"
+curl -s 'http://localhost:3000/demo/user'
+curl -s 'http://localhost:3000/demo/user?pretty'
 ```
 
 The first should be one line; the second should be indented. The parameter name must match `query` exactly: if you set `'pretty'`, `?Pretty` or `?format=pretty` does nothing.

@@ -170,7 +170,7 @@ Then call your profile with the token (replace `<token>` with the value from the
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 On success it looks like:
@@ -187,11 +187,11 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # token only, no Bearer → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: <token>"
+  -H 'Authorization: <token>'
 
 # logged in but role is not enough → 403
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://localhost:3000/api/posts/1 \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 Without `formatError`, a 401 body is often `Unauthorized` and a 403 body is often `Forbidden`. If step 1 returns 404, check that the route file was scanned and that the prefix is `/api`.

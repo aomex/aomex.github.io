@@ -123,7 +123,7 @@ serveStatic({
 Проверка: положите в `dist` `app.js` и `app.js.br`, оставьте значение по умолчанию `true`, выполните:
 
 ```bash
-curl -i -H "Accept-Encoding: br" http://localhost:3000/app.js
+curl -i -H 'Accept-Encoding: br' http://localhost:3000/app.js
 ```
 
 При попадании в `.br` в ответе есть `Content-Encoding: br`. Если есть только `.gz` и клиент объявил gzip, будет `Content-Encoding: gz`. После выключения `useCompressedFile` тот же запрос должен вернуть исходный `app.js` без этого заголовка кодировки.

@@ -207,13 +207,16 @@ export default class ArticleService extends Service {
 }
 ```
 
-打开 `src/services/index.ts`，把 `article` 加进袋里（袋里已有别的服务时只追加这一项）：
+打开 `src/services/index.ts`，把 `article` 加进袋里。脚手架里通常已经有 `passport` 和 `mongoose.service` 的副作用 import，不要删：
 
 ```typescript
+// src/services/index.ts
 import { combineServices } from '@aomex/common';
+import './mongoose.service.js';
 
 export const services = await combineServices({
-  article: () => import('./article.service.js'),
+  passport: () => import('./passport.service.js'),
+  article: () => import('./article.service.js'), // [!code ++]
 });
 ```
 
@@ -300,7 +303,30 @@ router.patch('/:id', {
 });
 ```
 
-若列表只想返回业务字段，Service 里改成 `formatMongoResult(docs, true)`，同时把 `articleResponse` 里的 `id`、时间字段拿掉，否则 `response()` 会对不上。
+若列表只想返回业务字段，按下面改。`response()` 的形状必须和 `formatMongoResult` 实际返回的字段一致：
+
+```typescript
+// src/services/article.service.ts
+async findArticles() {
+  const docs = await ArticleModel.find().sort({ created_at: -1 }).lean();
+  return formatMongoResult(docs); // [!code --]
+  return formatMongoResult(docs, true); // [!code ++]
+}
+```
+
+```typescript
+// src/schemas/article.schema.ts
+export const articleResponse = rule.object({
+  id: rule.string(), // [!code --]
+  title: rule.string(),
+  content: rule.string(),
+  summary: rule.string().nullable(),
+  published: rule.boolean(),
+  tags: rule.array(rule.string()).nullable(),
+  created_at: rule.date(), // [!code --]
+  updated_at: rule.date(), // [!code --]
+});
+```
 
 确认 `src/web.ts` 的 `mount` 里有 `routers('./src/routers')`。启动：
 
@@ -322,11 +348,11 @@ curl -s -X POST http://localhost:3000/articles \
 
 ## 模型和对外字段各写在哪
 
-| 放哪里 | 写什么 |
-| --- | --- |
-| `src/models/*.model.ts` | 入库字段、索引、timestamps、versionKey |
-| `src/schemas/*.schema.ts` | HTTP 入参、对外 DTO |
-| 路由 `body()` / `response()` | 引用上面的 schema |
-| `formatMongoResult` | 把文档收成可 JSON 化的对象 |
+| 放哪里                       | 写什么                                 |
+| ---------------------------- | -------------------------------------- |
+| `src/models/*.model.ts`      | 入库字段、索引、timestamps、versionKey |
+| `src/schemas/*.schema.ts`    | HTTP 入参、对外 DTO                    |
+| 路由 `body()` / `response()` | 引用上面的 schema                      |
+| `formatMongoResult`          | 把文档收成可 JSON 化的对象             |
 
 和 [Prisma](/zh/orm/prisma) / [Drizzle](/zh/orm/drizzle) 不同：这里没有「从 SQL 表生成校验」那一套。rule 要你自己在模型和路由之间共用。

@@ -119,24 +119,33 @@ curl -s http://localhost:3000/hello
 
 ```typescript
 // src/web.ts
-import { clusterListen, routers, WebApp } from '@aomex/web';
+import { routers, WebApp } from '@aomex/web'; // [!code --]
+import { clusterListen, routers, WebApp } from '@aomex/web'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
-clusterListen({
-  workers: 'max', // [!code highlight]
-  listen: async () => {
-    const app = new WebApp({
-      logger,
-      language: { mode: 'fixed', language: 'ru-RU' },
-      proxyIP: { mode: 'detect' },
-      mount: [routers('./src/routers')],
-    });
-    app.on('exit', (code) => {
-      process.exit(code);
-    });
-    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
-  },
-});
+const app = new WebApp({ // [!code --]
+  logger, // [!code --]
+  language: { mode: 'fixed', language: 'ru-RU' }, // [!code --]
+  proxyIP: { mode: 'detect' }, // [!code --]
+  mount: [routers('./src/routers')], // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+
+clusterListen({ // [!code ++]
+  workers: 'max', // [!code ++]
+  listen: async () => { // [!code ++]
+    const app = new WebApp({ // [!code ++]
+      logger, // [!code ++]
+      language: { mode: 'fixed', language: 'ru-RU' }, // [!code ++]
+      proxyIP: { mode: 'detect' }, // [!code ++]
+      mount: [routers('./src/routers')], // [!code ++]
+    }); // [!code ++]
+    app.on('exit', (code) => { // [!code ++]
+      process.exit(code); // [!code ++]
+    }); // [!code ++]
+    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000); // [!code ++]
+  }, // [!code ++]
+}); // [!code ++]
 ```
 
 `workers: 'max'` берёт доступные ядра машины; можно сразу ограничить, например написать `4`. После старта из корня проекта в терминале должны быть видны несколько процессов (можно посмотреть Node через `ps`). Затем браузером или curl зайдите на прежний адрес — ответ должен совпасть с однопроцессным.

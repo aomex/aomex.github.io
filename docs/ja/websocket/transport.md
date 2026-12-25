@@ -122,14 +122,16 @@ pnpm add socket.io-client
 ```typescript
 // src/ws.ts
 import { WebsocketApp, channels } from '@aomex/websocket';
-import { SocketIoTransport } from '@aomex/websocket-socket-io-transport';
+import { WsTransport } from '@aomex/websocket-ws-transport'; // [!code --]
+import { SocketIoTransport } from '@aomex/websocket-socket-io-transport'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
 export const ws = new WebsocketApp({
   logger,
   language: { mode: 'fixed', language: 'ja-JP' },
   path: '/ws',
-  transport: new SocketIoTransport(), // [!code highlight]
+  transport: new WsTransport(), // [!code --]
+  transport: new SocketIoTransport(), // [!code ++]
   mount: [channels('./src/channels')],
 });
 ```

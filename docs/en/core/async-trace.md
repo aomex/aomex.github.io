@@ -46,7 +46,7 @@ import { httpSlowTrace } from '@/middleware/trace.md';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [ // [!code focus:4]
     httpSlowTrace,

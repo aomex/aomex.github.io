@@ -81,7 +81,7 @@ node --import tsx/esm --watch src/web.ts
 ```typescript
 // src/web.ts
 import { asyncapiUI } from '@aomex/asyncapi-ui';
-import { generateAsyncapi } from '@aomex/asyncapi-generator';
+import { generateAsyncapi } from '@aomex/asyncapi-generator'; // [!code ++]
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 import { ws } from '@/ws';
@@ -91,18 +91,19 @@ export const app = new WebApp({
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [
-    asyncapiUI({ // [!code focus:12]
-      uriPrefix: '/asyncapi',
-      asyncapi: async () => {
-        return generateAsyncapi({
-          channels: './src/channels',
-          docs: {
-            asyncapi: '3.1.0',
-            info: { title: 'Realtime', version: '1.0.0' },
-          },
-        });
-      },
-    }),
+    asyncapiUI({ asyncapi: './asyncapi.json' }), // [!code --]
+    asyncapiUI({ // [!code ++]
+      uriPrefix: '/asyncapi', // [!code ++]
+      asyncapi: async () => { // [!code ++]
+        return generateAsyncapi({ // [!code ++]
+          channels: './src/channels', // [!code ++]
+          docs: { // [!code ++]
+            asyncapi: '3.1.0', // [!code ++]
+            info: { title: 'Realtime', version: '1.0.0' }, // [!code ++]
+          }, // [!code ++]
+        }); // [!code ++]
+      }, // [!code ++]
+    }), // [!code ++]
     routers('./src/routers'),
   ],
 });

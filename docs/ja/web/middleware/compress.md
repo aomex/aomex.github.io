@@ -62,7 +62,7 @@ router.get('/demo/large', { // [!code focus:8]
 アプリを起動したあと（スキャフォールドではよく `pnpm start`）：
 
 ```bash
-curl -i -H "Accept-Encoding: gzip" http://localhost:3000/demo/large
+curl -i -H 'Accept-Encoding: gzip' http://localhost:3000/demo/large
 ```
 
 成功時、応答ヘッダに次があります：
@@ -100,9 +100,10 @@ Nginx / CDN がすでに gzip や Brotli をしているときにアプリでも
 `src/web.ts` を開き、すでに載せた `compress()` に閾値を足します：
 
 ```typescript
-compress({
-  threshold: '4kb',
-}),
+compress(), // [!code --]
+compress({ // [!code ++]
+  threshold: '4kb', // [!code ++]
+}), // [!code ++]
 ```
 
 だいたい 2KB の API をもう一度叩きます。`Content-Encoding` は出ないはずです。閾値を既定か `'1kb'` に戻すと、同じリクエストで圧縮ヘッダが再び出るはずです。

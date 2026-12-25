@@ -86,18 +86,26 @@ node --import tsx/esm src/scripts/check-user.ts
 再故意把输入改坏，确认失败时长什么样。把 `check-user.ts` 改成：
 
 ```typescript
+// src/scripts/check-user.ts
 import { rule, validate } from '@aomex/common';
 
-const input = { name: '', age: '十八' }; // [!code highlight]
+const input = { name: '  Ada  ', age: '18', hack: true }; // [!code --]
+const input = { name: '', age: '十八' }; // [!code ++]
 
-try {
-  await validate(input, {
-    name: rule.string().trim().length({ min: 1, max: 32 }),
-    age: rule.int().min(0).optional(),
-  });
-} catch (error) {
-  console.error(error);
-}
+const user = await validate(input, { // [!code --]
+  name: rule.string().trim().length({ min: 1, max: 32 }), // [!code --]
+  age: rule.int().min(0).optional(), // [!code --]
+}); // [!code --]
+console.log(user); // [!code --]
+
+try { // [!code ++]
+  await validate(input, { // [!code ++]
+    name: rule.string().trim().length({ min: 1, max: 32 }), // [!code ++]
+    age: rule.int().min(0).optional(), // [!code ++]
+  }); // [!code ++]
+} catch (error) { // [!code ++]
+  console.error(error); // [!code ++]
+} // [!code ++]
 ```
 
 再跑同一条命令。默认情况下 `validate` 会抛错，终端里能看到第一条失败原因（例如名字太短）。需要一次拿出全部原因时，见 [手动校验](./validate) 的 `throwOnError: false`。
@@ -175,14 +183,14 @@ curl -i -X POST http://localhost:3000/users \
 
 第一次先会 `validate` 或挂 `body()` 就够。后面按手头的事点开对应页：
 
-| 你想做的事 | 用什么 |
-| --- | --- |
-| 单个字段选哪种规则 | [验证器列表](./builtins) |
-| 可选、默认值、自定义断言、改写形状 | [通用链式](./chain) |
-| 一堆字段要复用，或给 PATCH 派生一份 | [schema](./schema) |
-| 脚本 / 测试里验一把 | [手动校验](./validate) |
-| 嵌套对象、数组、元组、二选一 | [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of) |
-| 从表结构生成校验 | [Prisma](/zh/orm/prisma) / [Drizzle](/zh/orm/drizzle) |
-| 内置规则不够用 | [自定义验证器](/zh/advanced/validator) |
+| 你想做的事                          | 用什么                                                                                               |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 单个字段选哪种规则                  | [验证器列表](./builtins)                                                                             |
+| 可选、默认值、自定义断言、改写形状  | [通用链式](./chain)                                                                                  |
+| 一堆字段要复用，或给 PATCH 派生一份 | [schema](./schema)                                                                                   |
+| 脚本 / 测试里验一把                 | [手动校验](./validate)                                                                               |
+| 嵌套对象、数组、元组、二选一        | [object](./rules/object) / [array](./rules/array) / [tuple](./rules/tuple) / [oneOf](./rules/one-of) |
+| 从表结构生成校验                    | [Prisma](/zh/orm/prisma) / [Drizzle](/zh/orm/drizzle)                                                |
+| 内置规则不够用                      | [自定义验证器](/zh/advanced/validator)                                                               |
 
 `rule.any()` 能跑，但类型和 OpenAPI 都会变模糊。过渡期可以用，对外 API 尽快换成具体形状。

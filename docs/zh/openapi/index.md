@@ -93,7 +93,8 @@ import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
 
-export const app = new WebApp({
+const app = new WebApp({ // [!code --]
+export const app = new WebApp({ // [!code ++]
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
@@ -111,12 +112,16 @@ export const app = new WebApp({
   ],
 });
 
-if (import.meta.main) { // [!code focus:6]
-  app.on('exit', (code) => {
-    process.exit(code);
-  });
-  app.listen(3000);
-}
+app.on('exit', (code) => { // [!code --]
+  process.exit(code); // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+if (import.meta.main) { // [!code ++]
+  app.on('exit', (code) => { // [!code ++]
+    process.exit(code); // [!code ++]
+  }); // [!code ++]
+  app.listen(3000); // [!code ++]
+} // [!code ++]
 ```
 
 漏写 `export const app` 时，生成脚本 `import { app }` 会失败。漏写 `import.meta.main` 时，你一跑 `pnpm aomex openapi`，HTTP 可能跟着起来，端口被占用。

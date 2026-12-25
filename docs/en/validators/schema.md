@@ -128,15 +128,18 @@ Give this schema an OpenAPI component name. If you skip it, generated docs often
 Change `src/schemas/user.schema.ts` to:
 
 ```typescript
+// src/schemas/user.schema.ts
 import { schema, rule, type Validator } from '@aomex/common';
 
 export const userSchema = schema({
   id: rule.int(),
-  name: rule.string(),
-  password: rule.string(),
-}).asName('User'); // [!code highlight]
+  name: rule.string().trim().length({ min: 1 }),
+  email: rule.email(),
+  password: rule.string().length({ min: 8 }),
+}); // [!code --]
+}).asName('User'); // [!code ++]
 
-export const publicUserSchema = userSchema.omit('password').asName('PublicUser');
+export const publicUserSchema = userSchema.omit('password').asName('PublicUser'); // [!code ++]
 
 export type User = Validator.Infer<typeof userSchema>;
 ```

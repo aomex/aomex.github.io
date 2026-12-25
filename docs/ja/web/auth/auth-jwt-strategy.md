@@ -139,7 +139,7 @@ curl -s -X POST http://localhost:3000/api/login \
 
 ```bash
 curl -s http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>"
+  -H 'Authorization: Bearer <token>'
 ```
 
 成功時はだいたい `{ "userId": "1", "roles": ["user"] }` です。
@@ -152,7 +152,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me
 
 # token の最後の 1 文字を適当に変える → 401
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/me \
-  -H "Authorization: Bearer <token>x"
+  -H 'Authorization: Bearer <token>x'
 ```
 
 [エラー形式](/ja/web/errors) を載せていないとき、401 の本文はよく `Unauthorized` です。`onVerified` で `false` を返したとき（例えばユーザーがすでに退会した）も 401 です。ログイン API でメールまたはパスワードが違うときも 401 で、本文はだいたい `メールアドレスまたはパスワードが正しくありません` です。

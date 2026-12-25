@@ -146,11 +146,14 @@ export const app = new WebApp({
   mount: [routers('./src/routers')],
 });
 
-if (import.meta.main) { // [!code focus:5]
-  app.listen(3000, () => {
-    console.log('HTTP サーバーを起動しました');
-  });
-}
+app.listen(3000, () => { // [!code --]
+  console.log('HTTP サーバーを起動しました'); // [!code --]
+}); // [!code --]
+if (import.meta.main) { // [!code ++]
+  app.listen(3000, () => { // [!code ++]
+    console.log('HTTP サーバーを起動しました'); // [!code ++]
+  }); // [!code ++]
+} // [!code ++]
 ```
 
 変えたあと、`pnpm start`（または普段 HTTP を上げる方法）でサイトはこれまでどおり開けます。別のターミナルで `pnpm aomex -h` を打っても、HTTP 起動ログは出ないはずです。OpenAPI をファイルへ書き出す手順は [OpenAPI を生成](/ja/openapi/) を見てください。

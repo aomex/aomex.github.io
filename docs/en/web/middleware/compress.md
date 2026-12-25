@@ -62,7 +62,7 @@ router.get('/demo/large', { // [!code focus:8]
 Start the app (scaffolds usually use `pnpm start`):
 
 ```bash
-curl -i -H "Accept-Encoding: gzip" http://localhost:3000/demo/large
+curl -i -H 'Accept-Encoding: gzip' http://localhost:3000/demo/large
 ```
 
 On success the response headers include:
@@ -100,9 +100,10 @@ If Nginx / CDN already gzip or Brotli, mounting `compress()` in the app may not 
 Open `src/web.ts` and add a threshold to the `compress()` you already mounted:
 
 ```typescript
-compress({
-  threshold: '4kb',
-}),
+compress(), // [!code --]
+compress({ // [!code ++]
+  threshold: '4kb', // [!code ++]
+}), // [!code ++]
 ```
 
 Hit an API around 2KB: `Content-Encoding` should be absent. Set the threshold back to the default or `'1kb'`; the same request should show the compression header again.

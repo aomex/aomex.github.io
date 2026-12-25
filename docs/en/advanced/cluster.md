@@ -119,24 +119,33 @@ Open `src/web.ts` and replace the original `app.listen(...)` with:
 
 ```typescript
 // src/web.ts
-import { clusterListen, routers, WebApp } from '@aomex/web';
+import { routers, WebApp } from '@aomex/web'; // [!code --]
+import { clusterListen, routers, WebApp } from '@aomex/web'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
-clusterListen({
-  workers: 'max', // [!code highlight]
-  listen: async () => {
-    const app = new WebApp({
-      logger,
-      language: { mode: 'fixed', language: 'en-US' },
-      proxyIP: { mode: 'detect' },
-      mount: [routers('./src/routers')],
-    });
-    app.on('exit', (code) => {
-      process.exit(code);
-    });
-    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
-  },
-});
+const app = new WebApp({ // [!code --]
+  logger, // [!code --]
+  language: { mode: 'fixed', language: 'en-US' }, // [!code --]
+  proxyIP: { mode: 'detect' }, // [!code --]
+  mount: [routers('./src/routers')], // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+
+clusterListen({ // [!code ++]
+  workers: 'max', // [!code ++]
+  listen: async () => { // [!code ++]
+    const app = new WebApp({ // [!code ++]
+      logger, // [!code ++]
+      language: { mode: 'fixed', language: 'en-US' }, // [!code ++]
+      proxyIP: { mode: 'detect' }, // [!code ++]
+      mount: [routers('./src/routers')], // [!code ++]
+    }); // [!code ++]
+    app.on('exit', (code) => { // [!code ++]
+      process.exit(code); // [!code ++]
+    }); // [!code ++]
+    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000); // [!code ++]
+  }, // [!code ++]
+}); // [!code ++]
 ```
 
 `workers: 'max'` uses the machine’s available cores. You can also cap it, for example write `4`. After you start from the project root, the terminal should show several processes (use `ps` to look at Node). Then open the original address in a browser or with curl; the response should match single-process.

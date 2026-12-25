@@ -146,11 +146,14 @@ export const app = new WebApp({
   mount: [routers('./src/routers')],
 });
 
-if (import.meta.main) { // [!code focus:5]
-  app.listen(3000, () => {
-    console.log('HTTP-сервер запущен');
-  });
-}
+app.listen(3000, () => { // [!code --]
+  console.log('HTTP-сервер запущен'); // [!code --]
+}); // [!code --]
+if (import.meta.main) { // [!code ++]
+  app.listen(3000, () => { // [!code ++]
+    console.log('HTTP-сервер запущен'); // [!code ++]
+  }); // [!code ++]
+} // [!code ++]
 ```
 
 После правки `pnpm start` (или как вы обычно поднимаете HTTP) по-прежнему открывает сайт. В другом терминале `pnpm aomex -h` больше не должен печатать лог старта HTTP. Полная запись OpenAPI — на странице [генерация OpenAPI](/ru/openapi/).

@@ -119,24 +119,33 @@ App の作成と `listen` を `listen` コールバックへ入れ、主プロ�
 
 ```typescript
 // src/web.ts
-import { clusterListen, routers, WebApp } from '@aomex/web';
+import { routers, WebApp } from '@aomex/web'; // [!code --]
+import { clusterListen, routers, WebApp } from '@aomex/web'; // [!code ++]
 import { logger } from '@/services/logger.service';
 
-clusterListen({
-  workers: 'max', // [!code highlight]
-  listen: async () => {
-    const app = new WebApp({
-      logger,
-      language: { mode: 'fixed', language: 'ja-JP' },
-      proxyIP: { mode: 'detect' },
-      mount: [routers('./src/routers')],
-    });
-    app.on('exit', (code) => {
-      process.exit(code);
-    });
-    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
-  },
-});
+const app = new WebApp({ // [!code --]
+  logger, // [!code --]
+  language: { mode: 'fixed', language: 'ja-JP' }, // [!code --]
+  proxyIP: { mode: 'detect' }, // [!code --]
+  mount: [routers('./src/routers')], // [!code --]
+}); // [!code --]
+app.listen(3000); // [!code --]
+
+clusterListen({ // [!code ++]
+  workers: 'max', // [!code ++]
+  listen: async () => { // [!code ++]
+    const app = new WebApp({ // [!code ++]
+      logger, // [!code ++]
+      language: { mode: 'fixed', language: 'ja-JP' }, // [!code ++]
+      proxyIP: { mode: 'detect' }, // [!code ++]
+      mount: [routers('./src/routers')], // [!code ++]
+    }); // [!code ++]
+    app.on('exit', (code) => { // [!code ++]
+      process.exit(code); // [!code ++]
+    }); // [!code ++]
+    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000); // [!code ++]
+  }, // [!code ++]
+}); // [!code ++]
 ```
 
 `workers: 'max'` は、このマシンで使えるコア数を使います。先に上限を付け、たとえば `4` と書くこともできます。プロジェクトルートで起動したあと、端末に複数のプロセスが見えるはずです（`ps` で Node を見られます）。ブラウザまたは curl で元のアドレスへアクセスすると、応答は単プロセスのときと同じはずです。

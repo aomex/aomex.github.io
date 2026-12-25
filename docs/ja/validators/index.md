@@ -88,16 +88,23 @@ node --import tsx/esm src/scripts/check-user.ts
 ```typescript
 import { rule, validate } from '@aomex/common';
 
-const input = { name: '', age: '十八' }; // [!code highlight]
+const input = { name: '  Ada  ', age: '18', hack: true }; // [!code --]
+const input = { name: '', age: '十八' }; // [!code ++]
 
-try {
-  await validate(input, {
-    name: rule.string().trim().length({ min: 1, max: 32 }),
-    age: rule.int().min(0).optional(),
-  });
-} catch (error) {
-  console.error(error);
-}
+const user = await validate(input, { // [!code --]
+  name: rule.string().trim().length({ min: 1, max: 32 }), // [!code --]
+  age: rule.int().min(0).optional(), // [!code --]
+}); // [!code --]
+console.log(user); // [!code --]
+
+try { // [!code ++]
+  await validate(input, { // [!code ++]
+    name: rule.string().trim().length({ min: 1, max: 32 }), // [!code ++]
+    age: rule.int().min(0).optional(), // [!code ++]
+  }); // [!code ++]
+} catch (error) { // [!code ++]
+  console.error(error); // [!code ++]
+} // [!code ++]
 ```
 
 同じコマンドを再度実行します。既定では `validate` が例外を投げ、端末に最初の失敗理由（たとえば名前が短すぎる）が見えます。理由を一度に全部取り出したいときは、[手動検証](./validate) の `throwOnError: false` を見てください。
