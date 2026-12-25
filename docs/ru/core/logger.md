@@ -498,4 +498,4 @@ withBindings должен оборачивать `await next()` в колбэк�
 
 - [Слой сервисов](/ru/core/service)
 - [Middleware](/ru/core/middleware)
-- [Access log](/ru/plugins/access-log) (одна HTTP-строка с временем; дополняет каналы по уровням)
+- [Access log](/ru/web/middleware/access-log) (одна HTTP-строка с временем; дополняет каналы по уровням)

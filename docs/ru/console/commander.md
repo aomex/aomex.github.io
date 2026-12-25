@@ -7,6 +7,7 @@ outline: deep
 В Console задаёте команды в виде «глагольных фраз» (например `cache:warm`), а не `method` + `path` как в HTTP. Несколько команд могут делить один `Commander` и prefix; структура симметрична Router + `routers()` в Web.
 
 ```typescript
+// src/commanders/cache.cmd.ts
 import { logger } from '@/services/logger.service';
 
 import { Commander, commanders, ConsoleApp, options } from '@aomex/console';
@@ -71,8 +72,8 @@ commander.create(commandName | string[], {
 | --- | --- |
 | `commanders('./dir')` | каталог как реестр, меньше ручных import |
 | `commanders([a, b])` | тесты или подмножество |
-| один файл на домен | `cache.commander.ts`, `user.commander.ts` |
-| вместе с Cron | cron и ручной запуск — один файл, один `action`; `args` у Cron через те же `options()`, см. [Cron](/ru/plugins/cron) |
+| один файл на домен | `cache.cmd.ts`, `user.cmd.ts` |
+| вместе с Cron | cron и ручной запуск — один файл, один `action`; `args` у Cron через те же `options()`, см. [Cron](/ru/console/cron) |
 | вывод OpenAPI | `openapi()` и `commanders()` вместе в `mount` Console, см. [генерация OpenAPI](/ru/openapi/) |
 
 ## docs и disabled
@@ -109,5 +110,5 @@ commander.create('sync', {
 ## Дальше
 
 - Проверка аргументов: [входные параметры](/ru/console/options)
-- По расписанию: [Cron](/ru/plugins/cron)
+- По расписанию: [Cron](/ru/console/cron)
 - Точка входа и коды выхода: [Console-приложение](/ru/console/)

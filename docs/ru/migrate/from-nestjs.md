@@ -93,7 +93,7 @@ app.listen(3000);
 | `users/users.controller.ts` | `src/routers/user.router.ts`                                 |
 | `users/users.service.ts`    | `src/services/user.service.ts`                               |
 | `users/dto/*.dto.ts` (DTO) | `src/schemas/*.schema.ts` (1:1; если один раз — можно inline `rule`) |
-| `users/users.guard.ts`      | `src/middlewares/` или стратегия `@aomex/auth`                     |
+| `users/users.guard.ts`      | `src/middleware/` или стратегия `@aomex/auth`                     |
 | `main.ts`                   | `src/web.ts` (и `src/cli.ts`)                              |
 
 Несколько Controller в одном Module можно разнести по нескольким файлам Router — границы Module 1:1 сохранять не обязательно.
@@ -209,7 +209,7 @@ export class UsersController {
 2. `combineServices` регистрирует ленивые фабрики
 3. Маршрут / middleware: `import { services } from '@/services'`, затем `await services.user.findAll()`
 
-Nest-овский `PrismaService` **не** клади в `combineServices`. В scaffold — модульный top-level `export const prisma`, соединение через `registerLifecycle`; в бизнесе `import { prisma } from '@/services/prisma.service.js'`. См. `registerLifecycle` в [сервисном слое](/ru/core/service), [Prisma](/ru/plugins/prisma).
+Nest-овский `PrismaService` **не** клади в `combineServices`. В scaffold — модульный top-level `export const prisma`, соединение через `registerLifecycle`; в бизнесе `import { prisma } from '@/services/prisma.service.js'`. См. `registerLifecycle` в [сервисном слое](/ru/core/service), [Prisma](/ru/orm/prisma).
 
 ```typescript
 // src/services/user.service.ts
@@ -288,10 +288,10 @@ router.post('/', {
 | `MiddlewareConsumer.forRoutes`       | порядок массивов `WebApp.mount` / `Router.mount`                               |
 | `@Public()` пропускает auth                 | вынеси «публичный Router»; осторожнее с рядом `.skip` (типы всё ещё как «залогинен»)                  |
 
-Guard сопоставляй с [`@aomex/auth`](/ru/plugins/auth): сначала инстанс Auth, затем `authenticate` (не маскируй auth самописным `middleware.web`, который читает header):
+Guard сопоставляй с [`@aomex/auth`](/ru/web/auth/): сначала инстанс Auth, затем `authenticate` (не маскируй auth самописным `middleware.web`, который читает header):
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -312,7 +312,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -462,7 +462,7 @@ router.get('/:id', {
 
 | Nest                                               | aomex                                                        |
 | -------------------------------------------------- | ------------------------------------------------------------ |
-| `@Cron` / ScheduleModule                           | Console + [Cron](/ru/plugins/cron)                           |
+| `@Cron` / ScheduleModule                           | Console + [Cron](/ru/console/cron)                           |
 | Transport микросервисов                                   | вне этой колонки; HTTP/WS — Web · [WebSocket](/ru/websocket/) |
 | отдельный `NestFactory.createApplicationContext` для скриптов | [Console-приложение](/ru/console/) + общие services                 |
 
@@ -471,6 +471,6 @@ router.get('/:id', {
 1. [Сервисный слой](/ru/core/service) — вместо Module Provider
 2. [Маршруты API](/ru/web/router) — Controller по файлам
 3. [schema](/ru/validators/schema) · [валидаторы](/ru/validators/) — DTO → `*.schema.ts`
-4. [Аутентификация](/ru/plugins/auth) — вместо Guard
+4. [Аутентификация](/ru/web/auth/) — вместо Guard
 5. [Генерация OpenAPI](/ru/openapi/) — вместо ручных декораторов `@nestjs/swagger`
 6. [Обзор миграции](/ru/migrate/)

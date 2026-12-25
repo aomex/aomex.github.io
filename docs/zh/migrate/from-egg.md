@@ -13,7 +13,7 @@ Egg（及同类约定式企业框架）靠目录约定、`exports` Controller、
 | `config.middleware = ['a','b']`    | `WebApp.mount` / `Router.mount` 数组              |
 | `ctx.service.user`                 | `import { services }` + `await services.user`     |
 | `ctx.body = …`                     | `ctx.send`                                        |
-| `app/schedule`                     | Console + [Cron](/zh/plugins/cron)                |
+| `app/schedule`                     | Console + [Cron](/zh/console/cron)                |
 | Egg 插件往 `ctx` 挂能力            | `@aomex/*` 包、项目中间件或 Service               |
 
 共性心智见 [迁移指南总览](/zh/migrate/)。若还没有 aomex 项目，先走 [快速安装](/zh/starting/installation)。
@@ -35,9 +35,9 @@ Egg（及同类约定式企业框架）靠目录约定、`exports` Controller、
 | `app/router.js`            | 各 Router 文件内的路径注册                              |
 | `app/controller/**`        | `src/routers/**`                                        |
 | `app/service/**`           | `src/services/**`                                       |
-| `app/middleware/**`        | `src/middlewares/**`，再挂进 mount                      |
+| `app/middleware/**`        | `src/middleware/**`，再挂进 mount                      |
 | `app/extend/context.js`    | `middleware.web<{…}>` 或 declare module（慎用全局扩展） |
-| `app/schedule/**`          | Console commander + [Cron](/zh/plugins/cron)            |
+| `app/schedule/**`          | Console commander + [Cron](/zh/console/cron)            |
 | `agent.js`                 | 一般不需要；后台任务走 Console / 独立进程               |
 
 ## 应用入口与配置
@@ -58,7 +58,7 @@ aomex 要在入口显式创建应用：
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -80,8 +80,8 @@ app.listen(Number(process.env.PORT) || 3000);
 | `exports.middleware`                 | `mount` 数组顺序（靠前更外层）                     |
 | `exports.proxy`                      | `proxyIP`                                          |
 | `bodyParser.jsonLimit`               | `body.payload.maxSize`                             |
-| `exports.security.csrf`              | [CSRF](/zh/plugins/csrf) 等包，按需挂 mount        |
-| `exports.cors`                       | [CORS](/zh/plugins/cors)                           |
+| `exports.security.csrf`              | [CSRF](/zh/web/security/csrf) 等包，按需挂 mount        |
+| `exports.cors`                       | [CORS](/zh/web/middleware/cors)                           |
 | `config.local.js` / `config.prod.js` | `.env` + 代码里读 env；见 [环境变量](/zh/core/env) |
 
 完整字段见 [Web 应用入口](/zh/web/)。
@@ -194,7 +194,7 @@ aomex：顺序写在 `mount` 里；只对某组 URL 生效的不要塞进全局�
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -210,10 +210,10 @@ new WebApp({
 });
 ```
 
-仅 `/admin` 需要登录时，用 [`@aomex/auth`](/zh/plugins/auth)，不要把 Egg 的 `auth` 中间件名原样搬进 mount：
+仅 `/admin` 需要登录时，用 [`@aomex/auth`](/zh/web/auth/)，不要把 Egg 的 `auth` 中间件名原样搬进 mount：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -231,7 +231,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -240,7 +240,7 @@ export const router = new Router({
 });
 ```
 
-requestId、审计一类非登录中间件继续用 `middleware.web`，见 [中间件](/zh/core/middleware)。策略说明见 [身份认证](/zh/plugins/auth)。
+requestId、审计一类非登录中间件继续用 `middleware.web`，见 [中间件](/zh/core/middleware)。策略说明见 [身份认证](/zh/web/auth/)。
 
 Egg 的 `match` / `ignore` 对到：拆公开 / 私有 Router，或中间件 `.skip((ctx) => …)`（注意 skip 不改 Props 类型）。
 
@@ -348,7 +348,7 @@ router.get('/', {
 | 插件 `exports.xxx` 进 `ctx`/`app` | `@aomex/*`、项目 middleware、或 Service             |
 | `app/extend/helper.js`            | 普通工具函数 `import`，不必挂 ctx                   |
 | `app/extend/context.js`           | 优先中间件 Props；全局 declare 仅在确有全站字段时用 |
-| `app/schedule`                    | [Cron](/zh/plugins/cron) 挂在 Console               |
+| `app/schedule`                    | [Cron](/zh/console/cron) 挂在 Console               |
 | `egg-scripts` / 集群              | [多进程与扩容](/zh/advanced/cluster)                |
 
 指令与 HTTP 可共用同一只 `services` 袋——迁移脚本、刷缓存很适合做成 [Console 指令](/zh/console/)。

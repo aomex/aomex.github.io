@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 エントリはプロジェクトルートまたは `src/`（`cli.ts` / `cli.js` など）に置き、`new ConsoleApp` と `await app.run()`。`@aomex/console` は**もはや**グローバル `aomex` bin を出しません——サブパス `@aomex/console/bin` を使います。cli ファイルを探し、`AOMEX_RUNTIME=cli` をセットします。
 
-`package.json` にローカルスクリプトを書けば `pnpm aomex …` が使えます。`--config-file` はルートの `node.config.json`；`.env` があれば読み込み。Cron の子はこれらの `execArgv` を先に継承し、続けて [`child`](/ja/plugins/cron#子プロセス起動引数-child) で自分用の Node 引数を足すので、CLI フラグはこの 1 本にまとめてよい：
+`package.json` にローカルスクリプトを書けば `pnpm aomex …` が使えます。`--config-file` はルートの `node.config.json`；`.env` があれば読み込み。Cron の子はこれらの `execArgv` を先に継承し、続けて [`child`](/ja/console/cron#子プロセス起動引数-child) で自分用の Node 引数を足すので、CLI フラグはこの 1 本にまとめてよい：
 
 ```json
 {
@@ -84,7 +84,7 @@ await app.exit(code);
 
 `code` を省略すると、成功時は既存の `process.exitCode` を**書き換えません**（それでも `emit('exit', 0)`）；失敗時は `1` にします。`SIGINT` / `SIGTERM` / `beforeExit` はこの無引数経路で、既に設定した失敗コードを潰しません。`exit()` は冪等で、二度目は `onDestroy` を再実行せず、終了処理も一度だけです。
 
-テストでは `await app.run(...)` の戻り値だけ見て `exit` は不要です（テストランナーがプロセスを回収）。長寿命のエントリ（例：[Cron](/ja/plugins/cron) スケジューラ）では `run` 直後に `exit` しないでください — サービスが落ちてスケジュールが止まります。
+テストでは `await app.run(...)` の戻り値だけ見て `exit` は不要です（テストランナーがプロセスを回収）。長寿命のエントリ（例：[Cron](/ja/console/cron) スケジューラ）では `run` 直後に `exit` しないでください — サービスが落ちてスケジュールが止まります。
 
 ::: warning
 `exit` を聞いて `process.exit` で強引に終了するのは**できるだけ避けて**ください——接続やタイマーが閉じ切っていない問題を隠し、ハング診断も使えなくなります。プロセスが残るときは先に `onDestroy` / `registerLifecycle` を直してください。終了コードで強制終了しなければならない少数の場面だけ、下を粗暴な手段として使います：
@@ -130,4 +130,4 @@ new ConsoleApp({
 - [コマンドルーティング](/ja/console/commander)
 - [入力パラメータ](/ja/console/options)
 - [OpenAPI の生成](/ja/openapi/)
-- [Cron](/ja/plugins/cron)
+- [Cron](/ja/console/cron)

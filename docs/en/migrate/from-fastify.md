@@ -219,13 +219,13 @@ Fastify’s `schema.response` maps to [response()](/en/web/response): it constra
 | `preParsing` / `preValidation` | Usually just `body()`/`query()`; rarely need a split  |
 | `preHandler` (auth, attach user) | Route / Router `mount`                              |
 | `preSerialization` / `onSend`  | After `await next()`, or envelope                     |
-| `onResponse`                   | Access logs etc.; see [Access log](/en/plugins/access-log) |
+| `onResponse`                   | Access logs etc.; see [Access log](/en/web/middleware/access-log) |
 | `onError` / `setErrorHandler`  | [formatError](/en/web/errors)                         |
 
-For login checks in `preHandler`, use [`@aomex/auth`](/en/plugins/auth)—do not hand-read `authorization` / custom role headers:
+For login checks in `preHandler`, use [`@aomex/auth`](/en/web/auth/)—do not hand-read `authorization` / custom role headers:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -244,7 +244,7 @@ export const auth = new Auth({
 ```typescript
 // src/routers/admin.router.ts
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -259,7 +259,7 @@ router.get('/stats', {
 });
 ```
 
-Strategy details and `authorize`: [Authentication](/en/plugins/auth) · [Bearer strategy](/en/plugins/auth-bearer-strategy).
+Strategy details and `authorize`: [Authentication](/en/web/auth/) · [Bearer strategy](/en/web/auth/auth-bearer-strategy).
 
 ## Plugins and decorate
 
@@ -291,7 +291,7 @@ export const withRequestId = middleware.web<{
 });
 ```
 
-Reusable `fastify-plugin` capabilities become project `src/middlewares` or a standalone npm package exporting middleware factories called from `mount`—you do not keep Fastify’s `register` packaging shape.
+Reusable `fastify-plugin` capabilities become project `src/middleware` or a standalone npm package exporting middleware factories called from `mount`—you do not keep Fastify’s `register` packaging shape.
 
 ## Responses and errors
 
@@ -328,10 +328,10 @@ router.get('/:id', {
 
 | Fastify ecosystem     | aomex                                  |
 | --------------------- | -------------------------------------- |
-| `@fastify/static`     | [Static files](/en/plugins/serve-static) |
-| `@fastify/cors`       | [CORS](/en/plugins/cors)               |
-| `@fastify/rate-limit` | [Rate limit](/en/plugins/rate-limit)   |
-| `@fastify/compress`   | [Compression](/en/plugins/compress)    |
+| `@fastify/static`     | [Static files](/en/web/middleware/serve-static) |
+| `@fastify/cors`       | [CORS](/en/web/middleware/cors)               |
+| `@fastify/rate-limit` | [Rate limit](/en/web/security/rate-limit)   |
+| `@fastify/compress`   | [Compression](/en/web/middleware/compress)    |
 | `@fastify/swagger`    | [Generate OpenAPI](/en/openapi/) + UI packages |
 
 On `WebApp.mount`, watch order: CORS / logs early, `routers` later.

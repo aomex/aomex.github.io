@@ -126,10 +126,10 @@ router.get('/events', { // [!code focus:28]
 
 `content` 必須是**非空物件**（禁止陣列、禁止 `{}`）；不約束事件形狀時直接省略 `content`，訊息仍是寬鬆形態。OpenAPI 會把事件表寫成 `text/event-stream` 的 `itemSchema`（多事件用 `oneOf`，每個帶 `event` const）。同路由可再掛 403 等錯誤態——型別上會有 `sse` + `throw`，不再注入 `send`。
 
-壓縮中介軟體一般會跳過 `text/event-stream`，見 [Compress](/zh-TW/plugins/compress)。EventSource 只能 GET，跨站帶 cookie 時要配好 [CORS](/zh-TW/plugins/cors)。
+壓縮中介軟體一般會跳過 `text/event-stream`，見 [Compress](/zh-TW/web/middleware/compress)。EventSource 只能 GET，跨站帶 cookie 時要配好 [CORS](/zh-TW/web/middleware/cors)。
 
 ## 下一步
 
 - [約束響應](/zh-TW/web/response)（普通 JSON 出口與 SSE 事件表對照）
 - [輸入輸出總覽](/zh-TW/web/)（和其它 Web 中介軟體一起掛載）
-- [Compress](/zh-TW/plugins/compress)（別壓壞事件流）
+- [Compress](/zh-TW/web/middleware/compress)（別壓壞事件流）

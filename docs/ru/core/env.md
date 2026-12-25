@@ -6,8 +6,10 @@ outline: deep
 
 `createEnvReader` привязывает карту Env (обычно `process.env`). При чтении ключи дополняются; отсутствие обязательного ключа сразу бросает ошибку — удобнее, чем разбросанные `process.env.XXX!`. Импорт из `@aomex/common`, отдельный пакет не нужен.
 
+Скаффолд читает окружение в `src/configs/shared.ts` (и в файлах сред). Ниже тот же API и три способа чтения:
+
 ```typescript
-// src/env.ts
+// src/configs/shared.ts
 import { createEnvReader } from '@aomex/common';
 
 export const env = createEnvReader(process.env);

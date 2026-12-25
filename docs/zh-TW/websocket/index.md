@@ -203,7 +203,7 @@ setInterval(async () => {
 連線剛建立時，框架只會自動加入一個叫 `client.id` 的房間（等於「只推給這一條連線」）。業務房間（大廳、訂單號）要在 Channel 裡自己 `join`，否則 `room('lobby').send` 沒人收得到。
 
 ```typescript
-// src/routers/order.ts
+// src/routers/order.router.ts
 import { Router } from '@aomex/web';
 import { ws } from '@/ws';
 

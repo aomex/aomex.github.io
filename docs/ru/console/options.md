@@ -120,4 +120,4 @@ commander.create('export', {
 
 - Организация команд: [маршрутизация команд](/ru/console/commander)
 - Цепочки rule: [общая цепочка](/ru/validators/chain), [быстрый старт валидаторов](/ru/validators/)
-- Параметры cron: [Cron](/ru/plugins/cron)
+- Параметры cron: [Cron](/ru/console/cron)

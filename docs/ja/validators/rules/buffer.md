@@ -32,6 +32,6 @@ rule.buffer().parseFrom('base64').required();
 rule.buffer().parseFrom('hex', 'base64');
 ```
 
-「hex っぽい文字列」だけ見て Buffer にしないときは [string](./string) + match または定長 [hash](./hash)。
+「hex っぽい文字列」だけ見て Buffer にしないときは [string](./string) + match または定長 [hash](./hash)。Node Buffer に限らない汎用 `Uint8Array` なら [uint8array](./uint8array)。
 
-共通チェーンは [共通チェーン](../chain)；[file](./file)、[hash](./hash)、[string](./string)。
+共通チェーンは [共通チェーン](../chain)；[uint8array](./uint8array)、[file](./file)、[hash](./hash)、[string](./string)。

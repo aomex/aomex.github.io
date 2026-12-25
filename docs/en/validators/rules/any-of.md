@@ -22,5 +22,6 @@ export const loginSchema = schema({
 - Infers as a **union** of branch types—wider than a single `string`.
 - No rule-specific chain; chain each sub-rule on its own.
 - Need **exactly one** match? Use [oneOf](./one-of)—overlap fails `oneOf` but usually still passes `anyOf`.
+- When the combinator is `optional` / `default`, if a sub-rule accepts `''` or `null`, that value is kept and is not treated as missing. See [Common chains](../chain).
 
 For shared chains see [Common chains](../chain); see also [oneOf](./one-of), [allOf](./all-of), [email](./email), [string](./string).

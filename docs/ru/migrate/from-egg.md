@@ -13,7 +13,7 @@ Egg (и похожие конвенционные enterprise-фреймворк�
 | `config.middleware = ['a','b']`    | массивы `WebApp.mount` / `Router.mount`              |
 | `ctx.service.user`                 | `import { services }` + `await services.user`     |
 | `ctx.body = …`                     | `ctx.send`                                        |
-| `app/schedule`                     | Console + [Cron](/ru/plugins/cron)                |
+| `app/schedule`                     | Console + [Cron](/ru/console/cron)                |
 | плагин Egg вешает возможности на `ctx`            | пакеты `@aomex/*`, проектный middleware или Service               |
 
 Общая картина — [обзор миграции](/ru/migrate/). Если проекта aomex ещё нет — сначала [быстрая установка](/ru/starting/installation).
@@ -35,9 +35,9 @@ Egg (и похожие конвенционные enterprise-фреймворк�
 | `app/router.js`            | регистрация путей внутри каждого файла Router                              |
 | `app/controller/**`        | `src/routers/**`                                        |
 | `app/service/**`           | `src/services/**`                                       |
-| `app/middleware/**`        | `src/middlewares/**`, затем в mount                      |
+| `app/middleware/**`        | `src/middleware/**`, затем в mount                      |
 | `app/extend/context.js`    | `middleware.web<{…}>` или declare module (глобальные расширения — осторожно) |
-| `app/schedule/**`          | Console commander + [Cron](/ru/plugins/cron)            |
+| `app/schedule/**`          | Console commander + [Cron](/ru/console/cron)            |
 | `agent.js`                 | обычно не нужен; фоновые задачи — Console / отдельный процесс               |
 
 ## Вход приложения и конфигурация
@@ -58,7 +58,7 @@ exports.proxy = true;
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -80,8 +80,8 @@ app.listen(Number(process.env.PORT) || 3000);
 | `exports.middleware`                 | порядок массива `mount` (раньше = внешнее)                     |
 | `exports.proxy`                      | `proxyIP`                                          |
 | `bodyParser.jsonLimit`               | `body.payload.maxSize`                             |
-| `exports.security.csrf`              | пакеты вроде [CSRF](/ru/plugins/csrf), вешай в mount по необходимости        |
-| `exports.cors`                       | [CORS](/ru/plugins/cors)                           |
+| `exports.security.csrf`              | пакеты вроде [CSRF](/ru/web/security/csrf), вешай в mount по необходимости        |
+| `exports.cors`                       | [CORS](/ru/web/middleware/cors)                           |
 | `config.local.js` / `config.prod.js` | `.env` + чтение env в коде; см. [переменные окружения](/ru/core/env) |
 
 Полный список полей — [вход Web-приложения](/ru/web/).
@@ -194,7 +194,7 @@ aomex: порядок пиши в `mount`; то, что нужно только 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -210,10 +210,10 @@ new WebApp({
 });
 ```
 
-Если логин нужен только для `/admin` — [`@aomex/auth`](/ru/plugins/auth), не тащи имя Egg-middleware `auth` как есть в mount:
+Если логин нужен только для `/admin` — [`@aomex/auth`](/ru/web/auth/), не тащи имя Egg-middleware `auth` как есть в mount:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -231,7 +231,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -240,7 +240,7 @@ export const router = new Router({
 });
 ```
 
-requestId, аудит и прочий не-login middleware — через `middleware.web`, см. [middleware](/ru/core/middleware). Стратегии — [аутентификация](/ru/plugins/auth).
+requestId, аудит и прочий не-login middleware — через `middleware.web`, см. [middleware](/ru/core/middleware). Стратегии — [аутентификация](/ru/web/auth/).
 
 `match` / `ignore` в Egg соответствуют: разнести публичный / приватный Router или `.skip((ctx) => …)` у middleware (учти: skip не меняет тип Props).
 
@@ -348,7 +348,7 @@ router.get('/', {
 | плагин `exports.xxx` на `ctx`/`app` | `@aomex/*`, проектный middleware или Service             |
 | `app/extend/helper.js`            | обычные утилиты через `import`, на ctx вешать не обязательно                   |
 | `app/extend/context.js`           | предпочтительно Props middleware; глобальный declare — только если поле действительно на всём сайте |
-| `app/schedule`                    | [Cron](/ru/plugins/cron) на Console               |
+| `app/schedule`                    | [Cron](/ru/console/cron) на Console               |
 | `egg-scripts` / кластер              | [мультипроцесс и масштабирование](/ru/advanced/cluster)                |
 
 Команды и HTTP могут делить один мешок `services` — скрипты миграции и прогрев кэша удобно оформить как [команды Console](/ru/console/).

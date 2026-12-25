@@ -129,10 +129,10 @@ After the event map is mounted: `send({ event: 'tick', data: { n: 1, x: 1 } })` 
 
 `content` must be a **non-empty object** (arrays and `{}` are rejected); omit `content` entirely when you do not want to constrain event shapes—messages stay loose. OpenAPI writes the map as `itemSchema` under `text/event-stream` (multiple events become `oneOf`, each with an `event` const). The same route can also mount a 403 (and similar)—types then expose `sse` + `throw`, not `send`.
 
-Compression middleware usually skips `text/event-stream`; see [Compress](/en/plugins/compress). EventSource is GET-only; cross-site cookies need [CORS](/en/plugins/cors) configured.
+Compression middleware usually skips `text/event-stream`; see [Compress](/en/web/middleware/compress). EventSource is GET-only; cross-site cookies need [CORS](/en/web/middleware/cors) configured.
 
 ## Next steps
 
 - [Constrain response](/en/web/response) (JSON exits vs SSE event maps)
 - [I/O overview](/en/web/) (mount with other Web middleware)
-- [Compress](/en/plugins/compress) (do not crush the event stream)
+- [Compress](/en/web/middleware/compress) (do not crush the event stream)

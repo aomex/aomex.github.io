@@ -219,13 +219,13 @@ Fastify 的 `schema.response` 對到 [response()](/zh-TW/web/response)：約束 
 | `preParsing` / `preValidation` | 一般直接用 `body()`/`query()`；少需再拆           |
 | `preHandler`（鑑權、賦使用者）   | 路由 / Router 的 `mount`                          |
 | `preSerialization` / `onSend`  | `await next()` 之後，或 envelope                  |
-| `onResponse`                   | 訪問日誌等；見 [訪問日誌](/zh-TW/plugins/access-log) |
+| `onResponse`                   | 訪問日誌等；見 [訪問日誌](/zh-TW/web/middleware/access-log) |
 | `onError` / `setErrorHandler`  | [formatError](/zh-TW/web/errors)                     |
 
-`preHandler` 裡做登入校驗時，用 [`@aomex/auth`](/zh-TW/plugins/auth)，不要手寫讀 `authorization` / 自定義角色頭：
+`preHandler` 裡做登入校驗時，用 [`@aomex/auth`](/zh-TW/web/auth/)，不要手寫讀 `authorization` / 自定義角色頭：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -244,7 +244,7 @@ export const auth = new Auth({
 ```typescript
 // src/routers/admin.router.ts
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -259,7 +259,7 @@ router.get('/stats', {
 });
 ```
 
-策略細節與 `authorize` 見 [身份認證](/zh-TW/plugins/auth) · [Bearer 策略](/zh-TW/plugins/auth-bearer-strategy)。
+策略細節與 `authorize` 見 [身份認證](/zh-TW/web/auth/) · [Bearer 策略](/zh-TW/web/auth/auth-bearer-strategy)。
 
 ## 外掛與 decorate
 
@@ -291,7 +291,7 @@ export const withRequestId = middleware.web<{
 });
 ```
 
-`fastify-plugin` 封裝的可複用能力：做成專案內 `src/middlewares` 或獨立 npm，匯出中介軟體工廠，在 `mount` 裡呼叫——不必保留 Fastify 的 `register` 封裝形態。
+`fastify-plugin` 封裝的可複用能力：做成專案內 `src/middleware` 或獨立 npm，匯出中介軟體工廠，在 `mount` 裡呼叫——不必保留 Fastify 的 `register` 封裝形態。
 
 ## 響應與錯誤
 
@@ -328,10 +328,10 @@ router.get('/:id', {
 
 | Fastify 生態          | aomex                                |
 | --------------------- | ------------------------------------ |
-| `@fastify/static`     | [靜態檔案](/zh-TW/plugins/serve-static) |
-| `@fastify/cors`       | [CORS](/zh-TW/plugins/cors)             |
-| `@fastify/rate-limit` | [請求限速](/zh-TW/plugins/rate-limit)   |
-| `@fastify/compress`   | [壓縮](/zh-TW/plugins/compress)         |
+| `@fastify/static`     | [靜態檔案](/zh-TW/web/middleware/serve-static) |
+| `@fastify/cors`       | [CORS](/zh-TW/web/middleware/cors)             |
+| `@fastify/rate-limit` | [請求限速](/zh-TW/web/security/rate-limit)   |
+| `@fastify/compress`   | [壓縮](/zh-TW/web/middleware/compress)         |
 | `@fastify/swagger`    | [生成 OpenAPI](/zh-TW/openapi/) + UI 包 |
 
 掛進 `WebApp.mount` 時注意順序：跨域 / 日誌靠前，`routers` 靠後。

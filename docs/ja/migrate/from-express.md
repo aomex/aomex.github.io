@@ -50,7 +50,7 @@ app.listen(3000);
 | --------------------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
 | `express.json()`            | ルート上の [body()](/ja/web/body)                   | エンドポイントごとに宣言して解析；サイト全体の上限は `WebApp` の `body.payload.maxSize` |
 | `app.set('trust proxy', …)` | `proxyIP`                                           | `ctx.request.ip` を決める；本番で偽造可能な detect で済ませない |
-| `morgan` / 自前 access log  | [アクセスログ](/ja/plugins/access-log) など、`mount` へ | 順は `routers` の前                                             |
+| `morgan` / 自前 access log  | [アクセスログ](/ja/web/middleware/access-log) など、`mount` へ | 順は `routers` の前                                             |
 | SIGTERM を自分で後始末      | アプリシャットダウン + サービス `onDestroy`         | [Web アプリケーション入口](/ja/web/) · [サービス層](/ja/core/service) |
 
 ローカル実行：
@@ -73,7 +73,7 @@ users.get('/', async (req, res) => {
 app.use('/users', users);
 ```
 
-aomex の約束：**ドメインごとに一つの `*.router.ts`**、`Router` を export し、`routers('./src/routers')` でディレクトリを走査して掛ける（テスト時はインスタンス配列も可；スキャン対象は `*.router.ts` のみ）：
+aomex の約束：**ドメインごとに一つの `*.router.ts`**、`Router` を export し、`routers('./src/routers')` でディレクトリを走査して掛ける（テスト時はインスタンス配列も可）：
 
 ```typescript
 // src/routers/user.router.ts
@@ -235,7 +235,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -250,10 +250,10 @@ const app = new WebApp({
 });
 ```
 
-一群のリソースにログインが要るときは [`@aomex/auth`](/ja/plugins/auth)（自作 JWT / 独自ヘッダ専用の Express ミドルウェアを続けて掛けない）：
+一群のリソースにログインが要るときは [`@aomex/auth`](/ja/web/auth/)（自作 JWT / 独自ヘッダ専用の Express ミドルウェアを続けて掛けない）：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -271,7 +271,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -286,7 +286,7 @@ export const router = new Router({
 | `Router({ mount })`   | `/admin` 一群にログインが要る（上の例）         |
 | 単一路ートの `mount`  | そのルート固有の body/query、または `auth.authorize(...)` |
 
-層、`.skip`、型のマージは [ミドルウェア](/ja/core/middleware)。戦略は [認証](/ja/plugins/auth)。
+層、`.skip`、型のマージは [ミドルウェア](/ja/core/middleware)。戦略は [認証](/ja/web/auth/)。
 
 ::: warning
 Express ミドルウェアをそのまま `mount: [expressCors()]` で aomex に入れない——署名は `req/res/next` で、Props マージもない。`middleware.web` に書き直すか、包み関数で `ctx.request` を読み `ctx.send` を呼ぶ。公式の CORS / Helmet / 圧縮などは対応する `@aomex/*` を入れる。
@@ -339,14 +339,14 @@ Express 4 では async の throw が未処理 rejection になりやすく、包
 
 | Express                    | aomex                                |
 | -------------------------- | ------------------------------------ |
-| `express.static('public')` | [静的ファイル](/ja/plugins/serve-static) |
-| `cors` パッケージ          | [CORS](/ja/plugins/cors)             |
+| `express.static('public')` | [静的ファイル](/ja/web/middleware/serve-static) |
+| `cors` パッケージ          | [CORS](/ja/web/middleware/cors)             |
 
 どちらも `WebApp.mount`（または必要な Router）へ。`routers` との順に注意。
 
 ## Console と一緒に移す
 
-Express プロジェクトには `scripts/migrate.js` や独立の `bin/` が多い。aomex では [Console コマンド](/ja/console/) にし、Web と **同じ** `services` / `schemas` を共有すると、検証とデータアクセスが二重にならない。定期実行は [Cron](/ja/plugins/cron)。
+Express プロジェクトには `scripts/migrate.js` や独立の `bin/` が多い。aomex では [Console コマンド](/ja/console/) にし、Web と **同じ** `services` / `schemas` を共有すると、検証とデータアクセスが二重にならない。定期実行は [Cron](/ja/console/cron)。
 
 ## 次のステップ
 
@@ -354,5 +354,5 @@ Express プロジェクトには `scripts/migrate.js` や独立の `bin/` が多
 2. [HTTP ルート](/ja/web/router) — prefix、メソッド級 mount、docs
 3. [バリデータ](/ja/validators/) — `rule.*` で型を狭める
 4. [サービス層](/ja/core/service) — DB 照会を action から出す
-5. [認証](/ja/plugins/auth) — 自作 JWT ミドルウェアの代替
+5. [認証](/ja/web/auth/) — 自作 JWT ミドルウェアの代替
 6. 他フレームワーク対照は [移行ガイド概要](/ja/migrate/)

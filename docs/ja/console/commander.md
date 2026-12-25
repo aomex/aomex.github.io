@@ -7,6 +7,7 @@ outline: deep
 Console に **動詞フレーズ**のコマンド（例 `cache:warm`）を定義します。HTTP の method + path ではありません。複数コマンドが同じ Commander と prefix を共有できます——Web の Router + `routers()` と対称です。
 
 ```typescript
+// src/commanders/cache.cmd.ts
 import { logger } from '@/services/logger.service';
 
 import { Commander, commanders, ConsoleApp, options } from '@aomex/console';
@@ -71,8 +72,8 @@ commander.create(commandName | string[], {
 | --- | --- |
 | `commanders('./dir')` | ディレクトリが登録表になり import が減る |
 | `commanders([a, b])` | テストや一部だけマウント |
-| ドメインごとに 1 ファイル | `cache.commander.ts`、`user.commander.ts` |
-| Cron と共用 | 定時実行と手動実行を同ファイル・同 `action` に；Cron の `args` も同じ `options()` を通す。 [Cron](/ja/plugins/cron) 参照 |
+| ドメインごとに 1 ファイル | `cache.cmd.ts`、`user.cmd.ts` |
+| Cron と共用 | 定時実行と手動実行を同ファイル・同 `action` に；Cron の `args` も同じ `options()` を通す。 [Cron](/ja/console/cron) 参照 |
 | OpenAPI 落盤 | `openapi()` と `commanders()` を Console の `mount` に並べる。 [OpenAPI の生成](/ja/openapi/) 参照 |
 
 ## docs と disabled
@@ -109,5 +110,5 @@ commander.create('sync', {
 ## 次のステップ
 
 - 引数の検証：[入力オプション](/ja/console/options)
-- スケジュール：[Cron](/ja/plugins/cron)
+- スケジュール：[Cron](/ja/console/cron)
 - 入口と終了コード：[Console アプリ](/ja/console/)

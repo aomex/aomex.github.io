@@ -150,7 +150,7 @@ export const withRequestId = middleware.web<{
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -275,10 +275,10 @@ router.get('/:id', {
 
 ## 状態・セッション・認証
 
-Koa の `koa-session` や自作 JWT ミドルウェアは [`@aomex/auth`](/ja/plugins/auth)（Bearer / Session / JWT / API Key）へ。手書きトークン検証を `app.use` し続けない：
+Koa の `koa-session` や自作 JWT ミドルウェアは [`@aomex/auth`](/ja/web/auth/)（Bearer / Session / JWT / API Key）へ。手書きトークン検証を `app.use` し続けない：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -296,7 +296,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]

@@ -120,4 +120,4 @@ Cron 的 args 裡欄位名必須和 options 一致，否則定時能觸發、一
 
 - 指令組織：[指令路由](/zh-TW/console/commander)
 - 規則鏈：[通用鏈式](/zh-TW/validators/chain)、[驗證器快速上手](/zh-TW/validators/)
-- 定時引數：[Cron](/zh-TW/plugins/cron)
+- 定時引數：[Cron](/zh-TW/console/cron)

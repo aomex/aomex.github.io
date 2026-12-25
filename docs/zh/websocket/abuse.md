@@ -89,7 +89,7 @@ channel.on('chat.send', {
 });
 ```
 
-策略怎么声明、`onBanUser` / `blockIP` 等 API，与 HTTP 侧同一套；路径蜜罐、状态码累计见 Web 应用下的 [滥用防护](/zh/plugins/abuse)。
+策略怎么声明、`onBanUser` / `blockIP` 等 API，与 HTTP 侧同一套；路径蜜罐、状态码累计见 Web 应用下的 [滥用防护](/zh/web/security/abuse)。
 
 ## 下一步
 

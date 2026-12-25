@@ -21,7 +21,7 @@ export type User = Validator.Infer<typeof userSchema>;
 ```
 
 ```typescript
-// src/routers/users.ts
+// src/routers/users.router.ts
 import { body, Router } from '@aomex/web';
 import { userSchema } from '@/schemas/user.schema';
 

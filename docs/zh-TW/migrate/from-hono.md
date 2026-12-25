@@ -166,7 +166,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -269,10 +269,10 @@ router.get('/:id', {
 
 ## 鑑權、CORS、限流
 
-登入校驗用 [`@aomex/auth`](/zh-TW/plugins/auth)，不要把 Hono 自研 bearer / `c.set('user')` 那套直接搬進 mount：
+登入校驗用 [`@aomex/auth`](/zh-TW/web/auth/)，不要把 Hono 自研 bearer / `c.set('user')` 那套直接搬進 mount：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -290,7 +290,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -301,8 +301,8 @@ export const router = new Router({
 
 其它常見能力：
 
-- [跨域 CORS](/zh-TW/plugins/cors)
-- [請求限速](/zh-TW/plugins/rate-limit)
+- [跨域 CORS](/zh-TW/web/middleware/cors)
+- [請求限速](/zh-TW/web/security/rate-limit)
 
 不要把 Hono 專用中介軟體函式直接丟進 aomex `mount`——Context 型別不同。
 

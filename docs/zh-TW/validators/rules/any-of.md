@@ -22,5 +22,6 @@ export const loginSchema = schema({
 - 推斷為各分支型別的 **聯合**，比單條 string 寬。
 - 無專屬鏈；子規則各自鏈式。
 - 必須「恰好一種」時用 [oneOf](./one-of)——重疊過寬在 oneOf 會失敗，在 anyOf 通常仍過。
+- 組合器開了 optional / default 時，子規則若接受 `''` 或 `null`，會保留該值，不會收成缺省。詳見 [通用鏈式](../chain)。
 
 通用鏈見 [通用鏈式](../chain)；[oneOf](./one-of)、[allOf](./all-of)、[email](./email)、[string](./string)。

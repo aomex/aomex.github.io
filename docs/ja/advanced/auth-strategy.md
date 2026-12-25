@@ -4,14 +4,14 @@ outline: deep
 
 # カスタム認証ストラテジー
 
-[Bearer](/ja/plugins/auth-bearer-strategy)、[API Key](/ja/plugins/auth-api-key-strategy)、[JWT](/ja/plugins/auth-jwt-strategy)、[Session](/ja/plugins/auth-session-strategy) が一般的な取証をカバーしています。本ページは、既存ストラテジーに合わないが次は欲しいとき用です：
+[Bearer](/ja/web/auth/auth-bearer-strategy)、[API Key](/ja/web/auth/auth-api-key-strategy)、[JWT](/ja/web/auth/auth-jwt-strategy)、[Session](/ja/web/auth/auth-session-strategy) が一般的な取証をカバーしています。本ページは、既存ストラテジーに合わないが次は欲しいとき用です：
 
 - `auth.authenticate` / `authorize` に統一  
 - 未ログイン **401**、権限なし **403**  
 - 業務で `ctx.auth.ストラテジー名.data`  
 - OpenAPI に対応する security  
 
-典型：ゲートウェイが注入するカスタムヘッダ、mTLS から取った身元、独自署名。Cookie Session は [Session ストラテジー](/ja/plugins/auth-session-strategy) を使い、本ページで書き直さないでください。`ctx` に user を載せるだけで Auth 規約が不要なら普通の middleware でも可——ただし security と未ログイン分岐は自分で揃えます。
+典型：ゲートウェイが注入するカスタムヘッダ、mTLS から取った身元、独自署名。Cookie Session は [Session ストラテジー](/ja/web/auth/auth-session-strategy) を使い、本ページで書き直さないでください。`ctx` に user を載せるだけで Auth 規約が不要なら普通の middleware でも可——ただし security と未ログイン分岐は自分で揃えます。
 
 以下は **ゲートウェイヘッダ**（例：`x-user-id`）をルートに載せるまでです。
 
@@ -155,7 +155,7 @@ OpenAPI を再生成し、当該操作の security と 401 説明が出るか確
 
 ## JWT 非対称と鍵ローテーション（プラグインのまま）
 
-カスタムが解くのは「取証の仕方」；JWT のアルゴリズム / ローテーションは [JWT ストラテジー](/ja/plugins/auth-jwt-strategy) を優先し、一式を書き直さない：
+カスタムが解くのは「取証の仕方」；JWT のアルゴリズム / ローテーションは [JWT ストラテジー](/ja/web/auth/auth-jwt-strategy) を優先し、一式を書き直さない：
 
 ```typescript
 import { AuthJwtStrategy } from '@aomex/auth-jwt-strategy';
@@ -174,6 +174,6 @@ new AuthJwtStrategy({
 
 ## 関連
 
-- 入口と既存ストラテジー：[認証](/ja/plugins/auth)
-- Cookie Session：[Session ストラテジー](/ja/plugins/auth-session-strategy)
+- 入口と既存ストラテジー：[認証](/ja/web/auth/)
+- Cookie Session：[Session ストラテジー](/ja/web/auth/auth-session-strategy)
 - 401 / 403 JSON：[エラー形式](/ja/web/errors)

@@ -219,13 +219,13 @@ router.get('/:id', {
 | `preParsing` / `preValidation` | обычно сразу `body()`/`query()`; редко нужно дробить дальше           |
 | `preHandler` (auth, пользователь)   | `mount` маршрута / Router                          |
 | `preSerialization` / `onSend`  | после `await next()`, или envelope                  |
-| `onResponse`                   | access log и т.п.; см. [access log](/ru/plugins/access-log) |
+| `onResponse`                   | access log и т.п.; см. [access log](/ru/web/middleware/access-log) |
 | `onError` / `setErrorHandler`  | [formatError](/ru/web/errors)                     |
 
-Проверку логина в `preHandler` делай через [`@aomex/auth`](/ru/plugins/auth), не читай руками `authorization` / кастомный role-header:
+Проверку логина в `preHandler` делай через [`@aomex/auth`](/ru/web/auth/), не читай руками `authorization` / кастомный role-header:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -244,7 +244,7 @@ export const auth = new Auth({
 ```typescript
 // src/routers/admin.router.ts
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -259,7 +259,7 @@ router.get('/stats', {
 });
 ```
 
-Детали стратегий и `authorize` — [аутентификация](/ru/plugins/auth) · [стратегия Bearer](/ru/plugins/auth-bearer-strategy).
+Детали стратегий и `authorize` — [аутентификация](/ru/web/auth/) · [стратегия Bearer](/ru/web/auth/auth-bearer-strategy).
 
 ## Плагины и decorate
 
@@ -291,7 +291,7 @@ export const withRequestId = middleware.web<{
 });
 ```
 
-Переиспользуемые возможности из `fastify-plugin`: сделай проектный `src/middlewares` или отдельный npm, экспортируй фабрику middleware и вызывай в `mount` — форму обёртки Fastify `register` сохранять не нужно.
+Переиспользуемые возможности из `fastify-plugin`: сделай проектный `src/middleware` или отдельный npm, экспортируй фабрику middleware и вызывай в `mount` — форму обёртки Fastify `register` сохранять не нужно.
 
 ## Ответ и ошибки
 
@@ -328,10 +328,10 @@ router.get('/:id', {
 
 | Экосистема Fastify          | aomex                                |
 | --------------------- | ------------------------------------ |
-| `@fastify/static`     | [статические файлы](/ru/plugins/serve-static) |
-| `@fastify/cors`       | [CORS](/ru/plugins/cors)             |
-| `@fastify/rate-limit` | [rate limit](/ru/plugins/rate-limit)   |
-| `@fastify/compress`   | [сжатие](/ru/plugins/compress)         |
+| `@fastify/static`     | [статические файлы](/ru/web/middleware/serve-static) |
+| `@fastify/cors`       | [CORS](/ru/web/middleware/cors)             |
+| `@fastify/rate-limit` | [rate limit](/ru/web/security/rate-limit)   |
+| `@fastify/compress`   | [сжатие](/ru/web/middleware/compress)         |
 | `@fastify/swagger`    | [генерация OpenAPI](/ru/openapi/) + UI-пакеты |
 
 В `WebApp.mount` следи за порядком: CORS / лог ближе к началу, `routers` — ближе к концу.

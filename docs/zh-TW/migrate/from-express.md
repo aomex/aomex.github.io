@@ -50,7 +50,7 @@ app.listen(3000);
 | --------------------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
 | `express.json()`            | 路由上的 [body()](/zh-TW/web/body)                     | 按介面宣告解析；整站體積上限用 `WebApp` 的 `body.payload.maxSize` |
 | `app.set('trust proxy', …)` | `proxyIP`                                           | 決定 `ctx.request.ip`；生產別用可偽造的 detect 湊合               |
-| `morgan` / 自寫 access log  | [訪問日誌](/zh-TW/plugins/access-log) 等，掛進 `mount` | 順序在 `routers` 前                                               |
+| `morgan` / 自寫 access log  | [訪問日誌](/zh-TW/web/middleware/access-log) 等，掛進 `mount` | 順序在 `routers` 前                                               |
 | 程序收到 SIGTERM 自己收尾   | 應用關停 + 服務 `onDestroy`                         | 見 [Web 應用入口](/zh-TW/web/) · [服務層](/zh-TW/core/service)          |
 
 本地試跑：
@@ -73,7 +73,7 @@ users.get('/', async (req, res) => {
 app.use('/users', users);
 ```
 
-aomex 約定：**一個領域一個 `*.router.ts` 檔案**，匯出 `Router`，再用 `routers('./src/routers')` 掃目錄掛上（測試時可傳例項陣列；只有 `*.router.ts` 會被掃到）：
+aomex 約定：**一個領域一個 `*.router.ts` 檔案**，匯出 `Router`，再用 `routers('./src/routers')` 掃目錄掛上（測試時可傳例項陣列）：
 
 ```typescript
 // src/routers/user.router.ts
@@ -235,7 +235,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -250,10 +250,10 @@ const app = new WebApp({
 });
 ```
 
-一組資源要登入時，用 [`@aomex/auth`](/zh-TW/plugins/auth)（別再掛自研 JWT / 只認自定義頭的 Express 中介軟體）：
+一組資源要登入時，用 [`@aomex/auth`](/zh-TW/web/auth/)（別再掛自研 JWT / 只認自定義頭的 Express 中介軟體）：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -271,7 +271,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -286,7 +286,7 @@ export const router = new Router({
 | `Router({ mount })` | `/admin` 整組要登入（上例）                     |
 | 單條路由的 `mount`  | 本條獨有的 body/query，或 `auth.authorize(...)` |
 
-更多層級、`.skip`、型別合併見 [中介軟體](/zh-TW/core/middleware)。策略說明見 [身份認證](/zh-TW/plugins/auth)。
+更多層級、`.skip`、型別合併見 [中介軟體](/zh-TW/core/middleware)。策略說明見 [身份認證](/zh-TW/web/auth/)。
 
 ::: warning
 不要把 Express 中介軟體原樣 `mount: [expressCors()]` 塞進 aomex——簽名是 `req/res/next`，也沒有 Props 合併。改寫成 `middleware.web`，或在包裝函數里讀 `ctx.request`、調 `ctx.send`。官方 CORS / Helmet / 壓縮等直接裝對應 `@aomex/*` 包。
@@ -339,14 +339,14 @@ Express 4 裡 async 拋錯經常要靠包裝函式或 `express-async-errors`，�
 
 | Express                    | aomex                                |
 | -------------------------- | ------------------------------------ |
-| `express.static('public')` | [靜態檔案](/zh-TW/plugins/serve-static) |
-| `cors` 包                  | [跨域 CORS](/zh-TW/plugins/cors)        |
+| `express.static('public')` | [靜態檔案](/zh-TW/web/middleware/serve-static) |
+| `cors` 包                  | [跨域 CORS](/zh-TW/web/middleware/cors)        |
 
 都掛進 `WebApp.mount`（或需要的 Router），注意與 `routers` 的順序。
 
 ## 和 Console 一起遷
 
-Express 專案裡常有 `scripts/migrate.js`、獨立的 `bin/`。aomex 可以把這些做成 [Console 指令](/zh-TW/console/)，與 Web **共用** `services` / `schemas`，避免兩套校驗與資料訪問。定時任務見 [Cron](/zh-TW/plugins/cron)。
+Express 專案裡常有 `scripts/migrate.js`、獨立的 `bin/`。aomex 可以把這些做成 [Console 指令](/zh-TW/console/)，與 Web **共用** `services` / `schemas`，避免兩套校驗與資料訪問。定時任務見 [Cron](/zh-TW/console/cron)。
 
 ## 接下來
 
@@ -354,5 +354,5 @@ Express 專案裡常有 `scripts/migrate.js`、獨立的 `bin/`。aomex 可以�
 2. [介面路由](/zh-TW/web/router) — prefix、方法級 mount、docs
 3. [驗證器](/zh-TW/validators/) — `rule.*` 怎麼收窄型別
 4. [服務層](/zh-TW/core/service) — 把查庫從 action 挪出去
-5. [身份認證](/zh-TW/plugins/auth) — 替代自研 JWT 中介軟體
+5. [身份認證](/zh-TW/web/auth/) — 替代自研 JWT 中介軟體
 6. 其它框架對照見 [遷移指南總覽](/zh-TW/migrate/)

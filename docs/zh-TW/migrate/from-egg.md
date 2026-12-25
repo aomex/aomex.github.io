@@ -13,7 +13,7 @@ Egg（及同類約定式企業框架）靠目錄約定、`exports` Controller、
 | `config.middleware = ['a','b']`    | `WebApp.mount` / `Router.mount` 陣列              |
 | `ctx.service.user`                 | `import { services }` + `await services.user`     |
 | `ctx.body = …`                     | `ctx.send`                                        |
-| `app/schedule`                     | Console + [Cron](/zh-TW/plugins/cron)                |
+| `app/schedule`                     | Console + [Cron](/zh-TW/console/cron)                |
 | Egg 外掛往 `ctx` 掛能力            | `@aomex/*` 包、專案中介軟體或 Service               |
 
 共性心智見 [遷移指南總覽](/zh-TW/migrate/)。若還沒有 aomex 專案，先走 [快速安裝](/zh-TW/starting/installation)。
@@ -35,9 +35,9 @@ Egg（及同類約定式企業框架）靠目錄約定、`exports` Controller、
 | `app/router.js`            | 各 Router 檔案內的路徑註冊                              |
 | `app/controller/**`        | `src/routers/**`                                        |
 | `app/service/**`           | `src/services/**`                                       |
-| `app/middleware/**`        | `src/middlewares/**`，再掛進 mount                      |
+| `app/middleware/**`        | `src/middleware/**`，再掛進 mount                      |
 | `app/extend/context.js`    | `middleware.web<{…}>` 或 declare module（慎用全域性擴充套件） |
-| `app/schedule/**`          | Console commander + [Cron](/zh-TW/plugins/cron)            |
+| `app/schedule/**`          | Console commander + [Cron](/zh-TW/console/cron)            |
 | `agent.js`                 | 一般不需要；後臺任務走 Console / 獨立程序               |
 
 ## 應用入口與配置
@@ -58,7 +58,7 @@ aomex 要在入口顯式建立應用：
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -80,8 +80,8 @@ app.listen(Number(process.env.PORT) || 3000);
 | `exports.middleware`                 | `mount` 陣列順序（靠前更外層）                     |
 | `exports.proxy`                      | `proxyIP`                                          |
 | `bodyParser.jsonLimit`               | `body.payload.maxSize`                             |
-| `exports.security.csrf`              | [CSRF](/zh-TW/plugins/csrf) 等包，按需掛 mount        |
-| `exports.cors`                       | [CORS](/zh-TW/plugins/cors)                           |
+| `exports.security.csrf`              | [CSRF](/zh-TW/web/security/csrf) 等包，按需掛 mount        |
+| `exports.cors`                       | [CORS](/zh-TW/web/middleware/cors)                           |
 | `config.local.js` / `config.prod.js` | `.env` + 程式碼裡讀 env；見 [環境變數](/zh-TW/core/env) |
 
 完整欄位見 [Web 應用入口](/zh-TW/web/)。
@@ -194,7 +194,7 @@ aomex：順序寫在 `mount` 裡；只對某組 URL 生效的不要塞進全域�
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -210,10 +210,10 @@ new WebApp({
 });
 ```
 
-僅 `/admin` 需要登入時，用 [`@aomex/auth`](/zh-TW/plugins/auth)，不要把 Egg 的 `auth` 中介軟體名原樣搬進 mount：
+僅 `/admin` 需要登入時，用 [`@aomex/auth`](/zh-TW/web/auth/)，不要把 Egg 的 `auth` 中介軟體名原樣搬進 mount：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -231,7 +231,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -240,7 +240,7 @@ export const router = new Router({
 });
 ```
 
-requestId、審計一類非登入中介軟體繼續用 `middleware.web`，見 [中介軟體](/zh-TW/core/middleware)。策略說明見 [身份認證](/zh-TW/plugins/auth)。
+requestId、審計一類非登入中介軟體繼續用 `middleware.web`，見 [中介軟體](/zh-TW/core/middleware)。策略說明見 [身份認證](/zh-TW/web/auth/)。
 
 Egg 的 `match` / `ignore` 對到：拆公開 / 私有 Router，或中介軟體 `.skip((ctx) => …)`（注意 skip 不改 Props 型別）。
 
@@ -348,7 +348,7 @@ router.get('/', {
 | 外掛 `exports.xxx` 進 `ctx`/`app` | `@aomex/*`、專案 middleware、或 Service             |
 | `app/extend/helper.js`            | 普通工具函式 `import`，不必掛 ctx                   |
 | `app/extend/context.js`           | 優先中介軟體 Props；全域性 declare 僅在確有全站欄位時用 |
-| `app/schedule`                    | [Cron](/zh-TW/plugins/cron) 掛在 Console               |
+| `app/schedule`                    | [Cron](/zh-TW/console/cron) 掛在 Console               |
 | `egg-scripts` / 叢集              | [多程序與擴容](/zh-TW/advanced/cluster)                |
 
 指令與 HTTP 可共用同一只 `services` 袋——遷移指令碼、刷快取很適合做成 [Console 指令](/zh-TW/console/)。

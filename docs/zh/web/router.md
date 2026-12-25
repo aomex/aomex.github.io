@@ -4,7 +4,7 @@ outline: deep
 
 # 接口路由
 
-在 `src/routers` 里按领域拆文件，文件名用 `*.router.ts`（目录扫描只认这个后缀），每个文件导出一个 Router，用 get / post 注册 action；在 WebApp 的 mount 里用 `routers('./src/routers')` 一次性挂上。
+在 `src/routers` 里按领域拆文件，文件名用 `*.router.ts`（跟脚手架一致），每个文件导出一个 Router，用 get / post 注册 action；在 WebApp 的 mount 里用 `routers('./src/routers')` 一次性挂上。
 
 ```typescript
 // src/routers/user.router.ts

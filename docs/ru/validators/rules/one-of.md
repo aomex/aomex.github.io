@@ -12,7 +12,8 @@ outline: deep
 import { rule, schema } from '@aomex/common';
 
 export const payMethodSchema = schema({
-  method: rule.oneOf([ // [!code highlight]
+  method: rule.oneOf([
+    // [!code highlight]
     rule.object({
       type: rule.literal('card'),
       last4: rule.string().length(4),
@@ -27,6 +28,7 @@ export const payMethodSchema = schema({
 
 - Выводится как **объединение** типов вывода ветвей.
 - Подправила внутри комбинации сохраняют свои собственные `min`/`match` и т. д.; у комбинатора нет дополнительных API цепочек.
-- Нет семантики уровня комбинатора `default`/`strict`; используйте `optional`/`nullable`/`transform`/`docs` как обычно.
+- Нет семантики уровня комбинатора `default`/`strict`; используйте `optional`/`nullable`/`refine`/`transform`/`docs` как обычно.
+- Если у комбинатора включены `optional` / `default`, и подправило принимает `''` или `null` (например `literal('')`, `nullable()`), значение сохраняется и не считается отсутствующим. См. [Общие цепочки](../chain).
 
 Для общих цепочек см. [Общие цепочки](../chain); см. также [anyOf](./any-of), [allOf](./all-of), [literal](./literal), [object](./object).

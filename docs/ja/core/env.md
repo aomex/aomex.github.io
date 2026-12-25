@@ -6,8 +6,10 @@ outline: deep
 
 `createEnvReader` で Env 表（多くは `process.env`）を束ねる。読むときキーが補完され、必須が欠けていればすぐ例外——あちこちに散らばった `process.env.XXX!` より追いやすい。`@aomex/common` から import するだけで、追加パッケージは不要。
 
+スキャフォールドは環境の読み取りを `src/configs/shared.ts`（と各環境ファイル）に置きます。下は同じ API で 3 通りの読み方を示します：
+
 ```typescript
-// src/env.ts
+// src/configs/shared.ts
 import { createEnvReader } from '@aomex/common';
 
 export const env = createEnvReader(process.env);

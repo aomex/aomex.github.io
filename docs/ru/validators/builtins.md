@@ -4,7 +4,7 @@ outline: deep
 
 # Список валидаторов
 
-Не знаете, какой `rule.xxx()` взять? Начните **по задаче**, затем откройте отдельную страницу для специфичных методов фабрики (`trim`, `min`, `mimeTypes`, …). Почти каждая фабрика поддерживает [Общие цепочки](./chain) (`optional`, `default`, `transform`, …).
+Не знаете, какой `rule.xxx()` взять? Начните **по задаче**, затем откройте отдельную страницу для специфичных методов фабрики (`trim`, `min`, `mimeTypes`, …). Почти каждая фабрика поддерживает [Общие цепочки](./chain) (`optional`, `default`, `refine`, `transform`, …).
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -27,26 +27,26 @@ export const task = schema({
 
 ## Подобрать фабрику по задаче
 
-| Вам нужно…                                  | Начните здесь                                                                                 |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Имя, заметки, поисковые строки              | [`rule.string()`](./rules/string)                                                             |
-| Пагинация, количество, автоинкремент id     | [`rule.int()`](./rules/int)                                                                   |
-| Деньги, коэффициенты (десятичные)           | [`rule.decimal()`](./rules/decimal) или [`rule.number()`](./rules/number)                     |
-| Переключатели, флаги согласия               | [`rule.boolean()`](./rules/boolean)                                                           |
-| Email при регистрации, логин                | [`rule.email()`](./rules/email)                                                               |
-| Callback URL, редиректы                     | [`rule.url()`](./rules/url)                                                                   |
-| Id ресурса (UUID / ULID)                    | [`rule.uuid()`](./rules/uuid) · [`rule.ulid()`](./rules/ulid)                                 |
-| Время действия, бронирование                | [`rule.date()`](./rules/date)                                                                 |
-| Фиксированные enum (роль, статус)           | [`rule.enum()`](./rules/enum) · [`rule.literal()`](./rules/literal)                           |
-| Вложенные JSON-объекты                      | [`rule.object()`](./rules/object) или таблицы полей                                           |
-| Списки тегов, пакеты id                     | [`rule.array()`](./rules/array)                                                               |
-| Позиционно-разнородные массивы (пары, argv) | [`rule.tuple()`](./rules/tuple)                                                               |
-| Конфиг с динамическими ключами              | [`rule.record()`](./rules/record)                                                             |
-| Способы оплаты / формы webhook              | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of)                           |
-| Аватар, вложения multipart                  | [`rule.file()`](./rules/file) + [загрузка файлов](/ru/web/attach)                             |
-| Большие целые, хеши, IP                     | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip) |
-| Поля Buffer / stream                        | [`rule.buffer()`](./rules/buffer) · [`rule.stream()`](./rules/stream)                         |
-| Без ограничений (переходный период)         | [`rule.any()`](./rules/any) (не оставляйте на публичных API)                                  |
+| Вам нужно…                                  | Начните здесь                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Имя, заметки, поисковые строки              | [`rule.string()`](./rules/string)                                                                                 |
+| Пагинация, количество, автоинкремент id     | [`rule.int()`](./rules/int)                                                                                       |
+| Деньги, коэффициенты (десятичные)           | [`rule.decimal()`](./rules/decimal) или [`rule.number()`](./rules/number)                                         |
+| Переключатели, флаги согласия               | [`rule.boolean()`](./rules/boolean)                                                                               |
+| Email при регистрации, логин                | [`rule.email()`](./rules/email)                                                                                   |
+| Callback URL, редиректы                     | [`rule.url()`](./rules/url)                                                                                       |
+| Id ресурса (UUID / ULID)                    | [`rule.uuid()`](./rules/uuid) · [`rule.ulid()`](./rules/ulid)                                                     |
+| Время действия, бронирование                | [`rule.date()`](./rules/date)                                                                                     |
+| Фиксированные enum (роль, статус)           | [`rule.enum()`](./rules/enum) · [`rule.literal()`](./rules/literal)                                               |
+| Вложенные JSON-объекты                      | [`rule.object()`](./rules/object) или таблицы полей                                                               |
+| Списки тегов, пакеты id                     | [`rule.array()`](./rules/array)                                                                                   |
+| Позиционно-разнородные массивы (пары, argv) | [`rule.tuple()`](./rules/tuple)                                                                                   |
+| Конфиг с динамическими ключами              | [`rule.record()`](./rules/record)                                                                                 |
+| Способы оплаты / формы webhook              | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of)                                               |
+| Аватар, вложения multipart                  | [`rule.file()`](./rules/file) + [загрузка файлов](/ru/web/attach)                                                 |
+| Большие целые, хеши, IP                     | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip)                     |
+| Поля Buffer / Uint8Array / stream           | [`rule.buffer()`](./rules/buffer) · [`rule.uint8array()`](./rules/uint8array) · [`rule.stream()`](./rules/stream) |
+| Без ограничений (переходный период)         | [`rule.any()`](./rules/any) (не оставляйте на публичных API)                                                      |
 
 ### Index: factory groups (reference)
 
@@ -56,7 +56,7 @@ export const task = schema({
 
 **Enum и литералы:** [enum](./rules/enum) · [literal](./rules/literal)
 
-**Структура:** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**Структура:** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [uint8array](./rules/uint8array) · [stream](./rules/stream)
 
 **Комбинаторы:** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 

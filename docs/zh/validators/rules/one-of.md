@@ -27,6 +27,7 @@ export const payMethodSchema = schema({
 
 - 推断为各分支输出类型的 **联合**。
 - 组合内子规则仍各自带 min / match 等；本组合无专属链。
-- 无 default / strict 的组合级专属语义；可用 optional / nullable / transform / docs。
+- 无 default / strict 的组合级专属语义；可用 optional / nullable / refine / transform / docs。
+- 组合器开了 optional / default 时，子规则若接受 `''` 或 `null`（例如 `literal('')`、`nullable()`），会保留该值，不会收成缺省。详见 [通用链式](../chain)。
 
 通用链见 [通用链式](../chain)；[anyOf](./any-of)、[allOf](./all-of)、[literal](./literal)、[object](./object)。

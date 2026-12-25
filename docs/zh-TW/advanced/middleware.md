@@ -23,7 +23,7 @@ outline: deep
 目標：每條請求帶上 `traceId`，下游 action 能讀到。
 
 ```typescript
-// src/middleware/trace-id.ts
+// src/middleware/trace-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const traceId = middleware.web<{ // [!code highlight]
@@ -42,7 +42,7 @@ export const traceId = middleware.web<{ // [!code highlight]
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { traceId } from '@/middlewares/trace-id';
+import { traceId } from '@/middleware/trace-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -221,5 +221,5 @@ export const consoleTraceId = middleware.console<{ readonly traceId: string }>({
 ## 相關
 
 - 順序、`.skip()`、`dependsOn`、ctx 合併：[中介軟體](/zh-TW/core/middleware)
-- 現成外掛：[訪問日誌](/zh-TW/plugins/access-log)、[統一入口 Auth](/zh-TW/plugins/auth)
+- 現成外掛：[訪問日誌](/zh-TW/web/middleware/access-log)、[統一入口 Auth](/zh-TW/web/auth/)
 - 生成文件：[生成OpenAPI](/zh-TW/openapi/)

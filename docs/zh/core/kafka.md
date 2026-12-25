@@ -189,7 +189,7 @@ consumer.on(orderShippedTopic, {
 建一条指令，把消费者目录交给 `consume`。目录里导出的 `KafkaConsumer` 会自动合并；同一次 `consume` 里的实例必须是同一个 `groupId`：
 
 ```typescript
-// src/commanders/kafka.commander.ts
+// src/commanders/kafka.cmd.ts
 import { Commander } from '@aomex/console';
 import { services } from '@/services';
 

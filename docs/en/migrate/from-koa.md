@@ -150,7 +150,7 @@ Site-wide example:
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -275,10 +275,10 @@ Success body shapes for docs use [response()](/en/web/response); site-wide `{ co
 
 ## State, sessions, auth
 
-Map `koa-session` and home-grown JWT middleware to [`@aomex/auth`](/en/plugins/auth) (Bearer / Session / JWT / API Key)—do not keep `app.use`-ing a hand-rolled token check:
+Map `koa-session` and home-grown JWT middleware to [`@aomex/auth`](/en/web/auth/) (Bearer / Session / JWT / API Key)—do not keep `app.use`-ing a hand-rolled token check:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -296,7 +296,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]

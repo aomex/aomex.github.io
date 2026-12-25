@@ -6,8 +6,10 @@ outline: deep
 
 Use `createEnvReader` to bind an Env map (usually `process.env`). Keys autocomplete when you read; missing required keys throw—easier to audit than scattered `process.env.XXX!`. Import from `@aomex/common`; no extra package.
 
+The scaffold reads env in `src/configs/shared.ts` (and the per-environment files). The snippets below use the same API:
+
 ```typescript
-// src/env.ts
+// src/configs/shared.ts
 import { createEnvReader } from '@aomex/common';
 
 export const env = createEnvReader(process.env);

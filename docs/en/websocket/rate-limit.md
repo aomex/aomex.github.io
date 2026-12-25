@@ -21,7 +21,7 @@ import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { WebsocketApp, channels } from '@aomex/websocket';
 import { WsTransport } from '@aomex/websocket-ws-transport';
 import { logger } from '@/services/logger.service';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 new WebsocketApp({
   logger,
@@ -74,7 +74,7 @@ Pass the same [`Caching`](/en/core/cache) as HTTP. Even on one instance, key pre
 
 ```typescript
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 // [!code focus:5]
 websocketRateLimit({
@@ -89,6 +89,6 @@ Locally use a memory `Caching` from the composition root; multi-replica should s
 ## Next
 
 - [Abuse](/en/websocket/abuse)
-- [HTTP rate limit](/en/plugins/rate-limit)
+- [HTTP rate limit](/en/web/security/rate-limit)
 - [App entry](/en/websocket/)
 - [Channels](/en/websocket/channel)

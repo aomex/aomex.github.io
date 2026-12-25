@@ -150,7 +150,7 @@ export const withRequestId = middleware.web<{
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -275,10 +275,10 @@ router.get('/:id', {
 
 ## 狀態與會話、鑑權
 
-Koa 裡 `koa-session`、自研 JWT 中介軟體，對到 [`@aomex/auth`](/zh-TW/plugins/auth)（Bearer / Session / JWT / API Key），不要繼續 `app.use` 一套手寫驗 token：
+Koa 裡 `koa-session`、自研 JWT 中介軟體，對到 [`@aomex/auth`](/zh-TW/web/auth/)（Bearer / Session / JWT / API Key），不要繼續 `app.use` 一套手寫驗 token：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -296,7 +296,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]

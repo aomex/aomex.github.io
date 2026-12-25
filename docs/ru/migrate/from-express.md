@@ -50,7 +50,7 @@ app.listen(3000);
 | --------------------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
 | `express.json()`            | [body()](/ru/web/body) на маршруте                     | Парсинг по эндпоинту; лимит размера на весь сайт — `body.payload.maxSize` у `WebApp` |
 | `app.set('trust proxy', …)` | `proxyIP`                                           | Определяет `ctx.request.ip`; в проде не подменяй подделываемым detect               |
-| `morgan` / свой access log  | [access log](/ru/plugins/access-log) и т.п., в `mount` | Порядок — до `routers`                                               |
+| `morgan` / свой access log  | [access log](/ru/web/middleware/access-log) и т.п., в `mount` | Порядок — до `routers`                                               |
 | SIGTERM и своё завершение   | shutdown приложения + `onDestroy` у сервисов                         | См. [вход Web-приложения](/ru/web/) · [сервисный слой](/ru/core/service)          |
 
 Локальный прогон:
@@ -73,7 +73,7 @@ users.get('/', async (req, res) => {
 app.use('/users', users);
 ```
 
-В aomex принято: **один домен — один файл `*.router.ts`**, экспорт `Router`, затем `routers('./src/routers')` сканирует каталог (в тестах можно передать массив инстансов; подхватываются только `*.router.ts`):
+В aomex принято: **один домен — один файл `*.router.ts`**, экспорт `Router`, затем `routers('./src/routers')` сканирует каталог (в тестах можно передать массив инстансов):
 
 ```typescript
 // src/routers/user.router.ts
@@ -235,7 +235,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -250,10 +250,10 @@ const app = new WebApp({
 });
 ```
 
-Если группе ресурсов нужен логин — [`@aomex/auth`](/ru/plugins/auth) (не вешай самописный JWT / Express-middleware, который смотрит только кастомный заголовок):
+Если группе ресурсов нужен логин — [`@aomex/auth`](/ru/web/auth/) (не вешай самописный JWT / Express-middleware, который смотрит только кастомный заголовок):
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -271,7 +271,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -286,7 +286,7 @@ export const router = new Router({
 | `Router({ mount })` | вся группа `/admin` должна быть залогинена (пример выше)                     |
 | `mount` одной маршрута  | свой body/query этой маршрута или `auth.authorize(...)` |
 
-Уровни, `.skip`, слияние типов — [middleware](/ru/core/middleware). Стратегии — [аутентификация](/ru/plugins/auth).
+Уровни, `.skip`, слияние типов — [middleware](/ru/core/middleware). Стратегии — [аутентификация](/ru/web/auth/).
 
 ::: warning
 Не вставляй Express-middleware как есть через `mount: [expressCors()]` в aomex — сигнатура `req/res/next`, без слияния Props. Перепиши в `middleware.web` или в обёртке читай `ctx.request`, вызывай `ctx.send`. Официальные CORS / Helmet / сжатие — ставь соответствующие пакеты `@aomex/*`.
@@ -339,14 +339,14 @@ router.get('/:id', {
 
 | Express                    | aomex                                |
 | -------------------------- | ------------------------------------ |
-| `express.static('public')` | [статические файлы](/ru/plugins/serve-static) |
-| пакет `cors`                  | [CORS](/ru/plugins/cors)        |
+| `express.static('public')` | [статические файлы](/ru/web/middleware/serve-static) |
+| пакет `cors`                  | [CORS](/ru/web/middleware/cors)        |
 
 Вешай в `WebApp.mount` (или нужный Router), следи за порядком относительно `routers`.
 
 ## Вместе с Console
 
-В Express-проектах часто есть `scripts/migrate.js`, отдельные `bin/`. В aomex это можно оформить как [команды Console](/ru/console/), **общие** с Web `services` / `schemas` — без двух наборов валидации и доступа к данным. Расписание — [Cron](/ru/plugins/cron).
+В Express-проектах часто есть `scripts/migrate.js`, отдельные `bin/`. В aomex это можно оформить как [команды Console](/ru/console/), **общие** с Web `services` / `schemas` — без двух наборов валидации и доступа к данным. Расписание — [Cron](/ru/console/cron).
 
 ## Дальше
 
@@ -354,5 +354,5 @@ router.get('/:id', {
 2. [Маршруты API](/ru/web/router) — prefix, mount на уровне метода, docs
 3. [Валидаторы](/ru/validators/) — как `rule.*` сужает типы
 4. [Сервисный слой](/ru/core/service) — вынеси работу с БД из action
-5. [Аутентификация](/ru/plugins/auth) — вместо самописного JWT middleware
+5. [Аутентификация](/ru/web/auth/) — вместо самописного JWT middleware
 6. Сопоставление с другими фреймворками — [обзор миграции](/ru/migrate/)

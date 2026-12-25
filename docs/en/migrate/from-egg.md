@@ -13,7 +13,7 @@ Egg (and similar convention-based enterprise frameworks) organizes apps via dire
 | `config.middleware = ['a','b']`    | `WebApp.mount` / `Router.mount` arrays            |
 | `ctx.service.user`                 | `import { services }` + `await services.user`     |
 | `ctx.body = …`                     | `ctx.send`                                        |
-| `app/schedule`                     | Console + [Cron](/en/plugins/cron)                |
+| `app/schedule`                     | Console + [Cron](/en/console/cron)                |
 | Egg plugins attaching to `ctx`     | `@aomex/*` packages, project middleware, or Service |
 
 Shared mental model: [Migration guide overview](/en/migrate/). If you do not have an aomex project yet, start with [Quick install](/en/starting/installation).
@@ -35,9 +35,9 @@ Shared mental model: [Migration guide overview](/en/migrate/). If you do not hav
 | `app/router.js`            | Path registration inside each Router file                   |
 | `app/controller/**`        | `src/routers/**`                                            |
 | `app/service/**`           | `src/services/**`                                           |
-| `app/middleware/**`        | `src/middlewares/**`, then into mount                       |
+| `app/middleware/**`        | `src/middleware/**`, then into mount                       |
 | `app/extend/context.js`    | `middleware.web<{…}>` or declare module (use global extend sparingly) |
-| `app/schedule/**`          | Console commander + [Cron](/en/plugins/cron)                |
+| `app/schedule/**`          | Console commander + [Cron](/en/console/cron)                |
 | `agent.js`                 | Usually unnecessary; background work via Console / separate process |
 
 ## App entry and config
@@ -58,7 +58,7 @@ aomex creates the app explicitly at the entry:
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -80,8 +80,8 @@ app.listen(Number(process.env.PORT) || 3000);
 | `exports.middleware`                 | `mount` array order (earlier = outer)              |
 | `exports.proxy`                      | `proxyIP`                                          |
 | `bodyParser.jsonLimit`               | `body.payload.maxSize`                             |
-| `exports.security.csrf`              | [CSRF](/en/plugins/csrf) and related packages on mount as needed |
-| `exports.cors`                       | [CORS](/en/plugins/cors)                           |
+| `exports.security.csrf`              | [CSRF](/en/web/security/csrf) and related packages on mount as needed |
+| `exports.cors`                       | [CORS](/en/web/middleware/cors)                           |
 | `config.local.js` / `config.prod.js` | `.env` + reading env in code; see [Environment variables](/en/core/env) |
 
 Full fields: [Web app entry](/en/web/).
@@ -194,7 +194,7 @@ aomex: order lives in `mount`; do not put URL-scoped middleware on the global li
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -210,10 +210,10 @@ new WebApp({
 });
 ```
 
-When only `/admin` needs login, use [`@aomex/auth`](/en/plugins/auth)—do not paste the Egg `auth` middleware name into mount as-is:
+When only `/admin` needs login, use [`@aomex/auth`](/en/web/auth/)—do not paste the Egg `auth` middleware name into mount as-is:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -231,7 +231,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -240,7 +240,7 @@ export const router = new Router({
 });
 ```
 
-Non-login middleware like requestId and audit stay `middleware.web`—see [Middleware](/en/core/middleware). Strategies: [Authentication](/en/plugins/auth).
+Non-login middleware like requestId and audit stay `middleware.web`—see [Middleware](/en/core/middleware). Strategies: [Authentication](/en/web/auth/).
 
 Egg `match` / `ignore` map to: split public / private Routers, or middleware `.skip((ctx) => …)` (note skip does not change Props types).
 
@@ -348,7 +348,7 @@ Reuse across routes via `src/schemas/*.schema.ts`. See [Validators](/en/validato
 | Plugin `exports.xxx` on `ctx`/`app` | `@aomex/*`, project middleware, or Service        |
 | `app/extend/helper.js`            | Ordinary helpers via `import`—no need to hang on ctx |
 | `app/extend/context.js`           | Prefer middleware Props; global declare only for true site-wide fields |
-| `app/schedule`                    | [Cron](/en/plugins/cron) on Console                 |
+| `app/schedule`                    | [Cron](/en/console/cron) on Console                 |
 | `egg-scripts` / cluster           | [Multi-process and scaling](/en/advanced/cluster)   |
 
 Commands and HTTP can share one `services` bag—migration scripts and cache flushes fit well as [Console commands](/en/console/).

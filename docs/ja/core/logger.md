@@ -498,4 +498,4 @@ withBindings はコールバック内で `await next()` を包むこと。さも
 
 - [サービス層](/ja/core/service)
 - [ミドルウェア](/ja/core/middleware)
-- [アクセスログ](/ja/plugins/access-log)（HTTP 1 行と所要時間；レベル別出口と補完）
+- [アクセスログ](/ja/web/middleware/access-log)（HTTP 1 行と所要時間；レベル別出口と補完）

@@ -4,10 +4,10 @@
 
 類名保持 `Caching`、不要改成 `Cache`：避免和 TypeScript DOM / Web Cache API 的全域性 `Cache` 撞名。例項變數推薦叫 `cache`。首次讀寫時懶連線，關停時經內部 `registerLifecycle` 斷開。
 
-`src/cache.ts` **只匯出** `cache` 與 `remember`；登入會話、業務鍵字首等寫在各自 Service 裡，從這裡 `import { cache }`。
+`src/services/cache.service.ts` **只匯出** `cache` 與 `remember`；登入會話、業務鍵字首等寫在各自 Service 裡，從這裡 `import { cache }`。
 
 ```typescript
-// src/cache.ts
+// src/services/cache.service.ts
 import { Caching, createRemember } from '@aomex/cache';
 import { CacheMemoryAdapter } from '@aomex/cache/memory';
 
@@ -20,7 +20,7 @@ export const remember = createRemember(cache);
 外掛側直接傳這份例項：
 
 ```typescript
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 new Abuse({ store: cache, strategies: [/* … */] });
 new AuthSessionStrategy({ store: cache /* … */ });
@@ -38,7 +38,7 @@ new OAuth2Client({ store: cache /* … */ });
 ```typescript
 // src/services/user.service.ts
 import { Service } from '@aomex/common';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 export default class UserService extends Service {
   protected readonly loginTokenKey = cache.key('login-token', 'v1'); // [!code highlight]
@@ -262,7 +262,7 @@ await cache.decrement(quotaKey);
 
 ```typescript
 import { defineAtomicFlow } from '@aomex/cache';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 const takeLock = defineAtomicFlow({
   keys: ['lock'],
@@ -310,7 +310,7 @@ await cache.atomic(
 
 步驟裡還能用 `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`，以及有序集合 `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（限流滑動視窗就靠這套）。只能碰 `keys` 裡宣告過的鍵；返回值必須是字串（物件用 `step.return({ … })`，框架會序列化）。
 
-業務上更常見的是直接用已封裝好的 [請求限速](/zh-TW/plugins/rate-limit)、[嘗試次數限制](/zh-TW/plugins/attempt-limit)、[時段業務額度](/zh-TW/plugins/quota)、[濫用防護](/zh-TW/plugins/abuse)——它們內部已經走 `atomic`。自己拼流程前，先確認單鍵 `setIfNotExists` / `getAndDelete` 夠不夠用。
+業務上更常見的是直接用已封裝好的 [請求限速](/zh-TW/web/security/rate-limit)、[嘗試次數限制](/zh-TW/web/security/attempt-limit)、[時段業務額度](/zh-TW/web/security/quota)、[濫用防護](/zh-TW/web/security/abuse)——它們內部已經走 `atomic`。自己拼流程前，先確認單鍵 `setIfNotExists` / `getAndDelete` 夠不夠用。
 
 ## singleFlight：併發只跑一次
 
@@ -353,7 +353,7 @@ export const remember = createRemember(cache); // [!code highlight]
 
 ```typescript
 import { Service } from '@aomex/common';
-import { remember } from '@/cache';
+import { remember } from '@/services/cache.service';
 
 class ReportService extends Service {
   @remember('1 minute')
@@ -425,7 +425,7 @@ class ConfigService extends Service {
 ## 下一步
 
 - 服務註冊與生命週期：[服務層](/zh-TW/core/service)
-- OAuth `state` 與 `store`：[OAuth2 客戶端](/zh-TW/plugins/oauth2-client)
-- 請求限速 / 嘗試次數 / 時段額度 / 濫用的 `store`：[請求限速](/zh-TW/plugins/rate-limit) · [嘗試次數限制](/zh-TW/plugins/attempt-limit) · [時段業務額度](/zh-TW/plugins/quota) · [濫用防護](/zh-TW/plugins/abuse)
-- 鑑權裡怎麼用 session：[統一入口 Auth](/zh-TW/plugins/auth)
-- Bearer 與 token 策略：[Bearer 策略](/zh-TW/plugins/auth-bearer-strategy)
+- OAuth `state` 與 `store`：[OAuth2 客戶端](/zh-TW/web/auth/oauth2-client)
+- 請求限速 / 嘗試次數 / 時段額度 / 濫用的 `store`：[請求限速](/zh-TW/web/security/rate-limit) · [嘗試次數限制](/zh-TW/web/security/attempt-limit) · [時段業務額度](/zh-TW/web/security/quota) · [濫用防護](/zh-TW/web/security/abuse)
+- 鑑權裡怎麼用 session：[統一入口 Auth](/zh-TW/web/auth/)
+- Bearer 與 token 策略：[Bearer 策略](/zh-TW/web/auth/auth-bearer-strategy)

@@ -115,7 +115,7 @@ These responses write **unchanged**—no wrapper, no forced 200:
 
 Normal json / string / null (including default 404 without explicit send) are wrapped.
 
-With the [ETag](/en/plugins/etag) plugin: once wrapping rewrites the body, the framework **removes the original ETag** so the digest does not still refer to pre-wrap content.
+With the [ETag](/en/web/middleware/etag) plugin: once wrapping rewrites the body, the framework **removes the original ETag** so the digest does not still refer to pre-wrap content.
 
 ## Skipping the envelope
 

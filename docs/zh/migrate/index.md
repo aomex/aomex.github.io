@@ -41,10 +41,16 @@ outline: deep
 src/
   web.ts                 # WebApp 入口（listen）
   cli.ts                 # Console 入口（指令 / Cron）
+  ws.ts                  # WebSocket 入口（选了 websocket 时）
   routers/               # *.router.ts，每个文件一个 Router（对 Controller / 路由模块）
-  schemas/               # 可复用的 query/body 字段表
-  services/              # Service + combineServices
-  middlewares/           # 项目内 middleware.web
+  channels/              # *.channel.ts，每个文件一个 Channel（有 websocket 时）
+  commanders/            # *.cmd.ts，每个文件一个 Commander
+  schemas/               # 可复用的 query/body 字段表，*.schema.ts
+  services/              # *.service.ts + combineServices
+  middleware/            # *.md.ts，再挂进 mount
+  configs/               # 环境配置
+  models/                # *.model.ts（Drizzle / Mongoose）
+  generated/             # Prisma 生成物
 ```
 
 | 旧项目常见位置                               | 建议落到                                           |
@@ -52,10 +58,10 @@ src/
 | `routes/`、`controllers/`、`*.controller.ts` | `src/routers/*.router.ts`                          |
 | DTO / `dto/`、Zod schema、class-validator 类 | `src/schemas/*.schema.ts`（再挂 `query` / `body`） |
 | `services/`、`providers/`                    | `src/services/*.service.ts`                        |
-| 全局 middleware 文件                         | `src/middlewares/`，再挂进 `WebApp.mount`          |
+| 全局 middleware 文件                         | `src/middleware/`，再挂进 `WebApp.mount`          |
 | `config/config.default.js` 里的中间件名单    | `web.ts` 的 `mount` 数组顺序                       |
 
-Prisma / Mongoose 客户端：继续用现有 schema；接入方式见 [Prisma](/zh/plugins/prisma) · [Mongoose](/zh/plugins/mongoose)。不必为了迁框架重写表结构。
+Prisma / Drizzle / Mongoose 客户端：继续用现有 schema；接入方式见 [Prisma](/zh/orm/prisma) · [Drizzle](/zh/orm/drizzle) · [Mongoose](/zh/orm/mongoose)。不必为了迁框架重写表结构。
 
 ## 建议迁移顺序（一步一步）
 
@@ -93,7 +99,7 @@ pnpm start
 
 ### 5. 中间件、鉴权、文档、关停
 
-全站 CORS / 访问日志放 `WebApp.mount`；一组私有 API 用 [`@aomex/auth`](/zh/plugins/auth) 的 `auth.authenticate(...)`（不要手写读 token 的中间件）；需要对外文档时接 OpenAPI。生产再核对 `proxyIP`、`shutdown`、集群——见 [多进程与扩容](/zh/advanced/cluster)。
+全站 CORS / 访问日志放 `WebApp.mount`；一组私有 API 用 [`@aomex/auth`](/zh/web/auth/) 的 `auth.authenticate(...)`（不要手写读 token 的中间件）；需要对外文档时接 OpenAPI。生产再核对 `proxyIP`、`shutdown`、集群——见 [多进程与扩容](/zh/advanced/cluster)。
 
 ## 三类挂载，别挂错层
 
@@ -102,7 +108,7 @@ pnpm start
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -202,7 +208,7 @@ router.get('/users/:id', {
 
 ## 什么通常不用重写
 
-- Prisma / Mongoose 模型与迁移脚本（换接入与生成流程即可）
+- Prisma / Drizzle / Mongoose 模型与迁移脚本（换接入与生成流程即可）
 - 与框架无关的纯函数、领域计算、调用第三方 SDK 的薄封装
 - 前端与移动端客户端（只改 base URL / 错误码约定时再动）
 

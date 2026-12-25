@@ -89,7 +89,7 @@ channel.on('chat.send', {
 });
 ```
 
-Объявление стратегий, `onBanUser` / `blockIP` — как на HTTP. Honeypot путей и накопление статусов — [abuse для Web](/ru/plugins/abuse).
+Объявление стратегий, `onBanUser` / `blockIP` — как на HTTP. Honeypot путей и накопление статусов — [abuse для Web](/ru/web/security/abuse).
 
 ## Дальше
 

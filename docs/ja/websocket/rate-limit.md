@@ -21,7 +21,7 @@ import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { WebsocketApp, channels } from '@aomex/websocket';
 import { WsTransport } from '@aomex/websocket-ws-transport';
 import { logger } from '@/services/logger.service';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 new WebsocketApp({
   logger,
@@ -74,7 +74,7 @@ HTTP 側と同じ [`Caching`](/ja/core/cache) を渡せば足ります。同じ�
 
 ```typescript
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 // [!code focus:5]
 websocketRateLimit({
@@ -89,6 +89,6 @@ websocketRateLimit({
 ## 次のステップ
 
 - [悪用対策](/ja/websocket/abuse)
-- [HTTP リクエストレート制限](/ja/plugins/rate-limit)
+- [HTTP リクエストレート制限](/ja/web/security/rate-limit)
 - [アプリ入口](/ja/websocket/)
 - [イベントルート](/ja/websocket/channel)

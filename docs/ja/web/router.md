@@ -4,7 +4,7 @@ outline: deep
 
 # HTTP ルート
 
-`src/routers` をドメインごとに分割し、ファイル名は `*.router.ts`（ディレクトリ走査はこの接尾辞だけを認識）、各ファイルで 1 つの Router を export。`get` / `post` で action を登録し、`WebApp` の mount で `routers('./src/routers')` を一度に載せます。
+`src/routers` をドメインごとに分割し、ファイル名は `*.router.ts`（スキャフォールドと同じ）、各ファイルで 1 つの Router を export。`get` / `post` で action を登録し、`WebApp` の mount で `routers('./src/routers')` を一度に載せます。
 
 ```typescript
 // src/routers/user.router.ts

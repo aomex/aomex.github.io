@@ -27,6 +27,7 @@ export const payMethodSchema = schema({
 
 - 各ブランチの出力型の **ユニオン** として推論される。
 - 組み合わせ内の子ルールはそれぞれ min / match などを持つ；組み合わせレベルの専用チェーンはない。
-- 組み合わせレベルの default / strict の専用意味はない；optional / nullable / transform / docs は使える。
+- 組み合わせレベルの default / strict の専用意味はない；optional / nullable / refine / transform / docs は使える。
+- 組み合わせに optional / default を付けると、子ルールが `''` や `null` を受ける場合（例：`literal('')`、`nullable()`）その値を残し、欠落にはしない。詳しくは [共通チェーン](../chain)。
 
 共通チェーンは [共通チェーン](../chain)；[anyOf](./any-of)、[allOf](./all-of)、[literal](./literal)、[object](./object)。

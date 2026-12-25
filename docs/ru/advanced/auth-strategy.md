@@ -4,14 +4,14 @@ outline: deep
 
 # Кастомные стратегии аутентификации
 
-[Bearer](/ru/plugins/auth-bearer-strategy), [API Key](/ru/plugins/auth-api-key-strategy), [JWT](/ru/plugins/auth-jwt-strategy) и [Session](/ru/plugins/auth-session-strategy) уже закрывают обычные способы взять credentials. Эта страница — когда готовые стратегии не подходят, но нужно:
+[Bearer](/ru/web/auth/auth-bearer-strategy), [API Key](/ru/web/auth/auth-api-key-strategy), [JWT](/ru/web/auth/auth-jwt-strategy) и [Session](/ru/web/auth/auth-session-strategy) уже закрывают обычные способы взять credentials. Эта страница — когда готовые стратегии не подходят, но нужно:
 
 - один путь через `auth.authenticate` / `authorize`  
 - **401** без входа, **403** без прав  
 - `ctx.auth.<имяСтратегии>.data` в хендлерах  
 - соответствующий security в OpenAPI  
 
-Типичные случаи: заголовки от шлюза, личность из mTLS, своя подпись. Cookie Session — через [Session-стратегию](/ru/plugins/auth-session-strategy), здесь её не переписывайте. Если нужен только `user` на `ctx` без соглашений Auth — обычный middleware; security и ветку «не вошёл» закрываете сами.
+Типичные случаи: заголовки от шлюза, личность из mTLS, своя подпись. Cookie Session — через [Session-стратегию](/ru/web/auth/auth-session-strategy), здесь её не переписывайте. Если нужен только `user` на `ctx` без соглашений Auth — обычный middleware; security и ветку «не вошёл» закрываете сами.
 
 Ниже — **заголовок шлюза** (например `x-user-id`) от нуля до монтирования на маршруты.
 
@@ -155,7 +155,7 @@ protected override openapi(): OpenApiInjector {
 
 ## JWT: асимметрия и ротация ключей (всё ещё плагин)
 
-Кастом решает **как собрать credentials**; алгоритмы JWT и ротация — в [JWT-стратегии](/ru/plugins/auth-jwt-strategy), переписывать не нужно:
+Кастом решает **как собрать credentials**; алгоритмы JWT и ротация — в [JWT-стратегии](/ru/web/auth/auth-jwt-strategy), переписывать не нужно:
 
 ```typescript
 import { AuthJwtStrategy } from '@aomex/auth-jwt-strategy';
@@ -174,6 +174,6 @@ new AuthJwtStrategy({
 
 ## См. также
 
-- Точка входа и готовые стратегии: [Auth](/ru/plugins/auth)
-- Cookie session: [Session-стратегия](/ru/plugins/auth-session-strategy)
+- Точка входа и готовые стратегии: [Auth](/ru/web/auth/)
+- Cookie session: [Session-стратегия](/ru/web/auth/auth-session-strategy)
 - JSON 401 / 403: [Формат ошибок](/ru/web/errors)

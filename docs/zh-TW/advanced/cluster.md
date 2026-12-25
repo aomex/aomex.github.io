@@ -19,7 +19,7 @@ outline: deep
 | **程序 / 副本誰來管** | 上面三選一里選中的那一方：起幾份、掛了拉起、滾動釋出                                                      |
 | **應用入口寫什麼**    | 選了 replicas 或 `pm2-runtime`：**一份程序裡只 `app.listen` 一次**；只有選 `clusterListen` 才改入口包一層 |
 
-記憶體限流、memory 快取、程序內 Map **不會**跨程序共享——多副本時計數與 session 要換 Redis 等外接儲存，見 [限流](/zh-TW/plugins/rate-limit) · [快取](/zh-TW/core/cache)。
+記憶體限流、memory 快取、程序內 Map **不會**跨程序共享——多副本時計數與 session 要換 Redis 等外接儲存，見 [限流](/zh-TW/web/security/rate-limit) · [快取](/zh-TW/core/cache)。
 
 ## 怎麼選
 
@@ -356,5 +356,5 @@ spec:
 ## 下一步
 
 - [應用入口](/zh-TW/web/)：`listen` / `shutdown` / proxyIP
-- [限流](/zh-TW/plugins/rate-limit)：多副本換共享 store
+- [限流](/zh-TW/web/security/rate-limit)：多副本換共享 store
 - [快取](/zh-TW/core/cache)：session 與 Redis 介面卡

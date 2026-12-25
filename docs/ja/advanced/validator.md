@@ -82,6 +82,10 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
   declare public default: (
     value: Validator.ParameterOrFn<T>,
   ) => EmployeeIdValidator<T | Validator.TDefault>;
+  declare public refine: (
+    check: Validator.RefineCheck<T>,
+    message?: Validator.RefineMessage<T>,
+  ) => EmployeeIdValidator<T>;
   declare public transform: <T1>(
     fn: Validator.TransformFn<T, T1>,
   ) => TransformedValidator<T1>;
@@ -219,7 +223,7 @@ protected validateValue(value: unknown, _key: string, label: string) {
 同型の参考：
 
 - [rule.file()](/ja/validators/rules/file)（`@aomex/web`、maxSize など）
-- [Mongoose](/ja/plugins/mongoose) の `rule.mongoObjectId()`
+- [Mongoose](/ja/orm/mongoose) の `rule.mongoObjectId()`
 
 ## 関連
 

@@ -166,7 +166,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -269,10 +269,10 @@ router.get('/:id', {
 
 ## 認証、CORS、レート制限
 
-ログイン検証は [`@aomex/auth`](/ja/plugins/auth)。Hono 自作の bearer / `c.set('user')` をそのまま mount に持ち込まない：
+ログイン検証は [`@aomex/auth`](/ja/web/auth/)。Hono 自作の bearer / `c.set('user')` をそのまま mount に持ち込まない：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -290,7 +290,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -301,8 +301,8 @@ export const router = new Router({
 
 その他のよく使う能力：
 
-- [CORS](/ja/plugins/cors)
-- [レート制限](/ja/plugins/rate-limit)
+- [CORS](/ja/web/middleware/cors)
+- [レート制限](/ja/web/security/rate-limit)
 
 Hono 専用ミドルウェア関数をそのまま aomex の `mount` に入れない——Context の型が違う。
 

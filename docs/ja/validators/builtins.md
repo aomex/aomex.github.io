@@ -4,7 +4,7 @@ outline: deep
 
 # バリデーター一覧
 
-どの rule.xxx() を使うか迷ったら、まず本ページで**タスク別に案内**；ファクトリを決めたら専ページで専用メソッド（trim、min、mimeTypes…）を確認。ほぼすべてのファクトリは [共通チェーン](./chain)（optional、default、transform…）を載せられる。
+どの rule.xxx() を使うか迷ったら、まず本ページで**タスク別に案内**；ファクトリを決めたら専ページで専用メソッド（trim、min、mimeTypes…）を確認。ほぼすべてのファクトリは [共通チェーン](./chain)（optional、default、refine、transform…）を載せられる。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -45,7 +45,7 @@ export const task = schema({
 | 支払い / Webhook 複数形            | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of)                           |
 | アバター、添付 multipart           | [`rule.file()`](./rules/file) + [ファイルアップロード](/ja/web/attach)                        |
 | 大整数、ハッシュ、IP               | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip) |
-| Buffer / ストリーム                | [`rule.buffer()`](./rules/buffer) · [`rule.stream()`](./rules/stream)                         |
+| Buffer / Uint8Array / ストリーム   | [`rule.buffer()`](./rules/buffer) · [`rule.uint8array()`](./rules/uint8array) · [`rule.stream()`](./rules/stream) |
 | どうしても拘束したくない（過渡）   | [`rule.any()`](./rules/any)（外部 API に長期置かない）                                        |
 
 ### 索引：ファクトリグループ（参照用）
@@ -56,7 +56,7 @@ export const task = schema({
 
 **列挙とリテラル：** [enum](./rules/enum) · [literal](./rules/literal)
 
-**構造：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**構造：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [uint8array](./rules/uint8array) · [stream](./rules/stream)
 
 **組み合わせ：** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 

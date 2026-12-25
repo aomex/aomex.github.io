@@ -23,4 +23,4 @@ export const exportSchema = schema({
 - 専用チェーンなし；optional / required は [共通チェーン](../chain) を参照。
 - JSON のデシリアライズ結果に本物のストリームは出ない——HTTP JSON ルートで期待しない。
 
-共通チェーンは [共通チェーン](../chain)；[file](./file)、[buffer](./buffer)、[literal](./literal)。
+共通チェーンは [共通チェーン](../chain)；[file](./file)、[buffer](./buffer)、[uint8array](./uint8array)、[literal](./literal)。

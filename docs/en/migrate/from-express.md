@@ -50,7 +50,7 @@ app.listen(3000);
 | --------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------- |
 | `express.json()`            | Per-route [body()](/en/web/body)                    | Parse per endpoint; site-wide size cap via `WebApp` `body.payload.maxSize` |
 | `app.set('trust proxy', …)` | `proxyIP`                                           | Drives `ctx.request.ip`; do not fake production with forgeable detect   |
-| `morgan` / custom access log| [Access log](/en/plugins/access-log) etc. on `mount`| Order before `routers`                                                  |
+| `morgan` / custom access log| [Access log](/en/web/middleware/access-log) etc. on `mount`| Order before `routers`                                                  |
 | Hand-rolled SIGTERM cleanup | App shutdown + service `onDestroy`                  | See [Web app entry](/en/web/) · [Service layer](/en/core/service)       |
 
 Local run:
@@ -73,7 +73,7 @@ users.get('/', async (req, res) => {
 app.use('/users', users);
 ```
 
-aomex convention: **one domain per `*.router.ts` file**, export a `Router`, then `routers('./src/routers')` scans the directory (tests can pass an instance array; only `*.router.ts` is scanned):
+aomex convention: **one domain per `*.router.ts` file**, export a `Router`, then `routers('./src/routers')` scans the directory (tests can pass an instance array):
 
 ```typescript
 // src/routers/user.router.ts
@@ -235,7 +235,7 @@ Mount site-wide (before `routers`):
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -250,10 +250,10 @@ const app = new WebApp({
 });
 ```
 
-When a resource group needs login, use [`@aomex/auth`](/en/plugins/auth) (do not keep a home-grown JWT / custom-header Express middleware):
+When a resource group needs login, use [`@aomex/auth`](/en/web/auth/) (do not keep a home-grown JWT / custom-header Express middleware):
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -271,7 +271,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -286,7 +286,7 @@ export const router = new Router({
 | `Router({ mount })`     | Whole `/admin` group needs login (example above)              |
 | Per-route `mount`       | Route-only body/query, or `auth.authorize(...)`               |
 
-More on layers, `.skip`, and type merging: [Middleware](/en/core/middleware). Strategies: [Authentication](/en/plugins/auth).
+More on layers, `.skip`, and type merging: [Middleware](/en/core/middleware). Strategies: [Authentication](/en/web/auth/).
 
 ::: warning
 Do not drop Express middleware into aomex as `mount: [expressCors()]`—signatures are `req/res/next` and there is no Props merging. Rewrite as `middleware.web`, or wrap by reading `ctx.request` and calling `ctx.send`. For official CORS / Helmet / compression, install the matching `@aomex/*` packages.
@@ -339,14 +339,14 @@ In Express 4, async throws often need wrappers or `express-async-errors`, or the
 
 | Express                    | aomex                                  |
 | -------------------------- | -------------------------------------- |
-| `express.static('public')` | [Static files](/en/plugins/serve-static) |
-| `cors` package             | [CORS](/en/plugins/cors)               |
+| `express.static('public')` | [Static files](/en/web/middleware/serve-static) |
+| `cors` package             | [CORS](/en/web/middleware/cors)               |
 
 Mount on `WebApp.mount` (or the needed Router); watch order relative to `routers`.
 
 ## Migrate Console alongside
 
-Express repos often have `scripts/migrate.js` and standalone `bin/`. In aomex you can turn those into [Console commands](/en/console/) that **share** `services` / `schemas` with Web—one validation and data-access stack. Schedules: [Cron](/en/plugins/cron).
+Express repos often have `scripts/migrate.js` and standalone `bin/`. In aomex you can turn those into [Console commands](/en/console/) that **share** `services` / `schemas` with Web—one validation and data-access stack. Schedules: [Cron](/en/console/cron).
 
 ## Next steps
 
@@ -354,5 +354,5 @@ Express repos often have `scripts/migrate.js` and standalone `bin/`. In aomex yo
 2. [HTTP routes](/en/web/router) — prefix, method-level mount, docs
 3. [Validators](/en/validators/) — how `rule.*` narrows types
 4. [Service layer](/en/core/service) — move DB access out of actions
-5. [Authentication](/en/plugins/auth) — replace home-grown JWT middleware
+5. [Authentication](/en/web/auth/) — replace home-grown JWT middleware
 6. Other frameworks: [Migration guide overview](/en/migrate/)

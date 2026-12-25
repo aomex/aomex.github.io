@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 Файл входа — в корне или в `src/` (`cli.ts` / `cli.js` и т.п.) с `new ConsoleApp` и `await app.run()`. `@aomex/console` **больше не** публикует глобальный bin `aomex` — используйте подпуть `@aomex/console/bin`: он находит cli-файл и ставит `AOMEX_RUNTIME=cli`.
 
-Добавьте локальный script в `package.json`, после чего можно `pnpm aomex …`. `--config-file` читает корневой `node.config.json`; `.env` подхватится, если есть. Дочерние Cron сначала наследуют эти `execArgv`, затем добавляют свои Node-флаги из [`child`](/ru/plugins/cron#параметры-запуска-child-процесса-child) — CLI-флаги держите в этом одном script:
+Добавьте локальный script в `package.json`, после чего можно `pnpm aomex …`. `--config-file` читает корневой `node.config.json`; `.env` подхватится, если есть. Дочерние Cron сначала наследуют эти `execArgv`, затем добавляют свои Node-флаги из [`child`](/ru/console/cron#параметры-запуска-child-процесса-child) — CLI-флаги держите в этом одном script:
 
 ```json
 {
@@ -84,7 +84,7 @@ await app.exit(code);
 
 Без `code` при успехе **не** перезаписывает уже установленный `process.exitCode` (всё равно `emit('exit', 0)`); при ошибке ставит `1`. `SIGINT` / `SIGTERM` / `beforeExit` идут этим путём без аргумента, чтобы не затереть ваш код ошибки. `exit()` идемпотентен: повторный вызов не гоняет `onDestroy` снова и завершает только один раз.
 
-В тестах достаточно `await app.run(...)` и ассерта кода без `exit` (раннер сам уберёт процесс). Долгоживущий entry (например планировщик [Cron](/ru/plugins/cron)) **не** должен звать `exit` сразу после `run` — иначе сервисы разберут и расписание остановится.
+В тестах достаточно `await app.run(...)` и ассерта кода без `exit` (раннер сам уберёт процесс). Долгоживущий entry (например планировщик [Cron](/ru/console/cron)) **не** должен звать `exit` сразу после `run` — иначе сервисы разберут и расписание остановится.
 
 ::: warning
 **По возможности не** слушайте `exit` только чтобы вызвать `process.exit` — это маскирует незакрытые соединения / таймеры и ломает диагностику зависания. Если процесс висит, сначала чините `onDestroy` / `registerLifecycle`. Грубый приём ниже — только когда нужно принудительно выйти с кодом:
@@ -130,4 +130,4 @@ new ConsoleApp({
 - [маршрутизация команд](/ru/console/commander)
 - [входные параметры](/ru/console/options)
 - [генерация OpenAPI](/ru/openapi/)
-- [Cron](/ru/plugins/cron)
+- [Cron](/ru/console/cron)

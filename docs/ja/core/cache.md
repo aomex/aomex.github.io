@@ -4,10 +4,10 @@
 
 クラス名は `Caching` のまま、`Cache` に変えない — TypeScript DOM / Web Cache API のグローバル `Cache` と衝突を避けます。インスタンス変数は `cache` 推奨。初回読み書きで遅延接続、停止時は内部 `registerLifecycle` で切断。
 
-`src/cache.ts` は **`cache` と `remember` だけ export**；ログイン session、業務キープレフィックスは各 Service に書き、ここから `import { cache }`。
+`src/services/cache.service.ts` は **`cache` と `remember` だけ export**；ログイン session、業務キープレフィックスは各 Service に書き、ここから `import { cache }`。
 
 ```typescript
-// src/cache.ts
+// src/services/cache.service.ts
 import { Caching, createRemember } from '@aomex/cache';
 import { CacheMemoryAdapter } from '@aomex/cache/memory';
 
@@ -20,7 +20,7 @@ export const remember = createRemember(cache);
 プラグイン側はこのインスタンスをそのまま渡します：
 
 ```typescript
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 new Abuse({ store: cache, strategies: [/* … */] });
 new AuthSessionStrategy({ store: cache /* … */ });
@@ -38,7 +38,7 @@ new OAuth2Client({ store: cache /* … */ });
 ```typescript
 // src/services/user.service.ts
 import { Service } from '@aomex/common';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 export default class UserService extends Service {
   protected readonly loginTokenKey = cache.key('login-token', 'v1'); // [!code highlight]
@@ -262,7 +262,7 @@ await cache.decrement(quotaKey);
 
 ```typescript
 import { defineAtomicFlow } from '@aomex/cache';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 const takeLock = defineAtomicFlow({
   keys: ['lock'],
@@ -310,7 +310,7 @@ await cache.atomic(
 
 ステップには `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`、ソート済み集合の `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（スライディング窓のレート制限はこれ）もあります。触れるのは `keys` で宣言したキーだけ；戻り値は文字列必須（オブジェクトは `step.return({ … })` でシリアライズ）。
 
-業務では多くの場合、既にラップされた [リクエストレート制限](/ja/plugins/rate-limit)、[試行回数制限](/ja/plugins/attempt-limit)、[期間業務クォータ](/ja/plugins/quota)、[悪用対策](/ja/plugins/abuse) をそのまま使います——内部で既に `atomic` を使っています。自前で flow を組む前に、単一キーの `setIfNotExists` / `getAndDelete` で足りないか確認してください。
+業務では多くの場合、既にラップされた [リクエストレート制限](/ja/web/security/rate-limit)、[試行回数制限](/ja/web/security/attempt-limit)、[期間業務クォータ](/ja/web/security/quota)、[悪用対策](/ja/web/security/abuse) をそのまま使います——内部で既に `atomic` を使っています。自前で flow を組む前に、単一キーの `setIfNotExists` / `getAndDelete` で足りないか確認してください。
 
 ## singleFlight：並行は 1 回だけ実行
 
@@ -353,7 +353,7 @@ export const remember = createRemember(cache); // [!code highlight]
 
 ```typescript
 import { Service } from '@aomex/common';
-import { remember } from '@/cache';
+import { remember } from '@/services/cache.service';
 
 class ReportService extends Service {
   @remember('1 minute')
@@ -425,7 +425,7 @@ class ConfigService extends Service {
 ## 次のステップ
 
 - サービス登録とライフサイクル：[サービス層](/ja/core/service)
-- OAuth `state` と `store`：[OAuth2 クライアント](/ja/plugins/oauth2-client)
-- レート制限 / 試行回数 / 期間クォータ / 悪用の `store`：[リクエストレート制限](/ja/plugins/rate-limit) · [試行回数制限](/ja/plugins/attempt-limit) · [期間業務クォータ](/ja/plugins/quota) · [悪用対策](/ja/plugins/abuse)
-- 認証での session：[統一 Auth](/ja/plugins/auth)
-- Bearer と token 戦略：[Bearer 戦略](/ja/plugins/auth-bearer-strategy)
+- OAuth `state` と `store`：[OAuth2 クライアント](/ja/web/auth/oauth2-client)
+- レート制限 / 試行回数 / 期間クォータ / 悪用の `store`：[リクエストレート制限](/ja/web/security/rate-limit) · [試行回数制限](/ja/web/security/attempt-limit) · [期間業務クォータ](/ja/web/security/quota) · [悪用対策](/ja/web/security/abuse)
+- 認証での session：[統一 Auth](/ja/web/auth/)
+- Bearer と token 戦略：[Bearer 戦略](/ja/web/auth/auth-bearer-strategy)

@@ -32,6 +32,6 @@ rule.buffer().parseFrom('base64').required();
 rule.buffer().parseFrom('hex', 'base64');
 ```
 
-Чтобы принять шестнадцатеричные строки без создания `Buffer`, используйте [string](./string) + `match` или фиксированную длину [hash](./hash).
+Чтобы принять шестнадцатеричные строки без создания `Buffer`, используйте [string](./string) + `match` или фиксированную длину [hash](./hash). Для общего `Uint8Array`, не только Node `Buffer`, см. [uint8array](./uint8array).
 
-Для общих цепочек см. [Общие цепочки](../chain); см. также [file](./file), [hash](./hash), [string](./string).
+Для общих цепочек см. [Общие цепочки](../chain); см. также [uint8array](./uint8array), [file](./file), [hash](./hash), [string](./string).

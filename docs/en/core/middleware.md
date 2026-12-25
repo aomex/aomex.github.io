@@ -5,6 +5,7 @@ Run logic when a request enters and optionally after the handler finishes, and e
 A middleware is a function: call `await next()` so the request continues; you can run code before and after `next`.
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const withRequestId = middleware.mixin<{
@@ -40,7 +41,7 @@ Multiple middleware mixins merge onto the same `ctx` type. Runtime-only fields w
 ```typescript
 import { WebApp } from '@aomex/web';
 import { routers } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -154,5 +155,5 @@ Prefer built-in query, body, cors, and auth middleware; for OpenAPI / CLI help h
 ## Next steps
 
 - Validation and 422 copy: [Request body](/en/web/body), [Query string](/en/web/query)
-- Auth middleware: [Auth](/en/plugins/auth)
+- Auth middleware: [Auth](/en/web/auth/)
 - OpenAPI / Help hooks: [Custom middleware](/en/advanced/middleware)

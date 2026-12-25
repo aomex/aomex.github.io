@@ -4,7 +4,7 @@ outline: deep
 
 # HTTP-маршруты
 
-В `src/routers` делите по доменам: имя файла — `*.router.ts` (сканирование каталога принимает только этот суффикс), в каждом файле экспортируйте `Router`, регистрируйте action через `get` / `post`; в `mount` `WebApp` — `routers('./src/routers')` одним вызовом.
+В `src/routers` делите по доменам: имя файла — `*.router.ts` (как в скаффолде), в каждом файле экспортируйте `Router`, регистрируйте action через `get` / `post`; в `mount` `WebApp` — `routers('./src/routers')` одним вызовом.
 
 ```typescript
 // src/routers/user.router.ts

@@ -202,7 +202,7 @@ setInterval(async () => {
 При connect фреймворк сам кладёт в комнату `client.id` (push только на это соединение). Бизнес-комнаты (лобби, id заказа) — `join` в Channel, иначе `room('lobby').send` некому.
 
 ```typescript
-// src/routers/order.ts
+// src/routers/order.router.ts
 import { Router } from '@aomex/web';
 import { ws } from '@/ws';
 

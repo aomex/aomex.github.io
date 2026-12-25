@@ -82,6 +82,10 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
   declare public default: (
     value: Validator.ParameterOrFn<T>,
   ) => EmployeeIdValidator<T | Validator.TDefault>;
+  declare public refine: (
+    check: Validator.RefineCheck<T>,
+    message?: Validator.RefineMessage<T>,
+  ) => EmployeeIdValidator<T>;
   declare public transform: <T1>(
     fn: Validator.TransformFn<T, T1>,
   ) => TransformedValidator<T1>;
@@ -219,7 +223,7 @@ When everything lives in one file, order: namespace `Options` → class (`declar
 Same pattern elsewhere:
 
 - [rule.file()](/en/validators/rules/file) (`@aomex/web`, with `maxSize`, etc.)  
-- [Mongoose](/en/plugins/mongoose) `rule.mongoObjectId()`  
+- [Mongoose](/en/orm/mongoose) `rule.mongoObjectId()`  
 
 ## Related
 

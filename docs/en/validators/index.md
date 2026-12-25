@@ -57,8 +57,9 @@ For arbitrary keys, use [rule.record()](./rules/record) explicitly—do not expe
 | Page                                        | When to open it                         |
 | ------------------------------------------- | --------------------------------------- |
 | [Validator list](./builtins)                | Find a specific `rule.xxx`              |
-| [Common chains](./chain)                    | `optional` / `default` / `transform`…   |
+| [Common chains](./chain)                    | `optional` / `default` / `refine` / `transform`… |
 | [schema](./schema)                          | pick / omit / partial                   |
-| [Prisma](/en/plugins/prisma)                | validation from table schema            |
+| [Prisma](/en/orm/prisma)                | validation from table schema            |
+| [Drizzle](/en/orm/drizzle)              | validation from table objects           |
 | [Manual validation](./validate)             | call `validate` in scripts / tests      |
 | [Custom validators](/en/advanced/validator) | when builtins are not enough (advanced) |

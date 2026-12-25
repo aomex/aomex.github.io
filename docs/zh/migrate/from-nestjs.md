@@ -93,7 +93,7 @@ app.listen(3000);
 | `users/users.controller.ts` | `src/routers/user.router.ts`                                 |
 | `users/users.service.ts`    | `src/services/user.service.ts`                               |
 | `users/dto/*.dto.ts`（DTO） | `src/schemas/*.schema.ts`（一对一收；仅用一次可内联 `rule`） |
-| `users/users.guard.ts`      | `src/middlewares/` 或 `@aomex/auth` 策略                     |
+| `users/users.guard.ts`      | `src/middleware/` 或 `@aomex/auth` 策略                     |
 | `main.ts`                   | `src/web.ts`（及 `src/cli.ts`）                              |
 
 一个 Module 里多个 Controller，可以拆成多个 Router 文件，不必 1:1 保留 Module 边界。
@@ -209,7 +209,7 @@ aomex **没有**请求级 DI 容器。做法是：
 2. `combineServices` 登记懒加载工厂
 3. 路由 / 中间件 `import { services } from '@/services'` 再 `await services.user.findAll()`
 
-Nest 的 `PrismaService` **不要**塞进 `combineServices`。脚手架里是模块顶层 `export const prisma`，用 `registerLifecycle` 管连接；业务里直接 `import { prisma } from '@/services/prisma.service.js'`。见 [服务层](/zh/core/service) 的 `registerLifecycle`、[Prisma](/zh/plugins/prisma)。
+Nest 的 `PrismaService` **不要**塞进 `combineServices`。脚手架里是模块顶层 `export const prisma`，用 `registerLifecycle` 管连接；业务里直接 `import { prisma } from '@/services/prisma.service.js'`。见 [服务层](/zh/core/service) 的 `registerLifecycle`、[Prisma](/zh/orm/prisma)。
 
 ```typescript
 // src/services/user.service.ts
@@ -288,10 +288,10 @@ router.post('/', {
 | `MiddlewareConsumer.forRoutes`       | `WebApp.mount` / `Router.mount` 数组顺序                               |
 | `@Public()` 跳过鉴权                 | 拆「公开 Router」；慎用一排 `.skip`（类型仍像已登录）                  |
 
-Guard 对到 [`@aomex/auth`](/zh/plugins/auth)：先建 Auth 实例，再挂 `authenticate`（不要手写读 header 的 `middleware.web` 冒充鉴权）：
+Guard 对到 [`@aomex/auth`](/zh/web/auth/)：先建 Auth 实例，再挂 `authenticate`（不要手写读 header 的 `middleware.web` 冒充鉴权）：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -312,7 +312,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -462,7 +462,7 @@ Nest 里 `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` 与 DTO 平行维护。�
 
 | Nest                                               | aomex                                                        |
 | -------------------------------------------------- | ------------------------------------------------------------ |
-| `@Cron` / ScheduleModule                           | Console + [Cron](/zh/plugins/cron)                           |
+| `@Cron` / ScheduleModule                           | Console + [Cron](/zh/console/cron)                           |
 | 微服务 Transport                                   | 不在本专栏范围；HTTP/WS 见 Web · [WebSocket](/zh/websocket/) |
 | 独立 `NestFactory.createApplicationContext` 跑脚本 | [Console 应用](/zh/console/) + 共用 services                 |
 
@@ -471,6 +471,6 @@ Nest 里 `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` 与 DTO 平行维护。�
 1. [服务层](/zh/core/service) — 替代 Module Provider
 2. [接口路由](/zh/web/router) — 按文件拆 Controller
 3. [schema](/zh/validators/schema) · [验证器](/zh/validators/) — DTO 收成 `*.schema.ts`
-4. [身份认证](/zh/plugins/auth) — 替代 Guard
+4. [身份认证](/zh/web/auth/) — 替代 Guard
 5. [生成 OpenAPI](/zh/openapi/) — 替代 `@nestjs/swagger` 手写装饰器
 6. [迁移指南总览](/zh/migrate/)

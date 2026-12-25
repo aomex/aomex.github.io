@@ -21,6 +21,6 @@ export const exportSchema = schema({
 
 - После проверки сужается до читаемого типа потока (см. `Validator.Infer`).
 - Нет цепочки, специфичной для правил; `optional` / `required` см. [Общие цепочки](../chain).
-— Десериализация JSON никогда не дает реального потока — не ожидайте этого на маршрутах HTTP JSON.
+  — Десериализация JSON никогда не дает реального потока — не ожидайте этого на маршрутах HTTP JSON.
 
-Для общих цепочек см. [Общие цепочки](../chain); см. также [file](./file), [buffer](./buffer), [literal](./literal).
+Для общих цепочек см. [Общие цепочки](../chain); см. также [file](./file), [buffer](./buffer), [uint8array](./uint8array), [literal](./literal).

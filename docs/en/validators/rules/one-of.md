@@ -27,6 +27,7 @@ export const payMethodSchema = schema({
 
 - Infers as a **union** of branch output types.
 - Sub-rules inside the combo keep their own `min` / `match` etc.; the combinator has no extra chain APIs.
-- No combinator-level `default` / `strict` semantics; use `optional` / `nullable` / `transform` / `docs` as usual.
+- No combinator-level `default` / `strict` semantics; use `optional` / `nullable` / `refine` / `transform` / `docs` as usual.
+- When the combinator is `optional` / `default`, if a sub-rule accepts `''` or `null` (for example `literal('')`, `nullable()`), that value is kept and is not treated as missing. See [Common chains](../chain).
 
 For shared chains see [Common chains](../chain); see also [anyOf](./any-of), [allOf](./all-of), [literal](./literal), [object](./object).

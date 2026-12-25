@@ -93,7 +93,7 @@ Full required fields and shutdown: [Web app entry](/en/web/).
 | `users/users.controller.ts` | `src/routers/user.router.ts`                                     |
 | `users/users.service.ts`    | `src/services/user.service.ts`                                   |
 | `users/dto/*.dto.ts` (DTO)  | `src/schemas/*.schema.ts` (1:1 fold; one-offs can inline `rule`) |
-| `users/users.guard.ts`      | `src/middlewares/` or `@aomex/auth` strategies                   |
+| `users/users.guard.ts`      | `src/middleware/` or `@aomex/auth` strategies                   |
 | `main.ts`                   | `src/web.ts` (and `src/cli.ts`)                                  |
 
 Multiple Controllers in one Module can become multiple Router files—you do not have to keep Module boundaries 1:1.
@@ -209,7 +209,7 @@ aomex has **no** request-scoped DI container. Instead:
 2. Register lazy factories with `combineServices`
 3. Routes / middleware `import { services } from '@/services'`, then `await services.user.findAll()`
 
-Do **not** put Nest’s `PrismaService` into `combineServices`. The scaffold uses a module-top `export const prisma` with `registerLifecycle` for connections; business code `import { prisma } from '@/services/prisma.service.js'` directly. See `registerLifecycle` on [Service layer](/en/core/service) and [Prisma](/en/plugins/prisma).
+Do **not** put Nest’s `PrismaService` into `combineServices`. The scaffold uses a module-top `export const prisma` with `registerLifecycle` for connections; business code `import { prisma } from '@/services/prisma.service.js'` directly. See `registerLifecycle` on [Service layer](/en/core/service) and [Prisma](/en/orm/prisma).
 
 ```typescript
 // src/services/user.service.ts
@@ -288,10 +288,10 @@ Keep factories as `() => import('...')`; do not write `async () => UserService` 
 | `MiddlewareConsumer.forRoutes`       | Order of `WebApp.mount` / `Router.mount` arrays                        |
 | `@Public()` skipping auth            | Split a public Router; use `.skip` sparingly (types still look logged-in) |
 
-Map Guards to [`@aomex/auth`](/en/plugins/auth): build an Auth instance, then mount `authenticate` (do not fake auth with a hand-rolled header-reading `middleware.web`):
+Map Guards to [`@aomex/auth`](/en/web/auth/): build an Auth instance, then mount `authenticate` (do not fake auth with a hand-rolled header-reading `middleware.web`):
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -312,7 +312,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -462,7 +462,7 @@ You do not need another Swagger decorator layer per field.
 
 | Nest                                               | aomex                                                        |
 | -------------------------------------------------- | ------------------------------------------------------------ |
-| `@Cron` / ScheduleModule                           | Console + [Cron](/en/plugins/cron)                           |
+| `@Cron` / ScheduleModule                           | Console + [Cron](/en/console/cron)                           |
 | Microservice transports                            | Out of scope here; HTTP/WS: Web · [WebSocket](/en/websocket/) |
 | Standalone `NestFactory.createApplicationContext` scripts | [Console app](/en/console/) + shared services           |
 
@@ -471,6 +471,6 @@ You do not need another Swagger decorator layer per field.
 1. [Service layer](/en/core/service) — replace Module Providers
 2. [HTTP routes](/en/web/router) — split Controllers by file
 3. [schema](/en/validators/schema) · [Validators](/en/validators/) — fold DTOs into `*.schema.ts`
-4. [Authentication](/en/plugins/auth) — replace Guards
+4. [Authentication](/en/web/auth/) — replace Guards
 5. [Generate OpenAPI](/en/openapi/) — replace hand-written `@nestjs/swagger` decorators
 6. [Migration guide overview](/en/migrate/)

@@ -4,14 +4,14 @@ outline: deep
 
 # Custom auth strategies
 
-[Bearer](/en/plugins/auth-bearer-strategy), [API Key](/en/plugins/auth-api-key-strategy), [JWT](/en/plugins/auth-jwt-strategy), and [Session](/en/plugins/auth-session-strategy) already cover common credential shapes. You customize when none of those fit but you still want:
+[Bearer](/en/web/auth/auth-bearer-strategy), [API Key](/en/web/auth/auth-api-key-strategy), [JWT](/en/web/auth/auth-jwt-strategy), and [Session](/en/web/auth/auth-session-strategy) already cover common credential shapes. You customize when none of those fit but you still want:
 
 - One path through `auth.authenticate` / `authorize`  
 - **401** when not logged in, **403** when not allowed  
 - `ctx.auth.<strategyName>.data` in handlers  
 - Matching security in OpenAPI  
 
-Typical cases: gateway-injected headers, identities from mTLS, custom signing. For cookie sessions use the [Session strategy](/en/plugins/auth-session-strategy)—do not reimplement it here. If you only need `user` on `ctx` and do not care about Auth conventions, plain middleware works—but you own security and unauthenticated branches.
+Typical cases: gateway-injected headers, identities from mTLS, custom signing. For cookie sessions use the [Session strategy](/en/web/auth/auth-session-strategy)—do not reimplement it here. If you only need `user` on `ctx` and do not care about Auth conventions, plain middleware works—but you own security and unauthenticated branches.
 
 Below is a **gateway header** (e.g. `x-user-id`) from scratch through mounting on routes.
 
@@ -155,7 +155,7 @@ Header names, cookie names, and security metadata must match how you read creden
 
 ## JWT asymmetric keys and rotation (still use the plugin)
 
-Custom strategies solve **how you collect credentials**; JWT algorithms and rotation stay on the [JWT strategy](/en/plugins/auth-jwt-strategy)—no need to rewrite:
+Custom strategies solve **how you collect credentials**; JWT algorithms and rotation stay on the [JWT strategy](/en/web/auth/auth-jwt-strategy)—no need to rewrite:
 
 ```typescript
 import { AuthJwtStrategy } from '@aomex/auth-jwt-strategy';
@@ -174,6 +174,6 @@ new AuthJwtStrategy({
 
 ## Related
 
-- Entry point and built-in strategies: [Auth](/en/plugins/auth)
-- Cookie session: [Session strategy](/en/plugins/auth-session-strategy)
+- Entry point and built-in strategies: [Auth](/en/web/auth/)
+- Cookie session: [Session strategy](/en/web/auth/auth-session-strategy)
 - 401 / 403 JSON: [Error format](/en/web/errors)

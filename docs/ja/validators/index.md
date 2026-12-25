@@ -57,8 +57,9 @@ rule.any() は動くが、型も OpenAPI も曖昧になる；過渡期なら可
 | ページ                                         | いつ開くか                            |
 | ---------------------------------------------- | ------------------------------------- |
 | [バリデーター一覧](./builtins)                 | 具体的な `rule.xxx` を探す            |
-| [共通チェーン](./chain)                        | `optional` / `default` / `transform`… |
+| [共通チェーン](./chain)                        | `optional` / `default` / `refine` / `transform`… |
 | [schema](./schema)                             | pick / omit / partial                 |
-| [Prisma](/ja/plugins/prisma)                   | テーブルから検証を生成                |
+| [Prisma](/ja/orm/prisma)                   | テーブルから検証を生成                |
+| [Drizzle](/ja/orm/drizzle)                 | テーブルオブジェクトから検証を生成    |
 | [手動バリデーション](./validate)               | スクリプト / 単体テストで `validate`  |
 | [カスタムバリデーター](/ja/advanced/validator) | 組み込みが足りないとき（上級）        |

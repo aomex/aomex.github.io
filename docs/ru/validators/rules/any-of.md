@@ -12,15 +12,19 @@ outline: deep
 import { rule, schema } from '@aomex/common';
 
 export const loginSchema = schema({
-  account: rule.anyOf([ // [!code highlight]
-    rule.email(),
-    rule.string().match(/^@[a-z0-9_-]+$/i),
-  ]).required(),
+  account: rule
+    .anyOf([
+      // [!code highlight]
+      rule.email(),
+      rule.string().match(/^@[a-z0-9_-]+$/i),
+    ])
+    .required(),
 });
 ```
 
 - Подразумевается как **объединение** типов ветвей — шире, чем один `string`.
 - Нет цепочки, специфичной для правил; связывайте каждое подправило отдельно.
 - Вам нужно **ровно одно** совпадение? Используйте [oneOf](./one-of) — перекрытие не удается `oneOf`, но обычно все равно проходит `anyOf`.
+- Если у комбинатора включены `optional` / `default`, и подправило принимает `''` или `null`, значение сохраняется и не считается отсутствующим. См. [Общие цепочки](../chain).
 
 Для общих цепочек см. [Общие цепочки](../chain); см. также [oneOf](./one-of), [allOf](./all-of), [email](./email), [string](./string).

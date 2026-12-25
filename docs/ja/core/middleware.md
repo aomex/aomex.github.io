@@ -5,6 +5,7 @@
 ミドルウェアは 1 本の関数です。`await next()` を忘れないでください — そうして初めてリクエストが下へ進みます。`next` の前後にそれぞれロジックを書けます。
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const withRequestId = middleware.mixin<{
@@ -40,7 +41,7 @@ async (ctx) => { // [!code highlight]
 ```typescript
 import { WebApp } from '@aomex/web';
 import { routers } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -154,5 +155,5 @@ router.get('/me', {
 ## 次のステップ
 
 - 検証と 422 文言：[リクエストボディ](/ja/web/body)、[クエリ文字列](/ja/web/query)
-- 認証ミドルウェア：[統一 Auth](/ja/plugins/auth)
+- 認証ミドルウェア：[統一 Auth](/ja/web/auth/)
 - OpenAPI / Help フック：[カスタムミドルウェア](/ja/advanced/middleware)

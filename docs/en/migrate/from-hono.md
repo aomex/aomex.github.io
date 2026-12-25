@@ -166,7 +166,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -269,10 +269,10 @@ Unified error JSON: [Error format](/en/web/errors).
 
 ## Auth, CORS, rate limit
 
-Login checks use [`@aomex/auth`](/en/plugins/auth)—do not drop a Hono home-grown bearer / `c.set('user')` stack straight into mount:
+Login checks use [`@aomex/auth`](/en/web/auth/)—do not drop a Hono home-grown bearer / `c.set('user')` stack straight into mount:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -290,7 +290,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -301,8 +301,8 @@ export const router = new Router({
 
 Other common capabilities:
 
-- [CORS](/en/plugins/cors)
-- [Rate limit](/en/plugins/rate-limit)
+- [CORS](/en/web/middleware/cors)
+- [Rate limit](/en/web/security/rate-limit)
 
 Do not drop Hono-specific middleware functions straight into aomex `mount`—Context types differ.
 

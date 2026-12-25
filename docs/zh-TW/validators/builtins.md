@@ -4,7 +4,7 @@ outline: deep
 
 # 驗證器列表
 
-不知道用哪個 rule.xxx() 時，先來這頁**按任務指路**；選定工廠後點進專頁看專屬方法（trim、min、mimeTypes…）。所有工廠幾乎都掛 [通用鏈式](./chain)（optional、default、transform…）。
+不知道用哪個 rule.xxx() 時，先來這頁**按任務指路**；選定工廠後點進專頁看專屬方法（trim、min、mimeTypes…）。所有工廠幾乎都掛 [通用鏈式](./chain)（optional、default、refine、transform…）。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -12,7 +12,7 @@ import { rule, schema } from '@aomex/common';
 export const task = schema({
   email: rule.email(),
   page: rule.int().min(1).default(1),
-  avatar: rule.file(), // Web 上传见 @aomex/web
+  avatar: rule.file(), // Web 上傳見 @aomex/web
 });
 ```
 
@@ -44,7 +44,7 @@ export const task = schema({
 | 支付方式 / Webhook 多形態 | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of) |
 | 頭像、附件 multipart | [`rule.file()`](./rules/file) + [檔案上傳](/zh-TW/web/attach) |
 | 大整數、雜湊串、IP | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip) |
-| Buffer / 流式欄位 | [`rule.buffer()`](./rules/buffer) · [`rule.stream()`](./rules/stream) |
+| Buffer / Uint8Array / 流式欄位 | [`rule.buffer()`](./rules/buffer) · [`rule.uint8array()`](./rules/uint8array) · [`rule.stream()`](./rules/stream) |
 | 實在不想約束（過渡） | [`rule.any()`](./rules/any)（別長期留在對外 API） |
 
 ### 索引：工廠分組（備查）
@@ -55,7 +55,7 @@ export const task = schema({
 
 **列舉與字面量：** [enum](./rules/enum) · [literal](./rules/literal)
 
-**結構：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**結構：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [uint8array](./rules/uint8array) · [stream](./rules/stream)
 
 **組合：** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 

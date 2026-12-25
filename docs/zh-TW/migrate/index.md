@@ -41,10 +41,16 @@ outline: deep
 src/
   web.ts                 # WebApp 入口（listen）
   cli.ts                 # Console 入口（指令 / Cron）
-  routers/               # *.router.ts，每个文件一个 Router（对 Controller / 路由模块）
-  schemas/               # 可复用的 query/body 字段表
-  services/              # Service + combineServices
-  middlewares/           # 项目内 middleware.web
+  ws.ts                  # WebSocket 入口（選了 websocket 時）
+  routers/               # *.router.ts，每個檔案一個 Router（對 Controller / 路由模組）
+  channels/              # *.channel.ts，每個檔案一個 Channel（有 websocket 時）
+  commanders/            # *.cmd.ts，每個檔案一個 Commander
+  schemas/               # 可複用的 query/body 欄位表，*.schema.ts
+  services/              # *.service.ts + combineServices
+  middleware/            # *.md.ts，再掛進 mount
+  configs/               # 環境設定
+  models/                # *.model.ts（Drizzle / Mongoose）
+  generated/             # Prisma 生成物
 ```
 
 | 舊專案常見位置                               | 建議落到                                           |
@@ -52,10 +58,10 @@ src/
 | `routes/`、`controllers/`、`*.controller.ts` | `src/routers/*.router.ts`                          |
 | DTO / `dto/`、Zod schema、class-validator 類 | `src/schemas/*.schema.ts`（再掛 `query` / `body`） |
 | `services/`、`providers/`                    | `src/services/*.service.ts`                        |
-| 全域性 middleware 檔案                         | `src/middlewares/`，再掛進 `WebApp.mount`          |
+| 全域性 middleware 檔案                         | `src/middleware/`，再掛進 `WebApp.mount`          |
 | `config/config.default.js` 裡的中介軟體名單    | `web.ts` 的 `mount` 陣列順序                       |
 
-Prisma / Mongoose 客戶端：繼續用現有 schema；接入方式見 [Prisma](/zh-TW/plugins/prisma) · [Mongoose](/zh-TW/plugins/mongoose)。不必為了遷框架重寫表結構。
+Prisma / Drizzle / Mongoose 客戶端：繼續用現有 schema；接入方式見 [Prisma](/zh-TW/orm/prisma) · [Drizzle](/zh-TW/orm/drizzle) · [Mongoose](/zh-TW/orm/mongoose)。不必為了遷框架重寫表結構。
 
 ## 建議遷移順序（一步一步）
 
@@ -93,7 +99,7 @@ pnpm start
 
 ### 5. 中介軟體、鑑權、文件、關停
 
-全站 CORS / 訪問日誌放 `WebApp.mount`；一組私有 API 用 [`@aomex/auth`](/zh-TW/plugins/auth) 的 `auth.authenticate(...)`（不要手寫讀 token 的中介軟體）；需要對外文件時接 OpenAPI。生產再核對 `proxyIP`、`shutdown`、叢集——見 [多程序與擴容](/zh-TW/advanced/cluster)。
+全站 CORS / 訪問日誌放 `WebApp.mount`；一組私有 API 用 [`@aomex/auth`](/zh-TW/web/auth/) 的 `auth.authenticate(...)`（不要手寫讀 token 的中介軟體）；需要對外文件時接 OpenAPI。生產再核對 `proxyIP`、`shutdown`、叢集——見 [多程序與擴容](/zh-TW/advanced/cluster)。
 
 ## 三類掛載，別掛錯層
 
@@ -102,7 +108,7 @@ pnpm start
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -113,7 +119,7 @@ const app = new WebApp({
     // [!code focus:4]
     cors(), // 全站
     withRequestId, // 全站
-    routers('./src/routers'), // 路由入口，一般靠后
+    routers('./src/routers'), // 路由入口，一般靠後
   ],
 });
 ```
@@ -165,7 +171,7 @@ router.post('/', {
 });
 ```
 
-配錯時：校驗失敗是 **422**；JSON 包過大可能是 **413**（應用級 `body.payload.maxSize`）。見 [查詢字串](/zh-TW/web/query) · [請求實體](/zh-TW/web/body)。
+配錯時：欄位校驗失敗是 **422**；JSON 包過大可能是 **413**（應用級 `body.payload.maxSize`）。見 [查詢字串](/zh-TW/web/query) · [請求實體](/zh-TW/web/body)。
 
 ## 響應與錯誤：顯式寫出
 
@@ -183,7 +189,7 @@ router.get('/users/:id', {
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, '使用者不存在');
     }
     ctx.send(user);
   },
@@ -202,7 +208,7 @@ router.get('/users/:id', {
 
 ## 什麼通常不用重寫
 
-- Prisma / Mongoose 模型與遷移指令碼（換接入與生成流程即可）
+- Prisma / Drizzle / Mongoose 模型與遷移指令碼（換接入與生成流程即可）
 - 與框架無關的純函式、領域計算、呼叫第三方 SDK 的薄封裝
 - 前端與移動端客戶端（只改 base URL / 錯誤碼約定時再動）
 

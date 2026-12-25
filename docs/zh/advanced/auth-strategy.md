@@ -4,14 +4,14 @@ outline: deep
 
 # 自定义鉴权策略
 
-[Bearer](/zh/plugins/auth-bearer-strategy)、[API Key](/zh/plugins/auth-api-key-strategy)、[JWT](/zh/plugins/auth-jwt-strategy)、[Session](/zh/plugins/auth-session-strategy) 已经覆盖常见取证方式。到本页动手，通常是套不上现成策略，但仍希望：
+[Bearer](/zh/web/auth/auth-bearer-strategy)、[API Key](/zh/web/auth/auth-api-key-strategy)、[JWT](/zh/web/auth/auth-jwt-strategy)、[Session](/zh/web/auth/auth-session-strategy) 已经覆盖常见取证方式。到本页动手，通常是套不上现成策略，但仍希望：
 
 - 统一走 `auth.authenticate` / `authorize`  
 - 未登录 **401**、无权限 **403**  
 - 业务里用 `ctx.auth.策略名.data`  
 - OpenAPI 里有对应的 security  
 
-典型场景：网关注入的自定义头、mTLS 摘下的身份、自研签名。Cookie Session 请直接用 [Session 策略](/zh/plugins/auth-session-strategy)，不必在本页重写。若只是往 `ctx` 挂 user、不在乎 Auth 约定，普通中间件也能跑——但 security 与未登录分支要自己兜全。
+典型场景：网关注入的自定义头、mTLS 摘下的身份、自研签名。Cookie Session 请直接用 [Session 策略](/zh/web/auth/auth-session-strategy)，不必在本页重写。若只是往 `ctx` 挂 user、不在乎 Auth 约定，普通中间件也能跑——但 security 与未登录分支要自己兜全。
 
 下面用 **网关头**（如 `x-user-id`）从头做到挂上路由。
 
@@ -155,7 +155,7 @@ protected override openapi(): OpenApiInjector {
 
 ## JWT 非对称与密钥轮换（仍用插件）
 
-自定义策略解决的是「取证方式」；JWT 算法 / 轮换仍优先配 [JWT 策略](/zh/plugins/auth-jwt-strategy)，不必重写一套：
+自定义策略解决的是「取证方式」；JWT 算法 / 轮换仍优先配 [JWT 策略](/zh/web/auth/auth-jwt-strategy)，不必重写一套：
 
 ```typescript
 import { AuthJwtStrategy } from '@aomex/auth-jwt-strategy';
@@ -174,6 +174,6 @@ new AuthJwtStrategy({
 
 ## 相关
 
-- 统一入口与现成策略：[身份认证](/zh/plugins/auth)
-- Cookie Session：[Session 策略](/zh/plugins/auth-session-strategy)
+- 统一入口与现成策略：[身份认证](/zh/web/auth/)
+- Cookie Session：[Session 策略](/zh/web/auth/auth-session-strategy)
 - 401 / 403 JSON：[错误格式](/zh/web/errors)

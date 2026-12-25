@@ -219,13 +219,13 @@ Fastify の `schema.response` は [response()](/ja/web/response) へ：`ctx.send
 | `preParsing` / `preValidation` | だいたい `body()`/`query()` で足りる；さらに分けることは少ない |
 | `preHandler`（認証、ユーザー代入） | ルート / Router の `mount`                      |
 | `preSerialization` / `onSend`  | `await next()` のあと、または envelope            |
-| `onResponse`                   | アクセスログなど；[アクセスログ](/ja/plugins/access-log) |
+| `onResponse`                   | アクセスログなど；[アクセスログ](/ja/web/middleware/access-log) |
 | `onError` / `setErrorHandler`  | [formatError](/ja/web/errors)                     |
 
-`preHandler` でログイン検証するときは [`@aomex/auth`](/ja/plugins/auth)。`authorization` / 独自ロールヘッダを手書きで読まない：
+`preHandler` でログイン検証するときは [`@aomex/auth`](/ja/web/auth/)。`authorization` / 独自ロールヘッダを手書きで読まない：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -244,7 +244,7 @@ export const auth = new Auth({
 ```typescript
 // src/routers/admin.router.ts
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -259,7 +259,7 @@ router.get('/stats', {
 });
 ```
 
-戦略と `authorize` は [認証](/ja/plugins/auth) · [Bearer ストラテジー](/ja/plugins/auth-bearer-strategy)。
+戦略と `authorize` は [認証](/ja/web/auth/) · [Bearer ストラテジー](/ja/web/auth/auth-bearer-strategy)。
 
 ## プラグインと decorate
 
@@ -291,7 +291,7 @@ export const withRequestId = middleware.web<{
 });
 ```
 
-`fastify-plugin` で包んだ再利用能力：プロジェクト内 `src/middlewares` か独立 npm にし、ミドルウェア工場を export して `mount` で呼ぶ——Fastify の `register` 形を残す必要はない。
+`fastify-plugin` で包んだ再利用能力：プロジェクト内 `src/middleware` か独立 npm にし、ミドルウェア工場を export して `mount` で呼ぶ——Fastify の `register` 形を残す必要はない。
 
 ## レスポンスとエラー
 
@@ -328,10 +328,10 @@ router.get('/:id', {
 
 | Fastify エコシステム  | aomex                                |
 | --------------------- | ------------------------------------ |
-| `@fastify/static`     | [静的ファイル](/ja/plugins/serve-static) |
-| `@fastify/cors`       | [CORS](/ja/plugins/cors)             |
-| `@fastify/rate-limit` | [レート制限](/ja/plugins/rate-limit) |
-| `@fastify/compress`   | [Compress](/ja/plugins/compress)     |
+| `@fastify/static`     | [静的ファイル](/ja/web/middleware/serve-static) |
+| `@fastify/cors`       | [CORS](/ja/web/middleware/cors)             |
+| `@fastify/rate-limit` | [レート制限](/ja/web/security/rate-limit) |
+| `@fastify/compress`   | [Compress](/ja/web/middleware/compress)     |
 | `@fastify/swagger`    | [OpenAPI を生成](/ja/openapi/) + UI パッケージ |
 
 `WebApp.mount` に掛けるとき順に注意：CORS / ログは手前、`routers` は後ろ。

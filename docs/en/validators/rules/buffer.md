@@ -32,6 +32,6 @@ rule.buffer().parseFrom('base64').required();
 rule.buffer().parseFrom('hex', 'base64');
 ```
 
-To accept hex-looking strings without producing a `Buffer`, use [string](./string) + `match` or fixed-length [hash](./hash).
+To accept hex-looking strings without producing a `Buffer`, use [string](./string) + `match` or fixed-length [hash](./hash). For a generic `Uint8Array` that is not limited to Node `Buffer`, use [uint8array](./uint8array).
 
-For shared chains see [Common chains](../chain); see also [file](./file), [hash](./hash), [string](./string).
+For shared chains see [Common chains](../chain); see also [uint8array](./uint8array), [file](./file), [hash](./hash), [string](./string).

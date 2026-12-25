@@ -129,10 +129,10 @@ router.get('/events', {
 
 `content` должен быть **непустым объектом** (массивы и `{}` запрещены); если форму событий не ограничиваете — просто не передавайте `content`, сообщения остаются свободными. OpenAPI пишет карту как `itemSchema` у `text/event-stream` (несколько событий — `oneOf`, у каждого `event` const). На том же маршруте можно повесить 403 и т.п. — в типах будут `sse` + `throw`, без `send`.
 
-Compress обычно пропускает `text/event-stream`, см. [Compress](/ru/plugins/compress). EventSource только GET; cookie cross-site требуют настроенный [CORS](/ru/plugins/cors).
+Compress обычно пропускает `text/event-stream`, см. [Compress](/ru/web/middleware/compress). EventSource только GET; cookie cross-site требуют настроенный [CORS](/ru/web/middleware/cors).
 
 ## Дальше
 
 - [Ограничение ответа](/ru/web/response) (обычный JSON vs карта событий SSE)
 - [Обзор ввода/вывода](/ru/web/) (вешать вместе с другими Web middleware)
-- [Compress](/ru/plugins/compress) (не сжимать поток событий)
+- [Compress](/ru/web/middleware/compress) (не сжимать поток событий)

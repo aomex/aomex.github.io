@@ -150,7 +150,7 @@ export const withRequestId = middleware.web<{
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -275,10 +275,10 @@ router.get('/:id', {
 
 ## Состояние, сессии, auth
 
-`koa-session` и самописный JWT в Koa сопоставляй с [`@aomex/auth`](/ru/plugins/auth) (Bearer / Session / JWT / API Key), не продолжай `app.use` самописной проверки token:
+`koa-session` и самописный JWT в Koa сопоставляй с [`@aomex/auth`](/ru/web/auth/) (Bearer / Session / JWT / API Key), не продолжай `app.use` самописной проверки token:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -296,7 +296,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]

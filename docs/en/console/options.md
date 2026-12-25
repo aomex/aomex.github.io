@@ -120,4 +120,4 @@ In prod / CI, cron-injected args use the same option names as manual scripts. Lo
 
 - Command layout: [Command routing](/en/console/commander)
 - Rule chains: [Common chains](/en/validators/chain), [Validators overview](/en/validators/)
-- Scheduled args: [Cron](/en/plugins/cron)
+- Scheduled args: [Cron](/en/console/cron)

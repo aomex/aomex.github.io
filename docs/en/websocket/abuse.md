@@ -89,7 +89,7 @@ channel.on('chat.send', {
 });
 ```
 
-How to declare strategies and APIs like `onBanUser` / `blockIP` matches the HTTP side; path honeypots and status tallies live under Web in [Abuse protection](/en/plugins/abuse).
+How to declare strategies and APIs like `onBanUser` / `blockIP` matches the HTTP side; path honeypots and status tallies live under Web in [Abuse protection](/en/web/security/abuse).
 
 ## Next
 

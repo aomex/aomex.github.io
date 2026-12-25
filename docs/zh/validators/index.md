@@ -56,8 +56,9 @@ rule.any() 能跑，但类型和 OpenAPI 都会糊；过渡用可以，尽量少
 | 篇目 | 什么时候点开 |
 | --- | --- |
 | [验证器列表](./builtins) | 找具体 `rule.xxx` |
-| [通用链式](./chain) | `optional` / `default` / `transform`… |
+| [通用链式](./chain) | `optional` / `default` / `refine` / `transform`… |
 | [schema](./schema) | pick / omit / partial |
-| [Prisma](/zh/plugins/prisma) | 从表结构生成校验 |
+| [Prisma](/zh/orm/prisma) | 从表结构生成校验 |
+| [Drizzle](/zh/orm/drizzle) | 从表对象生成校验 |
 | [手动校验](./validate) | 脚本 / 单测里直接调 `validate` |
 | [自定义验证器](/zh/advanced/validator) | 内置不够时再来（高级） |

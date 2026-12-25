@@ -5,6 +5,7 @@
 中介軟體就是一個函式：記得 await next()，請求才會繼續往下走；你可以在呼叫 next 前後各寫一段邏輯。
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const withRequestId = middleware.mixin<{
@@ -40,7 +41,7 @@ async (ctx) => { // [!code highlight]
 ```typescript
 import { WebApp } from '@aomex/web';
 import { routers } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -154,5 +155,5 @@ router.get('/me', {
 ## 下一步
 
 - 校驗與 422 文案：[請求實體](/zh-TW/web/body)、[查詢字串](/zh-TW/web/query)
-- 鑑權中介軟體：[統一入口 Auth](/zh-TW/plugins/auth)
+- 鑑權中介軟體：[統一入口 Auth](/zh-TW/web/auth/)
 - OpenAPI / Help 鉤子：[自定義中介軟體](/zh-TW/advanced/middleware)

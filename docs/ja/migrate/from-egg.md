@@ -13,7 +13,7 @@ Egg（および同類の規約型エンタープライズフレームワーク�
 | `config.middleware = ['a','b']`    | `WebApp.mount` / `Router.mount` 配列              |
 | `ctx.service.user`                 | `import { services }` + `await services.user`     |
 | `ctx.body = …`                     | `ctx.send`                                        |
-| `app/schedule`                     | Console + [Cron](/ja/plugins/cron)                |
+| `app/schedule`                     | Console + [Cron](/ja/console/cron)                |
 | Egg プラグインが `ctx` に能力を載せる | `@aomex/*` パッケージ、プロジェクトミドルウェア、または Service |
 
 共通の心構えは [移行ガイド概要](/ja/migrate/)。まだ aomex プロジェクトがなければ先に [クイックインストール](/ja/starting/installation)。
@@ -35,9 +35,9 @@ Egg（および同類の規約型エンタープライズフレームワーク�
 | `app/router.js`            | 各 Router ファイル内のパス登録                          |
 | `app/controller/**`        | `src/routers/**`                                        |
 | `app/service/**`           | `src/services/**`                                       |
-| `app/middleware/**`        | `src/middlewares/**`、さらに mount へ                   |
+| `app/middleware/**`        | `src/middleware/**`、さらに mount へ                   |
 | `app/extend/context.js`    | `middleware.web<{…}>` または declare module（グローバル拡張は慎重に） |
-| `app/schedule/**`          | Console commander + [Cron](/ja/plugins/cron)            |
+| `app/schedule/**`          | Console commander + [Cron](/ja/console/cron)            |
 | `agent.js`                 | だいたい不要；バックグラウンドは Console / 独立プロセス |
 
 ## アプリケーション入口と設定
@@ -58,7 +58,7 @@ aomex は入口で明示的にアプリを作る：
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -80,8 +80,8 @@ app.listen(Number(process.env.PORT) || 3000);
 | `exports.middleware`                 | `mount` 配列順（手前ほど外側）                     |
 | `exports.proxy`                      | `proxyIP`                                          |
 | `bodyParser.jsonLimit`               | `body.payload.maxSize`                             |
-| `exports.security.csrf`              | [CSRF](/ja/plugins/csrf) など、必要に応じて mount へ |
-| `exports.cors`                       | [CORS](/ja/plugins/cors)                           |
+| `exports.security.csrf`              | [CSRF](/ja/web/security/csrf) など、必要に応じて mount へ |
+| `exports.cors`                       | [CORS](/ja/web/middleware/cors)                           |
 | `config.local.js` / `config.prod.js` | `.env` + コードで env を読む；[環境変数](/ja/core/env) |
 
 フィールド全体は [Web アプリケーション入口](/ja/web/)。
@@ -194,7 +194,7 @@ aomex：順は `mount` に書く；特定 URL 群だけに効かせるものは�
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -210,10 +210,10 @@ new WebApp({
 });
 ```
 
-`/admin` だけログインが要るときは [`@aomex/auth`](/ja/plugins/auth)。Egg の `auth` ミドルウェア名をそのまま mount に持ち込まない：
+`/admin` だけログインが要るときは [`@aomex/auth`](/ja/web/auth/)。Egg の `auth` ミドルウェア名をそのまま mount に持ち込まない：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -231,7 +231,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -240,7 +240,7 @@ export const router = new Router({
 });
 ```
 
-requestId、監査など非ログイン系は続けて `middleware.web`——[ミドルウェア](/ja/core/middleware)。戦略は [認証](/ja/plugins/auth)。
+requestId、監査など非ログイン系は続けて `middleware.web`——[ミドルウェア](/ja/core/middleware)。戦略は [認証](/ja/web/auth/)。
 
 Egg の `match` / `ignore` は：公開 / 私有 Router の分割、またはミドルウェア `.skip((ctx) => …)`（skip は Props 型を変えない点に注意）。
 
@@ -348,7 +348,7 @@ router.get('/', {
 | プラグイン `exports.xxx` が `ctx`/`app` へ | `@aomex/*`、プロジェクト middleware、または Service |
 | `app/extend/helper.js`            | 普通のユーティリティを `import`；ctx に載せる必要はない |
 | `app/extend/context.js`           | 優先してミドルウェア Props；グローバル declare は本当にサイト全体フィールドがあるときだけ |
-| `app/schedule`                    | [Cron](/ja/plugins/cron) を Console に掛ける        |
+| `app/schedule`                    | [Cron](/ja/console/cron) を Console に掛ける        |
 | `egg-scripts` / クラスタ          | [マルチプロセスとスケールアウト](/ja/advanced/cluster) |
 
 コマンドと HTTP は同じ `services` 袋を共有できる——移行スクリプトやキャッシュ掃除は [Console コマンド](/ja/console/) に向く。

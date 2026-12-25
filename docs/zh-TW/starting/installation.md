@@ -21,7 +21,7 @@ cd <project>
 pnpm start   # 或 yarn start / npm start
 ```
 
-生成專案根目錄含 `AGENTS.md` → `aomex-skill.md`，供 AI 按約定擴充套件程式碼。
+生成專案根目錄含 `AGENTS.md` → `aomex.md`，供 AI 按約定擴充套件程式碼。
 
 起來之後瀏覽器打一下健康檢查或首頁（埠看模板的 PORT）。終端側（`package.json` 裡 `aomex` 指令碼指向 `@aomex/console/bin`，見 [Console 應用入口](/zh-TW/console/)）：
 
@@ -38,8 +38,8 @@ pnpm aomex -h
 | `--project`             | 專案目錄名                                                               | `--project=my-api`                                |
 | `--node`                | Node 版本（不傳則互動選擇 LTS，≥26.13.0）                                | `--node=26.13.0`                                  |
 | `--pm`                  | 包管理器（預設跟 create 命令走）                                         | `--pm=pnpm` \| `yarn` \| `npm`                    |
-| `--orm`                 | ORM                                                                      | `--orm=prisma` \| `mongoose` \| `none`            |
-| `--db`                  | Prisma 資料庫（僅 `--orm=prisma`）                                       | `--db=mysql` \| `postgresql` \| …                 |
+| `--orm`                 | ORM                                                                      | `--orm=prisma` \| `drizzle` \| `mongoose` \| `none` |
+| `--db`                  | 資料庫（`--orm=prisma` 或 `--orm=drizzle`；Drizzle 僅 mysql / postgresql / sqlite） | `--db=mysql` \| `postgresql` \| …                 |
 | `--auth`                | 認證策略，逗號多選；`none` 表示無                                        | `--auth=bearer,jwt` \| `--auth=none`              |
 | `--web-plugins`         | 可選 Web 中介軟體（`cors` / `etag` / `helmet` / `response-time` 始終安裝） | `--web-plugins=access-log,async-trace`            |
 | `--docs`                | 文件 UI                                                                  | `--docs=swagger` \| `redoc` \| `scalar` \| `none` |
@@ -72,23 +72,31 @@ pnpm create aomex -- \
 
 ## 目錄結構
 
-腳手架大概長這樣（版本不同會微調）。先抓住三條線：`src/web.ts` 起 HTTP，`src/cli.ts` 起終端 / Cron / OpenAPI 落盤，`src/routers/` 與 `src/commanders/` 各寫介面與指令；鑑權、錯誤格式、訪問日誌等可複用中介軟體放 `src/middleware/`，查庫、快取放進 `src/services/`，**兩邊共用**。
+腳手架大概長這樣（版本不同會微調）。先抓住三條線：`src/web.ts` 起 HTTP，`src/cli.ts` 起終端 / Cron / OpenAPI 落盤，`src/routers/` 與 `src/commanders/` 各寫介面與指令；鑑權、錯誤格式、訪問日誌等可複用中介軟體放 `src/middleware/`，查庫、快取放進 `src/services/`，**兩邊共用**。選了 WebSocket 時還會有 `src/ws.ts` 和 `src/channels/`。
 
 | 檔案 / 目錄       | 你改它做什麼                                                                      |
 | ----------------- | --------------------------------------------------------------------------------- |
 | `src/web.ts`      | 起 HTTP                                                                           |
 | `src/cli.ts`      | 起終端指令 / Cron / 落盤 OpenAPI                                                  |
-| `src/routers/`    | 寫介面                                                                            |
-| `src/commanders/` | 寫 CLI 指令                                                                       |
-| `src/middleware/` | 鑑權、formatError、訪問日誌、Swagger 等可複用中介軟體，再掛到 `web.ts` / 路由 mount |
-| `src/services/`   | 查庫、快取、發郵件——業務 SQL 別塞進路由 `action`                                  |
-| `src/schemas/`    | 可複用校驗，檔名 `xxx.schema.ts`（OpenAPI 與 CLI 共用同一份）                   |
+| `src/ws.ts`       | 起 WebSocket（選了 websocket 模板時才有）                                         |
+| `src/routers/`    | 寫介面，檔名 `xxx.router.ts`                                                      |
+| `src/channels/`   | 寫 WebSocket 事件，檔名 `xxx.channel.ts`（有 ws 時）                              |
+| `src/commanders/` | 寫 CLI 指令，檔名 `xxx.cmd.ts`                                                    |
+| `src/middleware/` | 鑑權、formatError、訪問日誌、Swagger 等可複用中介軟體，檔名 `xxx.md.ts`，再掛到 `web.ts` / 路由 mount |
+| `src/services/`   | 查庫、快取、發郵件——業務 SQL 別塞進路由 `action`；快取是 `cache.service.ts`       |
+| `src/schemas/`    | 可複用校驗，檔名 `xxx.schema.ts`（OpenAPI 與 CLI 共用同一份）                     |
+| `src/configs/`    | 讀環境變數、按環境切換設定                                                        |
+| `src/models/`     | Drizzle / Mongoose 模型，檔名 `xxx.model.ts`（選了對應 ORM 時）                   |
+| `src/generated/`  | Prisma 生成物（選了 Prisma 時），業務程式碼不要手改                               |
+| `drizzle.config.ts` | Drizzle 遷移設定（選了 Drizzle 時），表檔案掃 `src/models/*.model.ts`            |
+| `prisma/schema.prisma` | Prisma 模型與關係（選了 Prisma 時）                                          |
+| `aomex.md`        | 給 AI 的專案約定；根目錄 `AGENTS.md` 會指向它                                     |
 
 用不到的（prisma、i18n…）刪掉即可，不必留著裝門面。CORS、鑑權、OpenAPI 等是獨立包，用到再裝。
 
 ## 改一條介面試試
 
-腳手架裡已有 `src/routers/`。新檔案用 `*.router.ts`，並 `export const router = new Router()`，`routers('./src/routers')` 才會掃進去。先驗再進 action：
+腳手架裡已有 `src/routers/`。新檔案用 `*.router.ts`，並 `export const router = new Router()`。`routers('./src/routers')` 會讀這個目錄，把匯出的 Router 掛上。先驗再進 action：
 
 ```typescript
 // src/routers/hello.router.ts
@@ -118,7 +126,7 @@ pnpm aomex hello
 pnpm aomex hello --user Ada
 ```
 
-定時任務、OpenAPI 落盤也走 `src/cli.ts`，見 [Cron](/zh-TW/plugins/cron) · [生成OpenAPI](/zh-TW/openapi/)。
+定時任務、OpenAPI 落盤也走 `src/cli.ts`，見 [Cron](/zh-TW/console/cron) · [生成OpenAPI](/zh-TW/openapi/)。
 
 ## 下一步
 

@@ -189,7 +189,7 @@ consumer.on(orderShippedTopic, {
 コマンドを追加し、Consumer のディレクトリを `consume` に渡します。そのディレクトリからエクスポートされた `KafkaConsumer` インスタンスはまとめて処理されます。1回の `consume` に渡すインスタンスは、すべて同じ `groupId` を使う必要があります。
 
 ```typescript
-// src/commanders/kafka.commander.ts
+// src/commanders/kafka.cmd.ts
 import { Commander } from '@aomex/console';
 import { services } from '@/services';
 

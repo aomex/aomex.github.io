@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 Put the entry at the project root or under `src/` (`cli.ts` / `cli.js`, …) with `new ConsoleApp` and `await app.run()`. `@aomex/console` **no longer** ships a global `aomex` bin—use the `@aomex/console/bin` subpath: it finds that cli file and sets `AOMEX_RUNTIME=cli`.
 
-Add a local script in `package.json`, then you can run `pnpm aomex …`. `--config-file` loads root `node.config.json`; `.env` loads when present. Cron children inherit these `execArgv` first, then append their own Node flags from [`child`](/en/plugins/cron#child-process-flags-child), so keep the CLI flags on this one script:
+Add a local script in `package.json`, then you can run `pnpm aomex …`. `--config-file` loads root `node.config.json`; `.env` loads when present. Cron children inherit these `execArgv` first, then append their own Node flags from [`child`](/en/console/cron#child-process-flags-child), so keep the CLI flags on this one script:
 
 ```json
 {
@@ -84,7 +84,7 @@ await app.exit(code);
 
 Omit `code` on success to **leave** any existing `process.exitCode` alone (still `emit('exit', 0)`); on failure set it to `1`. `SIGINT` / `SIGTERM` / `beforeExit` take that no-arg path so they do not overwrite a failure code you already set. `exit()` is idempotent: a second call does not run `onDestroy` again and finishes only once.
 
-In tests you can `await app.run(...)` and assert the return code without `exit` (the test runner tears the process down). Long-lived entries (for example a [Cron](/en/plugins/cron) scheduler) must **not** call `exit` right after `run`, or services are torn down and scheduling stops.
+In tests you can `await app.run(...)` and assert the return code without `exit` (the test runner tears the process down). Long-lived entries (for example a [Cron](/en/console/cron) scheduler) must **not** call `exit` right after `run`, or services are torn down and scheduling stops.
 
 ::: warning
 **Avoid** listening for `exit` only to call `process.exit`—that hides “connections / timers not closed” problems and breaks hang diagnostics. If the process hangs, fix `onDestroy` / `registerLifecycle` first. Only use the blunt tool below when you truly must force-exit with a code:
@@ -130,4 +130,4 @@ Business services and mixin middleware work on both sides. Put ops-facing work o
 - [Commands](/en/console/commander)
 - [CLI options](/en/console/options)
 - [Generate OpenAPI](/en/openapi/)
-- [Cron](/en/plugins/cron)
+- [Cron](/en/console/cron)

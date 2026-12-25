@@ -4,10 +4,10 @@
 
 Имя класса оставьте `Caching`, не `Cache` — чтобы не пересечься с глобальным `Cache` DOM / Web Cache API. Экземпляр назовите `cache`. Первое чтение/запись — ленивое подключение; при остановке — отключение через внутренний `registerLifecycle`.
 
-`src/cache.ts` **экспортирует только** `cache` и `remember`; сессии login, префиксы ключей и т.п. — в своих Service, отсюда `import { cache }`.
+`src/services/cache.service.ts` **экспортирует только** `cache` и `remember`; сессии login, префиксы ключей и т.п. — в своих Service, отсюда `import { cache }`.
 
 ```typescript
-// src/cache.ts
+// src/services/cache.service.ts
 import { Caching, createRemember } from '@aomex/cache';
 import { CacheMemoryAdapter } from '@aomex/cache/memory';
 
@@ -20,7 +20,7 @@ export const remember = createRemember(cache);
 В плагины — тот же экземпляр:
 
 ```typescript
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 new Abuse({ store: cache, strategies: [/* … */] });
 new AuthSessionStrategy({ store: cache /* … */ });
@@ -38,7 +38,7 @@ new OAuth2Client({ store: cache /* … */ });
 ```typescript
 // src/services/user.service.ts
 import { Service } from '@aomex/common';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 export default class UserService extends Service {
   protected readonly loginTokenKey = cache.key('login-token', 'v1'); // [!code highlight]
@@ -262,7 +262,7 @@ await cache.decrement(quotaKey);
 
 ```typescript
 import { defineAtomicFlow } from '@aomex/cache';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 const takeLock = defineAtomicFlow({
   keys: ['lock'],
@@ -310,7 +310,7 @@ await cache.atomic(
 
 В шагах также `setNx` / `setXx`, `compareAndSet` / `compareAndDel`, `incr` / `decr`, `pttl` / `pexpire` и sorted set `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank` (скользящие окна rate limit). Доступны только ключи из `keys`; возврат — строка (`step.return({ … })` сериализует объект).
 
-В повседневной работе чаще вызывают готовые [ограничение запросов](/ru/plugins/rate-limit), [лимит попыток](/ru/plugins/attempt-limit), [квота за период](/ru/plugins/quota) и [защита от злоупотреблений](/ru/plugins/abuse) — внутри уже `atomic`. Перед своим flow убедитесь, что не хватает одноключевых `setIfNotExists` / `getAndDelete`.
+В повседневной работе чаще вызывают готовые [ограничение запросов](/ru/web/security/rate-limit), [лимит попыток](/ru/web/security/attempt-limit), [квота за период](/ru/web/security/quota) и [защита от злоупотреблений](/ru/web/security/abuse) — внутри уже `atomic`. Перед своим flow убедитесь, что не хватает одноключевых `setIfNotExists` / `getAndDelete`.
 
 ## singleFlight: при параллели считать один раз
 
@@ -353,7 +353,7 @@ export const remember = createRemember(cache); // [!code highlight]
 
 ```typescript
 import { Service } from '@aomex/common';
-import { remember } from '@/cache';
+import { remember } from '@/services/cache.service';
 
 class ReportService extends Service {
   @remember('1 minute')
@@ -425,7 +425,7 @@ class ConfigService extends Service {
 ## Дальше
 
 - Регистрация сервисов и lifecycle: [слой сервисов](/ru/core/service)
-- OAuth `state` и `store`: [OAuth2-клиент](/ru/plugins/oauth2-client)
-- `store` для rate limit / attempt limit / квота за период / abuse: [ограничение запросов](/ru/plugins/rate-limit) · [лимит попыток](/ru/plugins/attempt-limit) · [квота за период](/ru/plugins/quota) · [защита от злоупотреблений](/ru/plugins/abuse)
-- session в auth: [единая точка Auth](/ru/plugins/auth)
-- Bearer и token: [стратегия Bearer](/ru/plugins/auth-bearer-strategy)
+- OAuth `state` и `store`: [OAuth2-клиент](/ru/web/auth/oauth2-client)
+- `store` для rate limit / attempt limit / квота за период / abuse: [ограничение запросов](/ru/web/security/rate-limit) · [лимит попыток](/ru/web/security/attempt-limit) · [квота за период](/ru/web/security/quota) · [защита от злоупотреблений](/ru/web/security/abuse)
+- session в auth: [единая точка Auth](/ru/web/auth/)
+- Bearer и token: [стратегия Bearer](/ru/web/auth/auth-bearer-strategy)

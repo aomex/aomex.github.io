@@ -89,7 +89,7 @@ channel.on('chat.send', {
 });
 ```
 
-戦略の宣言、`onBanUser` / `blockIP` などは HTTP 側と同一。パス蜜罐・ステータス累計は Web の [悪用対策](/ja/plugins/abuse)。
+戦略の宣言、`onBanUser` / `blockIP` などは HTTP 側と同一。パス蜜罐・ステータス累計は Web の [悪用対策](/ja/web/security/abuse)。
 
 ## 次のステップ
 

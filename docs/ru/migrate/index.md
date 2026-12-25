@@ -20,16 +20,16 @@ outline: deep
 
 Сопоставь понятия исходного фреймворка с aomex, чтобы сразу не искать по старой привычке «Module» или `app.use(express.json())`:
 
-| Что ты привык                                        | В aomex                                                                 | Подробнее                                                    |
-| --------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `app.listen` / `NestFactory` / конвенционный старт           | `new WebApp({ logger, language, proxyIP, mount })`                          | [Вход Web-приложения](/ru/web/)                                    |
-| `app.get` / `@Controller` / `router.get`            | `new Router()` + `routers('./src/routers')`                                 | [Маршруты API](/ru/web/router)                                  |
-| DTO, ручной parse, Zod, class-validator, JSON Schema  | `src/schemas/*.schema.ts` + `query()` / `body()` / `params()` в mount маршрута | [schema](/ru/validators/schema) · [валидаторы](/ru/validators/) |
-| Глобальный `app.use`, Guard, плагины, список Egg middleware    | `WebApp.mount` / `Router({ mount })` / `mount` одной маршрута                   | [Middleware](/ru/core/middleware)                               |
-| Инъекция Service / Provider / `ctx.service`             | ленивый мешок `combineServices`; в бизнесе `import { services }`                    | [Сервисный слой](/ru/core/service)                                  |
-| `res.json` / `ctx.body =` / `c.json` / `reply.send` | `ctx.send`; отказ бизнеса — `ctx.throw`                                          | [Ограничение ответа](/ru/web/response)                                |
-| Единый error JSON / Exception Filter                    | `formatError` снаружи routers                                             | [Формат ошибок](/ru/web/errors)                                  |
-| Обёртка ответа `{ code, data }`                           | `envelope` на уровне приложения                                                           | [Envelope тела ответа](/ru/web/envelope)                              |
+| Что ты привык                                               | В aomex                                                                        | Подробнее                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `app.listen` / `NestFactory` / конвенционный старт          | `new WebApp({ logger, language, proxyIP, mount })`                             | [Вход Web-приложения](/ru/web/)                                 |
+| `app.get` / `@Controller` / `router.get`                    | `new Router()` + `routers('./src/routers')`                                    | [Маршруты API](/ru/web/router)                                  |
+| DTO, ручной parse, Zod, class-validator, JSON Schema        | `src/schemas/*.schema.ts` + `query()` / `body()` / `params()` в mount маршрута | [schema](/ru/validators/schema) · [валидаторы](/ru/validators/) |
+| Глобальный `app.use`, Guard, плагины, список Egg middleware | `WebApp.mount` / `Router({ mount })` / `mount` одной маршрута                  | [Middleware](/ru/core/middleware)                               |
+| Инъекция Service / Provider / `ctx.service`                 | ленивый мешок `combineServices`; в бизнесе `import { services }`               | [Сервисный слой](/ru/core/service)                              |
+| `res.json` / `ctx.body =` / `c.json` / `reply.send`         | `ctx.send`; отказ бизнеса — `ctx.throw`                                        | [Ограничение ответа](/ru/web/response)                          |
+| Единый error JSON / Exception Filter                        | `formatError` снаружи routers                                                  | [Формат ошибок](/ru/web/errors)                                 |
+| Обёртка ответа `{ code, data }`                             | `envelope` на уровне приложения                                                | [Envelope тела ответа](/ru/web/envelope)                        |
 
 Та же модель middleware вешается и на [Console](/ru/console/) (команды, Cron, выгрузка OpenAPI). HTTP — только одна сцена: после Web часто удобнее оформить «прогрев кэша / выгрузку данных» commander’ом, чем поднимать ещё один Express-скрипт.
 
@@ -39,23 +39,29 @@ outline: deep
 
 ```text
 src/
-  web.ts                 # WebApp entry (listen)
-  cli.ts                 # Console entry (команды / Cron)
+  web.ts                 # вход WebApp (listen)
+  cli.ts                 # вход Console (команды / Cron)
+  ws.ts                  # вход WebSocket (если выбран websocket)
   routers/               # *.router.ts, один Router на файл (аналог Controller / модуля маршрутов)
-  schemas/               # переиспользуемые поля query/body
-  services/              # Service + combineServices
-  middlewares/           # проектный middleware.web
+  channels/              # *.channel.ts, один Channel на файл (когда есть websocket)
+  commanders/            # *.cmd.ts, один Commander на файл
+  schemas/               # переиспользуемые поля query/body, *.schema.ts
+  services/              # *.service.ts + combineServices
+  middleware/            # *.md.ts, затем в mount
+  configs/               # конфиг окружения
+  models/                # *.model.ts (Drizzle / Mongoose)
+  generated/             # сгенерированный клиент Prisma
 ```
 
-| Где обычно лежало в старом проекте                               | Куда положить                                           |
-| -------------------------------------------- | -------------------------------------------------- |
-| `routes/`, `controllers/`, `*.controller.ts` | `src/routers/*.router.ts`                          |
+| Где обычно лежало в старом проекте               | Куда положить                                               |
+| ------------------------------------------------ | ----------------------------------------------------------- |
+| `routes/`, `controllers/`, `*.controller.ts`     | `src/routers/*.router.ts`                                   |
 | DTO / `dto/`, Zod schema, классы class-validator | `src/schemas/*.schema.ts` (затем повесить `query` / `body`) |
-| `services/`, `providers/`                    | `src/services/*.service.ts`                        |
-| Глобальные файлы middleware                         | `src/middlewares/`, затем в `WebApp.mount`          |
-| Список middleware в `config/config.default.js`    | порядок массива `mount` в `web.ts`                       |
+| `services/`, `providers/`                        | `src/services/*.service.ts`                                 |
+| Глобальные файлы middleware                      | `src/middleware/`, затем в `WebApp.mount`                  |
+| Список middleware в `config/config.default.js`   | порядок массива `mount` в `web.ts`                          |
 
-Клиенты Prisma / Mongoose: оставляй существующие schema; подключение см. [Prisma](/ru/plugins/prisma) · [Mongoose](/ru/plugins/mongoose). Ради смены фреймворка схему таблиц переписывать не нужно.
+Клиенты Prisma / Drizzle / Mongoose: оставляй существующие schema; подключение см. [Prisma](/ru/orm/prisma) · [Drizzle](/ru/orm/drizzle) · [Mongoose](/ru/orm/mongoose). Ради смены фреймворка схему таблиц переписывать не нужно.
 
 ## Рекомендуемый порядок миграции (шаг за шагом)
 
@@ -93,7 +99,7 @@ Scaffold уже несёт logger, language, shutdown и другие обяза
 
 ### 5. Middleware, auth, документация, shutdown
 
-CORS / access log на весь сайт — в `WebApp.mount`; для группы приватных API — `auth.authenticate(...)` из [`@aomex/auth`](/ru/plugins/auth) (не пиши middleware, который сам читает token); для внешней документации — OpenAPI. В проде дополнительно сверь `proxyIP`, `shutdown`, кластер — см. [мультипроцесс и масштабирование](/ru/advanced/cluster).
+CORS / access log на весь сайт — в `WebApp.mount`; для группы приватных API — `auth.authenticate(...)` из [`@aomex/auth`](/ru/web/auth/) (не пиши middleware, который сам читает token); для внешней документации — OpenAPI. В проде дополнительно сверь `proxyIP`, `shutdown`, кластер — см. [мультипроцесс и масштабирование](/ru/advanced/cluster).
 
 ## Три уровня mount — не перепутай слой
 
@@ -102,7 +108,7 @@ CORS / access log на весь сайт — в `WebApp.mount`; для груп�
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -118,11 +124,11 @@ const app = new WebApp({
 });
 ```
 
-| Уровень                | Зачем          | Пример                                                       |
-| ------------------- | --------------- | ---------------------------------------------------------- |
-| `WebApp.mount`      | Нужно на каждом HTTP  | CORS, access log, formatError, requestId                     |
-| `Router({ mount })` | Нужно на всей группе URL | на `/admin` повесить `auth.authenticate('bearer')` (`@aomex/auth`) |
-| `mount` одной маршрута  | Только эта      | уникальный для неё `body()`, или `auth.authorize(...)`              |
+| Уровень                | Зачем                    | Пример                                                             |
+| ---------------------- | ------------------------ | ------------------------------------------------------------------ |
+| `WebApp.mount`         | Нужно на каждом HTTP     | CORS, access log, formatError, requestId                           |
+| `Router({ mount })`    | Нужно на всей группе URL | на `/admin` повесить `auth.authenticate('bearer')` (`@aomex/auth`) |
+| `mount` одной маршрута | Только эта               | уникальный для неё `body()`, или `auth.authorize(...)`             |
 
 `routers(...)` ставь после логики, которой нужно «уже попасть в маршруты»; `formatError` — **снаружи** routers, иначе не поймает `ctx.throw` с маршрутов. Подробнее: [middleware](/ru/core/middleware) · [формат ошибок](/ru/web/errors).
 
@@ -190,19 +196,19 @@ router.get('/users/:id', {
 });
 ```
 
-| Сценарий               | Как писать                         |
-| ------------------ | ---------------------------- |
-| 200 JSON           | `ctx.send(data)`             |
-| 201 создание           | `ctx.send(201, data)`        |
-| 204 без тела           | `ctx.send(204)`              |
+| Сценарий          | Как писать                   |
+| ----------------- | ---------------------------- |
+| 200 JSON          | `ctx.send(data)`             |
+| 201 создание      | `ctx.send(201, data)`        |
+| 204 без тела      | `ctx.send(204)`              |
 | 4xx / 5xx клиенту | `ctx.throw(status, message)` |
-| редирект               | `ctx.redirect(url)`          |
+| редирект          | `ctx.redirect(url)`          |
 
 Публичные 4xx — через `ctx.throw`, чтобы `throw new Error` не ушёл в необработанный 5xx и грязные логи. Если после throw в ветке ещё есть `ctx.send(user)`, пиши `return ctx.throw(...)` — иначе типы часто не сузят `user` до «существует»; один `ctx.throw` без `return` оставляет «возможно пусто». Единый error envelope — [formatError](/ru/web/errors).
 
 ## Что обычно не нужно переписывать
 
-- Модели Prisma / Mongoose и скрипты миграций (достаточно сменить подключение и генерацию)
+- Модели Prisma / Drizzle / Mongoose и скрипты миграций (достаточно сменить подключение и генерацию)
 - Чистые функции вне фреймворка, доменные расчёты, тонкие обёртки над сторонними SDK
 - Фронт и мобильные клиенты (трогай только если меняешь base URL / договорённости кодов ошибок)
 
@@ -216,13 +222,13 @@ router.get('/users/:id', {
 
 ## Выбери подстраницу по фреймворку
 
-| Сейчас используешь | Подстраница                                        | Что особенно разберём                                                   |
-| -------- | ------------------------------------------- | ------------------------------------------------------------------ |
-| Express  | [Миграция с Express](/ru/migrate/from-express) | `req`/`res`/`next(err)`, нет встроенной валидации, как обернуть сторонние middleware            |
-| Koa      | [Миграция с Koa](/ru/migrate/from-koa)         | `ctx.body` → `ctx.send`, дженерик Props, сверка с `@koa/router`         |
-| NestJS   | [Миграция с NestJS](/ru/migrate/from-nestjs)   | Module/DI, DTO→`*.schema.ts`, Guard/Interceptor, Swagger           |
-| Fastify  | [Миграция с Fastify](/ru/migrate/from-fastify) | JSON Schema, `preHandler`, упаковка плагинов                                |
-| Hono     | [Миграция с Hono](/ru/migrate/from-hono)       | цепочечный API, `c.json`, граница edge-рантайма и Node                       |
-| Egg      | [Миграция с Egg](/ru/migrate/from-egg)         | конвенционные каталоги, `router.js`+Controller, `ctx.service`, список middleware в config |
+| Сейчас используешь | Подстраница                                    | Что особенно разберём                                                                     |
+| ------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Express            | [Миграция с Express](/ru/migrate/from-express) | `req`/`res`/`next(err)`, нет встроенной валидации, как обернуть сторонние middleware      |
+| Koa                | [Миграция с Koa](/ru/migrate/from-koa)         | `ctx.body` → `ctx.send`, дженерик Props, сверка с `@koa/router`                           |
+| NestJS             | [Миграция с NestJS](/ru/migrate/from-nestjs)   | Module/DI, DTO→`*.schema.ts`, Guard/Interceptor, Swagger                                  |
+| Fastify            | [Миграция с Fastify](/ru/migrate/from-fastify) | JSON Schema, `preHandler`, упаковка плагинов                                              |
+| Hono               | [Миграция с Hono](/ru/migrate/from-hono)       | цепочечный API, `c.json`, граница edge-рантайма и Node                                    |
+| Egg                | [Миграция с Egg](/ru/migrate/from-egg)         | конвенционные каталоги, `router.js`+Controller, `ctx.service`, список middleware в config |
 
 После выбора подстраницы auth, envelope, кластер, кастомные валидаторы и другие отдельные темы ведут по ссылкам на существующие страницы; колонка миграции отвечает за «как сопоставить старый стиль», а не переписывает целиком каждую спецстраницу.

@@ -23,4 +23,4 @@ export const exportSchema = schema({
 - 无专属链；optional / required 见 [通用链式](../chain)。
 - JSON 反序列化结果不会出现真流——别在 HTTP JSON 路由上指望它。
 
-通用链见 [通用链式](../chain)；[file](./file)、[buffer](./buffer)、[literal](./literal)。
+通用链见 [通用链式](../chain)；[file](./file)、[buffer](./buffer)、[uint8array](./uint8array)、[literal](./literal)。

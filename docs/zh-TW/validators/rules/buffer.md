@@ -32,6 +32,6 @@ rule.buffer().parseFrom('base64').required();
 rule.buffer().parseFrom('hex', 'base64');
 ```
 
-只驗「像 hex 的字串」不轉 Buffer 時用 [string](./string) + match 或定長 [hash](./hash)。
+只驗「像 hex 的字串」不轉 Buffer 時用 [string](./string) + match 或定長 [hash](./hash)。只要通用 `Uint8Array`、不限 Node Buffer 時用 [uint8array](./uint8array)。
 
-通用鏈見 [通用鏈式](../chain)；[file](./file)、[hash](./hash)、[string](./string)。
+通用鏈見 [通用鏈式](../chain)；[uint8array](./uint8array)、[file](./file)、[hash](./hash)、[string](./string)。

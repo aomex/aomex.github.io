@@ -3,6 +3,7 @@ import DefaultTheme from 'vitepress/theme';
 import { useRoute, inBrowser } from 'vitepress';
 import { onMounted, onUnmounted, watch } from 'vue';
 import {
+  maybeRedirectLegacyDocPath,
   maybeRedirectRootHome,
   writeStoredLocale,
   type DocsLocale,
@@ -49,7 +50,10 @@ const onTranslationsClick = (event: MouseEvent) => {
     return;
   }
   const link = target.closest('a');
-  if (!link || !link.closest('.VPNavBarTranslations, .VPNavScreenTranslations')) {
+  if (
+    !link ||
+    !link.closest('.VPNavBarTranslations, .VPNavScreenTranslations')
+  ) {
     return;
   }
   const href = link.getAttribute('href');
@@ -90,6 +94,7 @@ watch(
     if (locale) {
       writeStoredLocale(locale);
     }
+    maybeRedirectLegacyDocPath();
     maybeRedirectRootHome();
     requestAnimationFrame(hideRootLocaleMenuItem);
   },

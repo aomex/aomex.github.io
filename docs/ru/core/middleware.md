@@ -5,6 +5,7 @@
 Middleware — одна функция. Не забудьте `await next()` — иначе запрос не пойдёт дальше. Логику можно писать до и после вызова `next`.
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const withRequestId = middleware.mixin<{
@@ -40,7 +41,7 @@ async (ctx) => { // [!code highlight]
 ```typescript
 import { WebApp } from '@aomex/web';
 import { routers } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -154,5 +155,5 @@ router.get('/me', {
 ## Дальше
 
 - Валидация и тексты 422: [тело запроса](/ru/web/body), [query string](/ru/web/query)
-- Auth middleware: [единая точка Auth](/ru/plugins/auth)
+- Auth middleware: [единая точка Auth](/ru/web/auth/)
 - Хуки OpenAPI / Help: [пользовательский middleware](/ru/advanced/middleware)

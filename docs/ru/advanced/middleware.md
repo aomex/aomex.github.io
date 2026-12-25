@@ -23,7 +23,7 @@ outline: deep
 Цель: на каждый запрос `traceId`, чтобы downstream action мог читать.
 
 ```typescript
-// src/middleware/trace-id.ts
+// src/middleware/trace-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const traceId = middleware.web<{ // [!code highlight]
@@ -42,7 +42,7 @@ Generic `{ readonly traceId: string }` на `middleware.web` даёт допол
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { traceId } from '@/middlewares/trace-id';
+import { traceId } from '@/middleware/trace-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -221,5 +221,5 @@ export const consoleTraceId = middleware.console<{ readonly traceId: string }>({
 ## См. также
 
 - Порядок, `.skip()`, `dependsOn`, слияние ctx: [middleware](/ru/core/middleware)
-- Готовые плагины: [access log](/ru/plugins/access-log), [единая точка Auth](/ru/plugins/auth)
+- Готовые плагины: [access log](/ru/web/middleware/access-log), [единая точка Auth](/ru/web/auth/)
 - Генерация документации: [генерация OpenAPI](/ru/openapi/)

@@ -115,7 +115,7 @@ envelope: {
 
 普通 json / string / null（含未顯式 send 的預設 404）都會套。
 
-配了 [ETag](/zh-TW/plugins/etag) 時：一旦套殼改寫 body，框架會**去掉原 ETag**，避免摘要還對應套殼前的內容。
+配了 [ETag](/zh-TW/web/middleware/etag) 時：一旦套殼改寫 body，框架會**去掉原 ETag**，避免摘要還對應套殼前的內容。
 
 ## 主動跳過套殼
 

@@ -166,7 +166,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 new WebApp({
@@ -269,10 +269,10 @@ router.get('/:id', {
 
 ## Auth, CORS, rate limit
 
-Проверку логина — через [`@aomex/auth`](/ru/plugins/auth); не тащи в mount самописный bearer Hono / `c.set('user')`:
+Проверку логина — через [`@aomex/auth`](/ru/web/auth/); не тащи в mount самописный bearer Hono / `c.set('user')`:
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -290,7 +290,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -301,8 +301,8 @@ export const router = new Router({
 
 Другие частые возможности:
 
-- [CORS](/ru/plugins/cors)
-- [rate limit](/ru/plugins/rate-limit)
+- [CORS](/ru/web/middleware/cors)
+- [rate limit](/ru/web/security/rate-limit)
 
 Не клади Hono-специфичные функции middleware прямо в `mount` aomex — типы Context другие.
 

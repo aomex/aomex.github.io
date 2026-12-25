@@ -4,10 +4,10 @@ Create one shared **`Caching`** at the composition root: pick memory / file / Re
 
 Keep the class name `Caching`—not `Cache`—to avoid clashing with the DOM / Web Cache API global. Name the instance `cache`. Lazy connect on first use; shutdown disconnects via internal `registerLifecycle`.
 
-`src/cache.ts` **only exports** `cache` and `remember`; session keys and business prefixes live in Services and `import { cache }` from here.
+`src/services/cache.service.ts` **only exports** `cache` and `remember`; session keys and business prefixes live in Services and `import { cache }` from here.
 
 ```typescript
-// src/cache.ts
+// src/services/cache.service.ts
 import { Caching, createRemember } from '@aomex/cache';
 import { CacheMemoryAdapter } from '@aomex/cache/memory';
 
@@ -20,7 +20,7 @@ export const remember = createRemember(cache);
 Pass the same instance to plugins:
 
 ```typescript
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 new Abuse({ store: cache, strategies: [/* … */] });
 new AuthSessionStrategy({ store: cache /* … */ });
@@ -38,7 +38,7 @@ After login issues a token, store token → user in cache; read in auth `onLoade
 ```typescript
 // src/services/user.service.ts
 import { Service } from '@aomex/common';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 export default class UserService extends Service {
   protected readonly loginTokenKey = cache.key('login-token', 'v1'); // [!code highlight]
@@ -262,7 +262,7 @@ Declare key names, argv names, and steps with `defineAtomicFlow`; at run time pa
 
 ```typescript
 import { defineAtomicFlow } from '@aomex/cache';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 const takeLock = defineAtomicFlow({
   keys: ['lock'],
@@ -310,7 +310,7 @@ await cache.atomic(
 
 Steps also include `setNx` / `setXx`, `compareAndSet` / `compareAndDel`, `incr` / `decr`, `pttl` / `pexpire`, and sorted-set `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank` (sliding rate windows use these). Only declared `keys` are reachable; return values must be strings (`step.return({ … })` serializes objects).
 
-Day-to-day you usually call packaged [rate limit](/en/plugins/rate-limit), [attempt limit](/en/plugins/attempt-limit), [period quota](/en/plugins/quota), and [abuse](/en/plugins/abuse)—they already use `atomic`. Prefer single-key `setIfNotExists` / `getAndDelete` before hand-rolling a flow.
+Day-to-day you usually call packaged [rate limit](/en/web/security/rate-limit), [attempt limit](/en/web/security/attempt-limit), [period quota](/en/web/security/quota), and [abuse](/en/web/security/abuse)—they already use `atomic`. Prefer single-key `setIfNotExists` / `getAndDelete` before hand-rolling a flow.
 
 ## singleFlight
 
@@ -351,7 +351,7 @@ Method must be **async**. String/number alone sets `duration` (`DurationInput`):
 
 ```typescript
 import { Service } from '@aomex/common';
-import { remember } from '@/cache';
+import { remember } from '@/services/cache.service';
 
 class ReportService extends Service {
   @remember('1 minute')
@@ -423,7 +423,7 @@ Only **read-heavy, briefly stale** queries. No side effects (writes, SMS, invent
 ## Next steps
 
 - Registration and lifecycle: [Service layer](/en/core/service)
-- OAuth `state` and `store`: [OAuth2 client](/en/plugins/oauth2-client)
-- Rate limit / attempt limit / period quota / abuse `store`: [Rate limit](/en/plugins/rate-limit) · [Attempt limit](/en/plugins/attempt-limit) · [Period quota](/en/plugins/quota) · [Abuse](/en/plugins/abuse)
-- Auth sessions: [Auth](/en/plugins/auth)
-- Bearer tokens: [Bearer strategy](/en/plugins/auth-bearer-strategy)
+- OAuth `state` and `store`: [OAuth2 client](/en/web/auth/oauth2-client)
+- Rate limit / attempt limit / period quota / abuse `store`: [Rate limit](/en/web/security/rate-limit) · [Attempt limit](/en/web/security/attempt-limit) · [Period quota](/en/web/security/quota) · [Abuse](/en/web/security/abuse)
+- Auth sessions: [Auth](/en/web/auth/)
+- Bearer tokens: [Bearer strategy](/en/web/auth/auth-bearer-strategy)

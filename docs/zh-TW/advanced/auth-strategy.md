@@ -4,14 +4,14 @@ outline: deep
 
 # 自定義鑑權策略
 
-[Bearer](/zh-TW/plugins/auth-bearer-strategy)、[API Key](/zh-TW/plugins/auth-api-key-strategy)、[JWT](/zh-TW/plugins/auth-jwt-strategy)、[Session](/zh-TW/plugins/auth-session-strategy) 已經覆蓋常見取證方式。到本頁動手，通常是套不上現成策略，但仍希望：
+[Bearer](/zh-TW/web/auth/auth-bearer-strategy)、[API Key](/zh-TW/web/auth/auth-api-key-strategy)、[JWT](/zh-TW/web/auth/auth-jwt-strategy)、[Session](/zh-TW/web/auth/auth-session-strategy) 已經覆蓋常見取證方式。到本頁動手，通常是套不上現成策略，但仍希望：
 
 - 統一走 `auth.authenticate` / `authorize`  
 - 未登入 **401**、無許可權 **403**  
 - 業務裡用 `ctx.auth.策略名.data`  
 - OpenAPI 裡有對應的 security  
 
-典型場景：網關注入的自定義頭、mTLS 摘下的身份、自研簽名。Cookie Session 請直接用 [Session 策略](/zh-TW/plugins/auth-session-strategy)，不必在本頁重寫。若只是往 `ctx` 掛 user、不在乎 Auth 約定，普通中介軟體也能跑——但 security 與未登入分支要自己兜全。
+典型場景：網關注入的自定義頭、mTLS 摘下的身份、自研簽名。Cookie Session 請直接用 [Session 策略](/zh-TW/web/auth/auth-session-strategy)，不必在本頁重寫。若只是往 `ctx` 掛 user、不在乎 Auth 約定，普通中介軟體也能跑——但 security 與未登入分支要自己兜全。
 
 下面用 **閘道器標頭**（如 `x-user-id`）從頭做到掛上路由。
 
@@ -155,7 +155,7 @@ protected override openapi(): OpenApiInjector {
 
 ## JWT 非對稱與金鑰輪換（仍用外掛）
 
-自定義策略解決的是「取證方式」；JWT 演算法 / 輪換仍優先配 [JWT 策略](/zh-TW/plugins/auth-jwt-strategy)，不必重寫一套：
+自定義策略解決的是「取證方式」；JWT 演算法 / 輪換仍優先配 [JWT 策略](/zh-TW/web/auth/auth-jwt-strategy)，不必重寫一套：
 
 ```typescript
 import { AuthJwtStrategy } from '@aomex/auth-jwt-strategy';
@@ -174,6 +174,6 @@ new AuthJwtStrategy({
 
 ## 相關
 
-- 統一入口與現成策略：[身份認證](/zh-TW/plugins/auth)
-- Cookie Session：[Session 策略](/zh-TW/plugins/auth-session-strategy)
+- 統一入口與現成策略：[身份認證](/zh-TW/web/auth/)
+- Cookie Session：[Session 策略](/zh-TW/web/auth/auth-session-strategy)
 - 401 / 403 JSON：[錯誤格式](/zh-TW/web/errors)

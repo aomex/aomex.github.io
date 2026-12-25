@@ -12,7 +12,7 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 
 入口檔案放在專案根或 `src/`（`cli.ts` / `cli.js` 等），裡面 `new ConsoleApp` 並 `await app.run()`。`@aomex/console` **不再**釋出全域性 `aomex` bin——用子路徑 `@aomex/console/bin`：它會找到這份 cli 檔案，並設 `AOMEX_RUNTIME=cli`。
 
-在 `package.json` 掛本地指令碼，之後就能 `pnpm aomex …`。`--config-file` 讀專案根 `node.config.json`；有 `.env` 再載入。Cron 子任務會先繼承這些 `execArgv`，再按 [`child`](/zh-TW/plugins/cron#子程序啟動引數-child) 追加自己的 Node 引數，所以 CLI 旗標寫在這一條腳本里即可：
+在 `package.json` 掛本地指令碼，之後就能 `pnpm aomex …`。`--config-file` 讀專案根 `node.config.json`；有 `.env` 再載入。Cron 子任務會先繼承這些 `execArgv`，再按 [`child`](/zh-TW/console/cron#子程序啟動引數-child) 追加自己的 Node 引數，所以 CLI 旗標寫在這一條腳本里即可：
 
 ```json
 {
@@ -84,7 +84,7 @@ await app.exit(code);
 
 不傳 `code` 時：成功**不改寫**已有 `process.exitCode`（仍 `emit('exit', 0)`）；失敗置碼為 `1`。`SIGINT` / `SIGTERM` / `beforeExit` 走這條無參路徑，避免蓋掉你已經設好的失敗碼。`exit()` 冪等：重複呼叫不會再跑一遍 `onDestroy`，也只收尾一次。
 
-測試裡可以只 `await app.run(...)` 斷言返回碼，不必調 `exit`（測完由測試框架收程序）。長期掛起的入口（例如 [Cron](/zh-TW/plugins/cron) 排程程序）不要在 `run` 後立刻 `exit`，否則服務被拆掉、排程停了。
+測試裡可以只 `await app.run(...)` 斷言返回碼，不必調 `exit`（測完由測試框架收程序）。長期掛起的入口（例如 [Cron](/zh-TW/console/cron) 排程程序）不要在 `run` 後立刻 `exit`，否則服務被拆掉、排程停了。
 
 ::: warning
 **儘量不要**聽 `exit` 再 `process.exit` 強行收尾——會蓋掉「連線 / 定時器沒關乾淨」的問題，也讓掛起診斷失效。程序掛住時應先查 `onDestroy` / `registerLifecycle`。只有明確要按退出碼強制結束程序的少數場景，才把下面當粗暴手段：
@@ -130,4 +130,4 @@ new ConsoleApp({
 - [指令路由](/zh-TW/console/commander)
 - [輸入引數](/zh-TW/console/options)
 - [生成OpenAPI](/zh-TW/openapi/)
-- [定時任務 Cron](/zh-TW/plugins/cron)
+- [定時任務 Cron](/zh-TW/console/cron)

@@ -4,7 +4,7 @@ outline: deep
 
 # Validator list
 
-Not sure which `rule.xxx()` to use? Start here **by task**, then open the dedicated page for factory-specific methods (`trim`, `min`, `mimeTypes`, …). Almost every factory supports [Common chains](./chain) (`optional`, `default`, `transform`, …).
+Not sure which `rule.xxx()` to use? Start here **by task**, then open the dedicated page for factory-specific methods (`trim`, `min`, `mimeTypes`, …). Almost every factory supports [Common chains](./chain) (`optional`, `default`, `refine`, `transform`, …).
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -45,7 +45,7 @@ Pagination often uses `default(1)`; PATCH uses `optional` / [partial](./schema)�
 | Payment methods / webhook shapes        | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of)                           |
 | Avatar, multipart attachments           | [`rule.file()`](./rules/file) + [File uploads](/en/web/attach)                                |
 | Big integers, hashes, IP                | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip) |
-| Buffer / stream fields                  | [`rule.buffer()`](./rules/buffer) · [`rule.stream()`](./rules/stream)                         |
+| Buffer / Uint8Array / stream fields     | [`rule.buffer()`](./rules/buffer) · [`rule.uint8array()`](./rules/uint8array) · [`rule.stream()`](./rules/stream) |
 | Truly unconstrained (transitional)      | [`rule.any()`](./rules/any) (do not leave on public APIs)                                     |
 
 ### Index: factory groups (reference)
@@ -56,7 +56,7 @@ Pagination often uses `default(1)`; PATCH uses `optional` / [partial](./schema)�
 
 **Enums and literals:** [enum](./rules/enum) · [literal](./rules/literal)
 
-**Structure:** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**Structure:** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [uint8array](./rules/uint8array) · [stream](./rules/stream)
 
 **Combinators:** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 

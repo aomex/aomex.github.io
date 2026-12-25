@@ -4,7 +4,7 @@ outline: deep
 
 # HTTP routes
 
-Split `src/routers` by domain; use `*.router.ts` filenames (directory scan only picks up that suffix); each file exports one `Router`; register actions with `get` / `post`; mount everything at once on `WebApp` with `routers('./src/routers')`.
+Split `src/routers` by domain; use `*.router.ts` filenames (same as the scaffold); each file exports one `Router`; register actions with `get` / `post`; mount everything at once on `WebApp` with `routers('./src/routers')`.
 
 ```typescript
 // src/routers/user.router.ts

@@ -126,10 +126,10 @@ router.get('/events', { // [!code focus:28]
 
 `content` 必须是**非空对象**（禁止数组、禁止 `{}`）；不约束事件形状时直接省略 `content`，消息仍是宽松形态。OpenAPI 会把事件表写成 `text/event-stream` 的 `itemSchema`（多事件用 `oneOf`，每个带 `event` const）。同路由可再挂 403 等错误态——类型上会有 `sse` + `throw`，不再注入 `send`。
 
-压缩中间件一般会跳过 `text/event-stream`，见 [Compress](/zh/plugins/compress)。EventSource 只能 GET，跨站带 cookie 时要配好 [CORS](/zh/plugins/cors)。
+压缩中间件一般会跳过 `text/event-stream`，见 [Compress](/zh/web/middleware/compress)。EventSource 只能 GET，跨站带 cookie 时要配好 [CORS](/zh/web/middleware/cors)。
 
 ## 下一步
 
 - [约束响应](/zh/web/response)（普通 JSON 出口与 SSE 事件表对照）
 - [输入输出总览](/zh/web/)（和其它 Web 中间件一起挂载）
-- [Compress](/zh/plugins/compress)（别压坏事件流）
+- [Compress](/zh/web/middleware/compress)（别压坏事件流）

@@ -4,7 +4,7 @@ outline: deep
 
 # 介面路由
 
-在 `src/routers` 裡按領域拆檔案，檔名用 `*.router.ts`（目錄掃描只認這個字尾），每個檔案匯出一個 Router，用 get / post 註冊 action；在 WebApp 的 mount 裡用 `routers('./src/routers')` 一次性掛上。
+在 `src/routers` 裡按領域拆檔案，檔名用 `*.router.ts`（跟腳手架一致），每個檔案匯出一個 Router，用 get / post 註冊 action；在 WebApp 的 mount 裡用 `routers('./src/routers')` 一次性掛上。
 
 ```typescript
 // src/routers/user.router.ts

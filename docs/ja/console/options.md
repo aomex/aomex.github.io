@@ -120,4 +120,4 @@ Cron の args のフィールド名は options と一致必須。一致しない
 
 - コマンド構成：[コマンドルーティング](/ja/console/commander)
 - ルールチェーン：[共通チェーン](/ja/validators/chain)、[バリデータクイックスタート](/ja/validators/)
-- スケジュール引数：[Cron](/ja/plugins/cron)
+- スケジュール引数：[Cron](/ja/console/cron)

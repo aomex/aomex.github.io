@@ -129,10 +129,10 @@ router.get('/events', {
 
 `content` は**空でないオブジェクト**必須（配列と `{}` は拒否）。イベント形状を縛らないなら `content` 自体を省略——メッセージは緩いまま。OpenAPI はイベント表を `text/event-stream` の `itemSchema` に書く（複数イベントは `oneOf`、各々に `event` const）。同ルートに 403 などエラー状態も掛けられる——型は `sse` + `throw` になり、`send` は注入されない。
 
-圧縮ミドルウェアは通常 `text/event-stream` をスキップする。[Compress](/ja/plugins/compress) を参照。EventSource は GET のみ。クロスサイトで cookie を付けるなら [CORS](/ja/plugins/cors) を合わせる。
+圧縮ミドルウェアは通常 `text/event-stream` をスキップする。[Compress](/ja/web/middleware/compress) を参照。EventSource は GET のみ。クロスサイトで cookie を付けるなら [CORS](/ja/web/middleware/cors) を合わせる。
 
 ## 次のステップ
 
 - [レスポンスの制約](/ja/web/response)（通常 JSON 出口と SSE イベント表の対照）
 - [入出力の概要](/ja/web/)（他の Web ミドルウェアと一緒に掛ける）
-- [Compress](/ja/plugins/compress)（イベントストリームを潰さない）
+- [Compress](/ja/web/middleware/compress)（イベントストリームを潰さない）

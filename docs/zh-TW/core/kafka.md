@@ -189,7 +189,7 @@ consumer.on(orderShippedTopic, {
 建一條指令，把消費者目錄交給 `consume`。目錄裡匯出的 `KafkaConsumer` 會自動合併；同一次 `consume` 裡的例項必須是同一個 `groupId`：
 
 ```typescript
-// src/commanders/kafka.commander.ts
+// src/commanders/kafka.cmd.ts
 import { Commander } from '@aomex/console';
 import { services } from '@/services';
 

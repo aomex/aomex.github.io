@@ -489,4 +489,4 @@ withBindings must wrap `await next()` in the callback; otherwise downstream logs
 
 - [Service layer](/en/core/service)
 - [Middleware](/en/core/middleware)
-- [Access log](/en/plugins/access-log) (one HTTP line with timing; complements level-based sinks)
+- [Access log](/en/web/middleware/access-log) (one HTTP line with timing; complements level-based sinks)

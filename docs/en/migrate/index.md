@@ -39,12 +39,18 @@ After scaffolding, migration-related folders look roughly like:
 
 ```text
 src/
-  web.ts                 # WebApp 入口（listen）
-  cli.ts                 # Console 入口（指令 / Cron）
-  routers/               # *.router.ts，每个文件一个 Router（对 Controller / 路由模块）
-  schemas/               # 可复用的 query/body 字段表
-  services/              # Service + combineServices
-  middlewares/           # 项目内 middleware.web
+  web.ts                 # WebApp entry (listen)
+  cli.ts                 # Console entry (commands / Cron)
+  ws.ts                  # WebSocket entry (if you picked websocket)
+  routers/               # *.router.ts, one Router per file (controllers / route modules)
+  channels/              # *.channel.ts, one Channel per file (when websocket exists)
+  commanders/            # *.cmd.ts, one Commander per file
+  schemas/               # reusable query/body field tables, *.schema.ts
+  services/              # *.service.ts + combineServices
+  middleware/            # *.md.ts, then mount
+  configs/               # environment config
+  models/                # *.model.ts (Drizzle / Mongoose)
+  generated/             # Prisma generated client
 ```
 
 | Common place in the old project                         | Suggested landing                                          |
@@ -52,10 +58,10 @@ src/
 | `routes/`, `controllers/`, `*.controller.ts`            | `src/routers/*.router.ts`                                  |
 | DTO / `dto/`, Zod schema, class-validator classes       | `src/schemas/*.schema.ts` (then mount `query` / `body`)    |
 | `services/`, `providers/`                               | `src/services/*.service.ts`                                |
-| Global middleware files                                 | `src/middlewares/`, then into `WebApp.mount`               |
+| Global middleware files                                 | `src/middleware/`, then into `WebApp.mount`               |
 | Middleware list in `config/config.default.js`           | Order of the `mount` array in `web.ts`                     |
 
-Prisma / Mongoose clients: keep your existing schemas; wiring is covered in [Prisma](/en/plugins/prisma) · [Mongoose](/en/plugins/mongoose). You do not need to rewrite tables just to change frameworks.
+Prisma / Drizzle / Mongoose clients: keep your existing schemas; wiring is covered in [Prisma](/en/orm/prisma) · [Drizzle](/en/orm/drizzle) · [Mongoose](/en/orm/mongoose). You do not need to rewrite tables just to change frameworks.
 
 ## Suggested order (step by step)
 
@@ -93,7 +99,7 @@ Checkpoint: HTTP and one Console command call the same `services.xxx` method.
 
 ### 5. Middleware, auth, docs, shutdown
 
-Site-wide CORS / access logs go on `WebApp.mount`; private API groups use `auth.authenticate(...)` from [`@aomex/auth`](/en/plugins/auth) (do not hand-roll token-reading middleware); add OpenAPI when you need public docs. In production, re-check `proxyIP`, `shutdown`, and clustering—see [Multi-process and scaling](/en/advanced/cluster).
+Site-wide CORS / access logs go on `WebApp.mount`; private API groups use `auth.authenticate(...)` from [`@aomex/auth`](/en/web/auth/) (do not hand-roll token-reading middleware); add OpenAPI when you need public docs. In production, re-check `proxyIP`, `shutdown`, and clustering—see [Multi-process and scaling](/en/advanced/cluster).
 
 ## Three mount layers—do not hang the wrong one
 
@@ -102,7 +108,7 @@ The classic migration mistake is site-wide auth blocking health checks. Remember
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -202,7 +208,7 @@ Use `ctx.throw` for public 4xx so a bare `throw new Error` is not logged as an u
 
 ## What you usually do not rewrite
 
-- Prisma / Mongoose models and migration scripts (re-wire generation and access only)
+- Prisma / Drizzle / Mongoose models and migration scripts (re-wire generation and access only)
 - Framework-agnostic pure functions, domain math, thin SDK wrappers
 - Frontend and mobile clients (touch them only when base URL / error-code contracts change)
 

@@ -23,5 +23,6 @@ export const registerSchema = schema({
 - Infers as the **intersection** of branch outputs (often the same `string` with stacked constraints).
 - No rule-specific chain.
 - Chaining `.length().match()` on one field is often clearer; `allOf` shines when **reusing fragments across files**.
+- When the combinator is `optional` / `default`, if a sub-rule accepts `''` or `null`, that value is kept and is not treated as missing. See [Common chains](../chain).
 
 For shared chains see [Common chains](../chain); see also [string](./string), [anyOf](./any-of), [oneOf](./one-of).

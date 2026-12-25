@@ -84,6 +84,10 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
   declare public default: (
     value: Validator.ParameterOrFn<T>,
   ) => EmployeeIdValidator<T | Validator.TDefault>;
+  declare public refine: (
+    check: Validator.RefineCheck<T>,
+    message?: Validator.RefineMessage<T>,
+  ) => EmployeeIdValidator<T>;
   declare public transform: <T1>(
     fn: Validator.TransformFn<T, T1>,
   ) => TransformedValidator<T1>;
@@ -221,7 +225,7 @@ protected validateValue(value: unknown, _key: string, label: string) {
 同套路可参考：
 
 - [rule.file()](/zh/validators/rules/file)（`@aomex/web`，带 maxSize 等）
-- [Mongoose](/zh/plugins/mongoose) 的 `rule.mongoObjectId()`
+- [Mongoose](/zh/orm/mongoose) 的 `rule.mongoObjectId()`
 
 ## 相关
 

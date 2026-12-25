@@ -23,7 +23,7 @@ outline: deep
 目標：各リクエストに `traceId` を載せ、下流 action が読めるようにする。
 
 ```typescript
-// src/middleware/trace-id.ts
+// src/middleware/trace-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const traceId = middleware.web<{ // [!code highlight]
@@ -42,7 +42,7 @@ export const traceId = middleware.web<{ // [!code highlight]
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { traceId } from '@/middlewares/trace-id';
+import { traceId } from '@/middleware/trace-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -221,5 +221,5 @@ export const consoleTraceId = middleware.console<{ readonly traceId: string }>({
 ## 関連
 
 - 順序、`.skip()`、`dependsOn`、ctx のマージ：[ミドルウェア](/ja/core/middleware)
-- 既成プラグイン：[アクセスログ](/ja/plugins/access-log)、[統一 Auth](/ja/plugins/auth)
+- 既成プラグイン：[アクセスログ](/ja/web/middleware/access-log)、[統一 Auth](/ja/web/auth/)
 - ドキュメント生成：[OpenAPI の生成](/ja/openapi/)

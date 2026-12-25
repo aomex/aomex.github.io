@@ -6,8 +6,10 @@ outline: deep
 
 用 `createEnvReader` 綁一份 Env 表（常見是 `process.env`），讀的時候鍵名可補全，缺必填項會直接拋錯——比到處寫 `process.env.XXX!` 好查。從 `@aomex/common` 引入，不用另裝包。
 
+腳手架把環境讀取放在 `src/configs/shared.ts`（以及各環境檔案）。下面用同一套 API 演示三種讀法：
+
 ```typescript
-// src/env.ts
+// src/configs/shared.ts
 import { createEnvReader } from '@aomex/common';
 
 export const env = createEnvReader(process.env);

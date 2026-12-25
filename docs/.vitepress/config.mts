@@ -15,9 +15,7 @@ const withPrefix = (prefix: string, path: string) => {
 const makeNav = (prefix: string): DefaultTheme.NavItem[] => {
   return [
     { text: 'Web', link: withPrefix(prefix, '/web/') },
-    { text: 'WebSocket', link: withPrefix(prefix, '/websocket/') },
     { text: 'Console', link: withPrefix(prefix, '/console/') },
-    { text: 'GitHub', link: github },
   ];
 };
 
@@ -92,7 +90,9 @@ type SidebarLabels = {
   logger: string;
   env: string;
   kafka: string;
+  database: string;
   prisma: string;
+  drizzle: string;
   mongoose: string;
   asyncTrace: string;
   validators: string;
@@ -189,7 +189,9 @@ const zhLabels: SidebarLabels = {
   logger: '日志',
   env: '环境变量',
   kafka: 'Kafka',
+  database: 'ORM',
   prisma: 'Prisma',
+  drizzle: 'Drizzle',
   mongoose: 'Mongoose',
   asyncTrace: '链路追踪',
   validators: '验证器',
@@ -286,7 +288,9 @@ const zhTWLabels: SidebarLabels = {
   logger: '日誌',
   env: '環境變數',
   kafka: 'Kafka',
+  database: 'ORM',
   prisma: 'Prisma',
+  drizzle: 'Drizzle',
   mongoose: 'Mongoose',
   asyncTrace: '鏈路追蹤',
   validators: '驗證器',
@@ -383,7 +387,9 @@ const enLabels: SidebarLabels = {
   logger: 'Logger',
   env: 'Environment variables',
   kafka: 'Kafka',
+  database: 'ORM',
   prisma: 'Prisma',
+  drizzle: 'Drizzle',
   mongoose: 'Mongoose',
   asyncTrace: 'Async tracing',
   validators: 'Validators',
@@ -480,7 +486,9 @@ const jaLabels: SidebarLabels = {
   logger: 'ログ',
   env: '環境変数',
   kafka: 'Kafka',
+  database: 'ORM',
   prisma: 'Prisma',
+  drizzle: 'Drizzle',
   mongoose: 'Mongoose',
   asyncTrace: '分散トレース',
   validators: 'バリデータ',
@@ -577,7 +585,9 @@ const ruLabels: SidebarLabels = {
   logger: 'Логирование',
   env: 'Переменные окружения',
   kafka: 'Kafka',
+  database: 'ORM',
   prisma: 'Prisma',
+  drizzle: 'Drizzle',
   mongoose: 'Mongoose',
   asyncTrace: 'Трассировка',
   validators: 'Валидаторы',
@@ -659,38 +669,38 @@ const makeSidebar = (
           text: t.middlewares,
           collapsed: true,
           items: [
-            { text: t.cors, link: p('/plugins/cors') },
-            { text: t.compress, link: p('/plugins/compress') },
-            { text: t.etag, link: p('/plugins/etag') },
-            { text: t.accessLog, link: p('/plugins/access-log') },
-            { text: t.prettyJson, link: p('/plugins/pretty-json') },
-            { text: t.responseTime, link: p('/plugins/response-time') },
-            { text: t.serveStatic, link: p('/plugins/serve-static') },
+            { text: t.cors, link: p('/web/middleware/cors') },
+            { text: t.compress, link: p('/web/middleware/compress') },
+            { text: t.etag, link: p('/web/middleware/etag') },
+            { text: t.accessLog, link: p('/web/middleware/access-log') },
+            { text: t.prettyJson, link: p('/web/middleware/pretty-json') },
+            { text: t.responseTime, link: p('/web/middleware/response-time') },
+            { text: t.serveStatic, link: p('/web/middleware/serve-static') },
           ],
         },
         {
           text: t.webSecurity,
           collapsed: true,
           items: [
-            { text: t.abuse, link: p('/plugins/abuse') },
-            { text: t.attemptLimit, link: p('/plugins/attempt-limit') },
-            { text: t.quota, link: p('/plugins/quota') },
-            { text: t.rateLimit, link: p('/plugins/rate-limit') },
-            { text: t.csrf, link: p('/plugins/csrf') },
-            { text: t.otpChallenge, link: p('/plugins/otp-challenge') },
-            { text: t.helmet, link: p('/plugins/helmet') },
+            { text: t.abuse, link: p('/web/security/abuse') },
+            { text: t.attemptLimit, link: p('/web/security/attempt-limit') },
+            { text: t.quota, link: p('/web/security/quota') },
+            { text: t.rateLimit, link: p('/web/security/rate-limit') },
+            { text: t.csrf, link: p('/web/security/csrf') },
+            { text: t.otpChallenge, link: p('/web/security/otp-challenge') },
+            { text: t.helmet, link: p('/web/security/helmet') },
           ],
         },
         {
           text: t.auth,
           collapsed: true,
           items: [
-            { text: t.authEntry, link: p('/plugins/auth') },
-            { text: t.bearer, link: p('/plugins/auth-bearer-strategy') },
-            { text: t.session, link: p('/plugins/auth-session-strategy') },
-            { text: t.apiKey, link: p('/plugins/auth-api-key-strategy') },
-            { text: t.jwt, link: p('/plugins/auth-jwt-strategy') },
-            { text: t.oauth2Client, link: p('/plugins/oauth2-client') },
+            { text: t.authEntry, link: p('/web/auth/') },
+            { text: t.bearer, link: p('/web/auth/auth-bearer-strategy') },
+            { text: t.session, link: p('/web/auth/auth-session-strategy') },
+            { text: t.apiKey, link: p('/web/auth/auth-api-key-strategy') },
+            { text: t.jwt, link: p('/web/auth/auth-jwt-strategy') },
+            { text: t.oauth2Client, link: p('/web/auth/oauth2-client') },
           ],
         },
         {
@@ -707,7 +717,7 @@ const makeSidebar = (
         { text: t.consoleEntry, link: p('/console/') },
         { text: t.commander, link: p('/console/commander') },
         { text: t.options, link: p('/console/options') },
-        { text: t.cron, link: p('/plugins/cron') },
+        { text: t.cron, link: p('/console/cron') },
       ],
     },
     {
@@ -755,9 +765,16 @@ const makeSidebar = (
         { text: t.logger, link: p('/core/logger') },
         { text: t.env, link: p('/core/env') },
         { text: t.kafka, link: p('/core/kafka') },
-        { text: t.prisma, link: p('/plugins/prisma') },
-        { text: t.mongoose, link: p('/plugins/mongoose') },
-        { text: t.asyncTrace, link: p('/plugins/async-trace') },
+        { text: t.asyncTrace, link: p('/core/async-trace') },
+      ],
+    },
+    {
+      text: t.database,
+      collapsed: false,
+      items: [
+        { text: t.drizzle, link: p('/orm/drizzle') },
+        { text: t.prisma, link: p('/orm/prisma') },
+        { text: t.mongoose, link: p('/orm/mongoose') },
       ],
     },
     {
@@ -790,6 +807,7 @@ const makeSidebar = (
             { text: 'array', link: p('/validators/rules/array') },
             { text: 'tuple', link: p('/validators/rules/tuple') },
             { text: 'buffer', link: p('/validators/rules/buffer') },
+            { text: 'uint8array', link: p('/validators/rules/uint8array') },
             { text: 'stream', link: p('/validators/rules/stream') },
             { text: 'oneOf', link: p('/validators/rules/one-of') },
             { text: 'anyOf', link: p('/validators/rules/any-of') },

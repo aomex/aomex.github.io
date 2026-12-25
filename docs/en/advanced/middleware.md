@@ -23,7 +23,7 @@ Order: Web doc hooks → Console help → shared logic across stages. You will f
 Goal: every request gets `traceId` readable in actions.
 
 ```typescript
-// src/middleware/trace-id.ts
+// src/middleware/trace-id.md.ts
 import { middleware } from '@aomex/common';
 
 export const traceId = middleware.web<{ // [!code highlight]
@@ -42,7 +42,7 @@ Mount and try:
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { traceId } from '@/middlewares/trace-id';
+import { traceId } from '@/middleware/trace-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -221,5 +221,5 @@ export const consoleTraceId = middleware.console<{ readonly traceId: string }>({
 ## Related
 
 - Order, `.skip()`, `dependsOn`, ctx merge: [Middleware](/en/core/middleware)
-- Plugins: [Access log](/en/plugins/access-log), [Auth](/en/plugins/auth)
+- Plugins: [Access log](/en/web/middleware/access-log), [Auth](/en/web/auth/)
 - Generate docs: [Generate OpenAPI](/en/openapi/)

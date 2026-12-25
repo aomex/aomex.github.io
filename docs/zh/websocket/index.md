@@ -203,7 +203,7 @@ setInterval(async () => {
 连接刚建立时，框架只会自动加入一个叫 `client.id` 的房间（等于「只推给这一条连接」）。业务房间（大厅、订单号）要在 Channel 里自己 `join`，否则 `room('lobby').send` 没人收得到。
 
 ```typescript
-// src/routers/order.ts
+// src/routers/order.router.ts
 import { Router } from '@aomex/web';
 import { ws } from '@/ws';
 

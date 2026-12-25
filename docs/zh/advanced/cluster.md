@@ -19,7 +19,7 @@ outline: deep
 | **进程 / 副本谁来管** | 上面三选一里选中的那一方：起几份、挂了拉起、滚动发布                                                      |
 | **应用入口写什么**    | 选了 replicas 或 `pm2-runtime`：**一份进程里只 `app.listen` 一次**；只有选 `clusterListen` 才改入口包一层 |
 
-内存限流、memory 缓存、进程内 Map **不会**跨进程共享——多副本时计数与 session 要换 Redis 等外置存储，见 [限流](/zh/plugins/rate-limit) · [缓存](/zh/core/cache)。
+内存限流、memory 缓存、进程内 Map **不会**跨进程共享——多副本时计数与 session 要换 Redis 等外置存储，见 [限流](/zh/web/security/rate-limit) · [缓存](/zh/core/cache)。
 
 ## 怎么选
 
@@ -356,5 +356,5 @@ spec:
 ## 下一步
 
 - [应用入口](/zh/web/)：`listen` / `shutdown` / proxyIP
-- [限流](/zh/plugins/rate-limit)：多副本换共享 store
+- [限流](/zh/web/security/rate-limit)：多副本换共享 store
 - [缓存](/zh/core/cache)：session 与 Redis 适配器

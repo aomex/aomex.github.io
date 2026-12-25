@@ -19,7 +19,7 @@ outline: deep
 | **Кто держит процессы / реплики** | Тот из трёх вариантов, который выбрали: сколько поднять, перезапуск, rolling deploy                          |
 | **Что писать в entry**            | replicas или `pm2-runtime`: **в одном процессе один `app.listen`**; только `clusterListen` оборачивает entry |
 
-In-memory rate limit, memory-кэш и Map в процессе **не** разделяются между процессами. При нескольких репликах счётчики и session — во внешнее хранилище (Redis и т.д.), см. [rate limit](/ru/plugins/rate-limit) и [кэш](/ru/core/cache).
+In-memory rate limit, memory-кэш и Map в процессе **не** разделяются между процессами. При нескольких репликах счётчики и session — во внешнее хранилище (Redis и т.д.), см. [rate limit](/ru/web/security/rate-limit) и [кэш](/ru/core/cache).
 
 ## Как выбрать
 
@@ -354,5 +354,5 @@ Managed-контейнеры (ECS/Fargate, Cloud Run, Container Apps, ACK/SAE и
 ## Дальше
 
 - [Точка входа приложения](/ru/web/): `listen` / `shutdown` / proxyIP
-- [Rate limit](/ru/plugins/rate-limit): при репликах — общий store
+- [Rate limit](/ru/web/security/rate-limit): при репликах — общий store
 - [Кэш](/ru/core/cache): session и Redis-адаптер

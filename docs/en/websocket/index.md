@@ -203,7 +203,7 @@ The most common production pattern: write the DB in the HTTP handler → push to
 On connect the framework only auto-joins a room named `client.id` (“push to this connection only”). Business rooms (lobby, order id) need an explicit `join` in a Channel, or `room('lobby').send` has no listeners.
 
 ```typescript
-// src/routers/order.ts
+// src/routers/order.router.ts
 import { Router } from '@aomex/web';
 import { ws } from '@/ws';
 

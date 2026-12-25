@@ -93,7 +93,7 @@ app.listen(3000);
 | `users/users.controller.ts`     | `src/routers/user.router.ts`                                   |
 | `users/users.service.ts`        | `src/services/user.service.ts`                                 |
 | `users/dto/*.dto.ts`（DTO）     | `src/schemas/*.schema.ts`（1:1 で収める；1回だけなら `rule` をインラインでも可） |
-| `users/users.guard.ts`          | `src/middlewares/` または `@aomex/auth` 戦略                   |
+| `users/users.guard.ts`          | `src/middleware/` または `@aomex/auth` 戦略                   |
 | `main.ts`                       | `src/web.ts`（と `src/cli.ts`）                                |
 
 一つの Module に複数 Controller があるなら、複数 Router ファイルに分けてよい。Module 境界を 1:1 で残さなくてよい。
@@ -209,7 +209,7 @@ aomex に**リクエスト級 DI コンテナはない**。やり方は：
 2. `combineServices` で遅延ロード工場を登録
 3. ルート / ミドルウェアは `import { services } from '@/services'` して `await services.user.findAll()`
 
-Nest の `PrismaService` を **`combineServices` に入れない**。スキャフォールドではモジュール先頭の `export const prisma` で、`registerLifecycle` が接続を管理する；業務では `import { prisma } from '@/services/prisma.service.js'`。[サービス層](/ja/core/service) の `registerLifecycle`、[Prisma](/ja/plugins/prisma)。
+Nest の `PrismaService` を **`combineServices` に入れない**。スキャフォールドではモジュール先頭の `export const prisma` で、`registerLifecycle` が接続を管理する；業務では `import { prisma } from '@/services/prisma.service.js'`。[サービス層](/ja/core/service) の `registerLifecycle`、[Prisma](/ja/orm/prisma)。
 
 ```typescript
 // src/services/user.service.ts
@@ -288,10 +288,10 @@ router.post('/', {
 | `MiddlewareConsumer.forRoutes`       | `WebApp.mount` / `Router.mount` の配列順                               |
 | `@Public()` で認証スキップ           | 「公開 Router」を分ける；一列の `.skip` は慎重に（型はログイン済みのまま） |
 
-Guard は [`@aomex/auth`](/ja/plugins/auth) へ：先に Auth インスタンスを作り、`authenticate` を掛ける（header を読む `middleware.web` で認証のふりをしない）：
+Guard は [`@aomex/auth`](/ja/web/auth/) へ：先に Auth インスタンスを作り、`authenticate` を掛ける（header を読む `middleware.web` で認証のふりをしない）：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -312,7 +312,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -462,7 +462,7 @@ Nest では `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` を DTO と並行し�
 
 | Nest                                               | aomex                                                        |
 | -------------------------------------------------- | ------------------------------------------------------------ |
-| `@Cron` / ScheduleModule                           | Console + [Cron](/ja/plugins/cron)                           |
+| `@Cron` / ScheduleModule                           | Console + [Cron](/ja/console/cron)                           |
 | マイクロサービス Transport                          | 本欄の範囲外；HTTP/WS は Web · [WebSocket](/ja/websocket/)   |
 | 独立の `NestFactory.createApplicationContext` でスクリプト | [Console アプリ](/ja/console/) + 共有 services             |
 
@@ -471,6 +471,6 @@ Nest では `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` を DTO と並行し�
 1. [サービス層](/ja/core/service) — Module Provider の代替
 2. [HTTP ルート](/ja/web/router) — Controller をファイル単位に
 3. [schema](/ja/validators/schema) · [バリデータ](/ja/validators/) — DTO を `*.schema.ts` に
-4. [認証](/ja/plugins/auth) — Guard の代替
+4. [認証](/ja/web/auth/) — Guard の代替
 5. [OpenAPI を生成](/ja/openapi/) — `@nestjs/swagger` 手書きデコレータの代替
 6. [移行ガイド概要](/ja/migrate/)

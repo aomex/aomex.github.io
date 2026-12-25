@@ -189,7 +189,7 @@ consumer.on(orderShippedTopic, {
 Создайте команду и передайте `consume` каталог консьюмеров. Экспортированные из каталога `KafkaConsumer` объединяются автоматически; у всех экземпляров в одном `consume` должен быть один `groupId`:
 
 ```typescript
-// src/commanders/kafka.commander.ts
+// src/commanders/kafka.cmd.ts
 import { Commander } from '@aomex/console';
 import { services } from '@/services';
 

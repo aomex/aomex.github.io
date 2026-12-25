@@ -19,7 +19,7 @@ Two layers:
 | **Who manages processes / replicas** | Whichever of the three you picked: start N copies, restart on crash, rolling deploy |
 | **What the app entry does** | replicas or `pm2-runtime`: **one `app.listen` per process**; only `clusterListen` wraps the entry |
 
-In-memory rate limits, memory cache, and in-process `Map`s **do not** share across processes—with multiple replicas, use Redis or similar for counts and sessions. See [Rate limiting](/en/plugins/rate-limit) · [Cache](/en/core/cache).
+In-memory rate limits, memory cache, and in-process `Map`s **do not** share across processes—with multiple replicas, use Redis or similar for counts and sessions. See [Rate limiting](/en/web/security/rate-limit) · [Cache](/en/core/cache).
 
 ## How to choose
 
@@ -355,5 +355,5 @@ Also **replicas**: Fly.io Machines, Render services, Heroku dynos, and similar s
 ## Next steps
 
 - [App entry](/en/web/): `listen` / `shutdown` / proxyIP
-- [Rate limiting](/en/plugins/rate-limit): shared store with multiple replicas
+- [Rate limiting](/en/web/security/rate-limit): shared store with multiple replicas
 - [Cache](/en/core/cache): sessions and Redis adapters

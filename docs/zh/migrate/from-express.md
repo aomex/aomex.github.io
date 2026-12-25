@@ -50,7 +50,7 @@ app.listen(3000);
 | --------------------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
 | `express.json()`            | 路由上的 [body()](/zh/web/body)                     | 按接口声明解析；整站体积上限用 `WebApp` 的 `body.payload.maxSize` |
 | `app.set('trust proxy', …)` | `proxyIP`                                           | 决定 `ctx.request.ip`；生产别用可伪造的 detect 凑合               |
-| `morgan` / 自写 access log  | [访问日志](/zh/plugins/access-log) 等，挂进 `mount` | 顺序在 `routers` 前                                               |
+| `morgan` / 自写 access log  | [访问日志](/zh/web/middleware/access-log) 等，挂进 `mount` | 顺序在 `routers` 前                                               |
 | 进程收到 SIGTERM 自己收尾   | 应用关停 + 服务 `onDestroy`                         | 见 [Web 应用入口](/zh/web/) · [服务层](/zh/core/service)          |
 
 本地试跑：
@@ -73,7 +73,7 @@ users.get('/', async (req, res) => {
 app.use('/users', users);
 ```
 
-aomex 约定：**一个领域一个 `*.router.ts` 文件**，导出 `Router`，再用 `routers('./src/routers')` 扫目录挂上（测试时可传实例数组；只有 `*.router.ts` 会被扫到）：
+aomex 约定：**一个领域一个 `*.router.ts` 文件**，导出 `Router`，再用 `routers('./src/routers')` 扫目录挂上（测试时可传实例数组）：
 
 ```typescript
 // src/routers/user.router.ts
@@ -235,7 +235,7 @@ export const withRequestId = middleware.web<{
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
-import { withRequestId } from '@/middlewares/request-id';
+import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
@@ -250,10 +250,10 @@ const app = new WebApp({
 });
 ```
 
-一组资源要登录时，用 [`@aomex/auth`](/zh/plugins/auth)（别再挂自研 JWT / 只认自定义头的 Express 中间件）：
+一组资源要登录时，用 [`@aomex/auth`](/zh/web/auth/)（别再挂自研 JWT / 只认自定义头的 Express 中间件）：
 
 ```typescript
-// src/middleware/auth.ts
+// src/middleware/auth.md.ts
 import { Auth } from '@aomex/auth';
 import { AuthBearerStrategy } from '@aomex/auth/bearer';
 
@@ -271,7 +271,7 @@ export const auth = new Auth({
 
 ```typescript
 import { Router } from '@aomex/web';
-import { auth } from '@/middleware/auth.js';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   // [!code focus:3]
@@ -286,7 +286,7 @@ export const router = new Router({
 | `Router({ mount })` | `/admin` 整组要登录（上例）                     |
 | 单条路由的 `mount`  | 本条独有的 body/query，或 `auth.authorize(...)` |
 
-更多层级、`.skip`、类型合并见 [中间件](/zh/core/middleware)。策略说明见 [身份认证](/zh/plugins/auth)。
+更多层级、`.skip`、类型合并见 [中间件](/zh/core/middleware)。策略说明见 [身份认证](/zh/web/auth/)。
 
 ::: warning
 不要把 Express 中间件原样 `mount: [expressCors()]` 塞进 aomex——签名是 `req/res/next`，也没有 Props 合并。改写成 `middleware.web`，或在包装函数里读 `ctx.request`、调 `ctx.send`。官方 CORS / Helmet / 压缩等直接装对应 `@aomex/*` 包。
@@ -339,14 +339,14 @@ Express 4 里 async 抛错经常要靠包装函数或 `express-async-errors`，�
 
 | Express                    | aomex                                |
 | -------------------------- | ------------------------------------ |
-| `express.static('public')` | [静态文件](/zh/plugins/serve-static) |
-| `cors` 包                  | [跨域 CORS](/zh/plugins/cors)        |
+| `express.static('public')` | [静态文件](/zh/web/middleware/serve-static) |
+| `cors` 包                  | [跨域 CORS](/zh/web/middleware/cors)        |
 
 都挂进 `WebApp.mount`（或需要的 Router），注意与 `routers` 的顺序。
 
 ## 和 Console 一起迁
 
-Express 项目里常有 `scripts/migrate.js`、独立的 `bin/`。aomex 可以把这些做成 [Console 指令](/zh/console/)，与 Web **共用** `services` / `schemas`，避免两套校验与数据访问。定时任务见 [Cron](/zh/plugins/cron)。
+Express 项目里常有 `scripts/migrate.js`、独立的 `bin/`。aomex 可以把这些做成 [Console 指令](/zh/console/)，与 Web **共用** `services` / `schemas`，避免两套校验与数据访问。定时任务见 [Cron](/zh/console/cron)。
 
 ## 接下来
 
@@ -354,5 +354,5 @@ Express 项目里常有 `scripts/migrate.js`、独立的 `bin/`。aomex 可以�
 2. [接口路由](/zh/web/router) — prefix、方法级 mount、docs
 3. [验证器](/zh/validators/) — `rule.*` 怎么收窄类型
 4. [服务层](/zh/core/service) — 把查库从 action 挪出去
-5. [身份认证](/zh/plugins/auth) — 替代自研 JWT 中间件
+5. [身份认证](/zh/web/auth/) — 替代自研 JWT 中间件
 6. 其它框架对照见 [迁移指南总览](/zh/migrate/)

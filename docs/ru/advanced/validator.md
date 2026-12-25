@@ -77,11 +77,17 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
     mode?: Validator.DocumentMergeMode,
   ) => this;
   declare public optional: () => EmployeeIdValidator<T | Validator.TOptional>;
-  declare public required: () => EmployeeIdValidator<Exclude<T, Validator.TOptional>>;
+  declare public required: () => EmployeeIdValidator<
+    Exclude<T, Validator.TOptional>
+  >;
   declare public nullable: () => EmployeeIdValidator<T | null>;
   declare public default: (
     value: Validator.ParameterOrFn<T>,
   ) => EmployeeIdValidator<T | Validator.TDefault>;
+  declare public refine: (
+    check: Validator.RefineCheck<T>,
+    message?: Validator.RefineMessage<T>,
+  ) => EmployeeIdValidator<T>;
   declare public transform: <T1>(
     fn: Validator.TransformFn<T, T1>,
   ) => TransformedValidator<T1>;
@@ -219,7 +225,7 @@ protected validateValue(value: unknown, _key: string, label: string) {
 Аналоги:
 
 - [rule.file()](/ru/validators/rules/file) (`@aomex/web`, maxSize и т.д.)
-- `rule.mongoObjectId()` в [Mongoose](/ru/plugins/mongoose)
+- `rule.mongoObjectId()` в [Mongoose](/ru/orm/mongoose)
 
 ## См. также
 

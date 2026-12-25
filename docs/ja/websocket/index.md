@@ -202,7 +202,7 @@ setInterval(async () => {
 接続直後、フレームワークが自動で入れるのは `client.id` ルーム（この接続だけへの push）。業務ルーム（ロビー、注文 ID）は Channel で `join` しないと `room('lobby').send` は届かない。
 
 ```typescript
-// src/routers/order.ts
+// src/routers/order.router.ts
 import { Router } from '@aomex/web';
 import { ws } from '@/ws';
 

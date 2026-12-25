@@ -19,7 +19,7 @@ outline: deep
 | **誰がプロセス／レプリカを管理するか** | 三択のうち選んだ側：起動数・再起動・ローリング                                                                       |
 | **アプリのエントリに何を書くか**       | replicas または `pm2-runtime`：**1 プロセスで `app.listen` は 1 回**；`clusterListen` を選んだときだけエントリを包む |
 
-メモリ上のレート制限、memory キャッシュ、プロセス内 Map は**プロセス間で共有されません**。複数レプリカではカウントと session は Redis など外部ストアへ。 [レート制限](/ja/plugins/rate-limit) · [キャッシュ](/ja/core/cache) を参照。
+メモリ上のレート制限、memory キャッシュ、プロセス内 Map は**プロセス間で共有されません**。複数レプリカではカウントと session は Redis など外部ストアへ。 [レート制限](/ja/web/security/rate-limit) · [キャッシュ](/ja/core/cache) を参照。
 
 ## 選び方
 
@@ -356,5 +356,5 @@ replicas を選んだら、イメージエントリで **`clusterListen` や `pm
 ## 次のステップ
 
 - [アプリケーションエントリ](/ja/web/)：`listen` / `shutdown` / proxyIP
-- [レート制限](/ja/plugins/rate-limit)：複数レプリカでは共有 store
+- [レート制限](/ja/web/security/rate-limit)：複数レプリカでは共有 store
 - [キャッシュ](/ja/core/cache)：session と Redis アダプタ

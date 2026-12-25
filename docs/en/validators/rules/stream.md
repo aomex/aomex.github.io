@@ -23,4 +23,4 @@ export const exportSchema = schema({
 - No rule-specific chain; `optional` / `required` see [Common chains](../chain).
 - JSON deserialization never yields a real stream—do not expect this on HTTP JSON routes.
 
-For shared chains see [Common chains](../chain); see also [file](./file), [buffer](./buffer), [literal](./literal).
+For shared chains see [Common chains](../chain); see also [file](./file), [buffer](./buffer), [uint8array](./uint8array), [literal](./literal).

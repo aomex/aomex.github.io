@@ -189,7 +189,7 @@ consumer.on(orderShippedTopic, {
 Command passes consumer directory to `consume`. Exported `KafkaConsumer`s merge; one `groupId` per `consume` call:
 
 ```typescript
-// src/commanders/kafka.commander.ts
+// src/commanders/kafka.cmd.ts
 import { Commander } from '@aomex/console';
 import { services } from '@/services';
 

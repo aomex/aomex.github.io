@@ -7,6 +7,7 @@ outline: deep
 給 Console 定義「動詞短語」指令（如 cache:warm），而不是 HTTP 的 method + path。多個指令可共用一個 Commander 和字首；與 Web 的 Router + `routers()` 結構對稱。
 
 ```typescript
+// src/commanders/cache.cmd.ts
 import { logger } from '@/services/logger.service';
 
 import { Commander, commanders, ConsoleApp, options } from '@aomex/console';
@@ -71,8 +72,8 @@ commander.create(commandName | string[], {
 | --- | --- |
 | `commanders('./dir')` | 目錄即登錄檔，少維護 import |
 | `commanders([a, b])` | 測試或只掛子集 |
-| 一域一檔案 | `cache.commander.ts`、`user.commander.ts` |
-| 與 Cron 共用 | 定時與手跑同文件、同 `action`；Cron 的 `args` 也要走同一套 `options()`，見 [Cron](/zh-TW/plugins/cron) |
+| 一域一檔案 | `cache.cmd.ts`、`user.cmd.ts` |
+| 與 Cron 共用 | 定時與手跑同文件、同 `action`；Cron 的 `args` 也要走同一套 `options()`，見 [Cron](/zh-TW/console/cron) |
 | OpenAPI 落盤 | `openapi()` 與 `commanders()` 一起掛在 Console `mount`，見 [生成OpenAPI](/zh-TW/openapi/) |
 
 ## docs 與 disabled
@@ -109,5 +110,5 @@ commander.create('sync', {
 ## 下一步
 
 - 引數校驗：[輸入引數](/zh-TW/console/options)
-- 定時：[Cron](/zh-TW/plugins/cron)
+- 定時：[Cron](/zh-TW/console/cron)
 - 入口與退出碼：[Console 應用](/zh-TW/console/)

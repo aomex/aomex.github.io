@@ -7,6 +7,7 @@ outline: deep
 Define Console **verb phrases** (e.g. `cache:warm`), not HTTP method + path. Multiple commands can share one Commander and prefix—mirrors Web `Router` + `routers()`.
 
 ```typescript
+// src/commanders/cache.cmd.ts
 import { logger } from '@/services/logger.service';
 
 import { Commander, commanders, ConsoleApp, options } from '@aomex/console';
@@ -71,8 +72,8 @@ When nothing matches, the app usually exits **non-zero** and prints help—asser
 | --- | --- |
 | `commanders('./dir')` | Directory as registry, fewer imports |
 | `commanders([a, b])` | Tests or partial mounts |
-| One domain per file | `cache.commander.ts`, `user.commander.ts` |
-| Share with Cron | Cron and manual runs share file and `action`; Cron `args` must use the same `options()`, see [Cron](/en/plugins/cron) |
+| One domain per file | `cache.cmd.ts`, `user.cmd.ts` |
+| Share with Cron | Cron and manual runs share file and `action`; Cron `args` must use the same `options()`, see [Cron](/en/console/cron) |
 | OpenAPI to disk | `openapi()` beside `commanders()` on Console `mount`, see [Generate OpenAPI](/en/openapi/) |
 
 ## docs and disabled
@@ -109,5 +110,5 @@ commander.create('sync', {
 ## Next steps
 
 - Validated args: [Console options](/en/console/options)
-- Scheduling: [Cron](/en/plugins/cron)
+- Scheduling: [Cron](/en/console/cron)
 - Entry and exit codes: [Console app](/en/console/)

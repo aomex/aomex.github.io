@@ -6,9 +6,9 @@ outline: deep
 
 工號、帶校驗位的單號、內部列舉碼——同一種形態會在 body、query、schema、OpenAPI 裡反覆出現。每次寫 `rule.string().match(/^E\d{6}$/)` 能跑，但：
 
-- 報錯文案各寫各的，聯調對不齊  
-- OpenAPI 裡只剩泛型 string，看不出格式  
-- 改規則要全域性搜正則  
+- 報錯文案各寫各的，聯調對不齊
+- OpenAPI 裡只剩泛型 string，看不出格式
+- 改規則要全域性搜正則
 
 這一頁帶著你做成 **`rule.employeeId()`**：校驗、型別、文件同一處維護。一次性欄位仍用 [驗證器列表](/zh-TW/validators/builtins) + [通用鏈式](/zh-TW/validators/chain) 即可。
 
@@ -35,7 +35,7 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
     label: string,
   ): ValidateResult.Any<string> {
     if (typeof value !== 'string' || !/^E\d{6}$/.test(value)) {
-      return ValidateResult.deny(`${label}必须是 E + 6 位数字的工号`);
+      return ValidateResult.deny(`${label}必須是 E + 6 位數字的工號`);
     }
     return ValidateResult.accept(value);
   }
@@ -50,8 +50,8 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 import { validate } from '@aomex/common';
 import { EmployeeIdValidator } from '@/validators/employee-id.validator';
 
-await validate('E123456', new EmployeeIdValidator()); // 通过
-// await validate('bad', new EmployeeIdValidator()); // 抛错
+await validate('E123456', new EmployeeIdValidator()); // 通過
+// await validate('bad', new EmployeeIdValidator()); // 拋錯
 ```
 
 ## 第二步：宣告鏈式方法型別
@@ -77,11 +77,17 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
     mode?: Validator.DocumentMergeMode,
   ) => this;
   declare public optional: () => EmployeeIdValidator<T | Validator.TOptional>;
-  declare public required: () => EmployeeIdValidator<Exclude<T, Validator.TOptional>>;
+  declare public required: () => EmployeeIdValidator<
+    Exclude<T, Validator.TOptional>
+  >;
   declare public nullable: () => EmployeeIdValidator<T | null>;
   declare public default: (
     value: Validator.ParameterOrFn<T>,
   ) => EmployeeIdValidator<T | Validator.TDefault>;
+  declare public refine: (
+    check: Validator.RefineCheck<T>,
+    message?: Validator.RefineMessage<T>,
+  ) => EmployeeIdValidator<T>;
   declare public transform: <T1>(
     fn: Validator.TransformFn<T, T1>,
   ) => TransformedValidator<T1>;
@@ -94,7 +100,7 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
     label: string,
   ): ValidateResult.Any<string> {
     if (typeof value !== 'string' || !/^E\d{6}$/.test(value)) {
-      return ValidateResult.deny(`${label}必须是 E + 6 位数字的工号`);
+      return ValidateResult.deny(`${label}必須是 E + 6 位數字的工號`);
     }
     return ValidateResult.accept(value);
   }
@@ -107,8 +113,8 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 
 兩步缺一不可：
 
-1. `declare module '@aomex/common'` 增強 `Rule` 介面 → 編輯器才認 `rule.employeeId()`  
-2. `Rule.register('employeeId', EmployeeIdValidator)` → 執行時才有這個工廠  
+1. `declare module '@aomex/common'` 增強 `Rule` 介面 → 編輯器才認 `rule.employeeId()`
+2. `Rule.register('employeeId', EmployeeIdValidator)` → 執行時才有這個工廠
 
 ```typescript
 import { Rule } from '@aomex/common';
@@ -188,7 +194,7 @@ export declare namespace EmployeeIdValidator {
   }
 }
 
-// 类里：
+// 類裡：
 allowLowerE(is: boolean = true): this {
   const validator = this.copy();
   validator.config.allowLowerE = is;
@@ -198,7 +204,7 @@ allowLowerE(is: boolean = true): this {
 protected validateValue(value: unknown, _key: string, label: string) {
   const pattern = this.config.allowLowerE ? /^[Ee]\d{6}$/ : /^E\d{6}$/;
   if (typeof value !== 'string' || !pattern.test(value)) {
-    return ValidateResult.deny(`${label}必须是 E + 6 位数字的工号`);
+    return ValidateResult.deny(`${label}必須是 E + 6 位數字的工號`);
   }
   return ValidateResult.accept(value);
 }
@@ -218,8 +224,8 @@ protected validateValue(value: unknown, _key: string, label: string) {
 
 同套路可參考：
 
-- [rule.file()](/zh-TW/validators/rules/file)（`@aomex/web`，帶 maxSize 等）  
-- [Mongoose](/zh-TW/plugins/mongoose) 的 `rule.mongoObjectId()`  
+- [rule.file()](/zh-TW/validators/rules/file)（`@aomex/web`，帶 maxSize 等）
+- [Mongoose](/zh-TW/orm/mongoose) 的 `rule.mongoObjectId()`
 
 ## 相關
 

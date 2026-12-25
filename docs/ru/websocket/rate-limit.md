@@ -21,7 +21,7 @@ import { websocketRateLimit } from '@aomex/rate-limit/websocket';
 import { WebsocketApp, channels } from '@aomex/websocket';
 import { WsTransport } from '@aomex/websocket-ws-transport';
 import { logger } from '@/services/logger.service';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 new WebsocketApp({
   logger,
@@ -74,7 +74,7 @@ websocketRateLimit({
 
 ```typescript
 import { websocketRateLimit } from '@aomex/rate-limit/websocket';
-import { cache } from '@/cache';
+import { cache } from '@/services/cache.service';
 
 // [!code focus:5]
 websocketRateLimit({
@@ -89,6 +89,6 @@ websocketRateLimit({
 ## Дальше
 
 - [Abuse](/ru/websocket/abuse)
-- [HTTP rate limit](/ru/plugins/rate-limit)
+- [HTTP rate limit](/ru/web/security/rate-limit)
 - [Вход](/ru/websocket/)
 - [Каналы](/ru/websocket/channel)

@@ -4,7 +4,7 @@ outline: deep
 
 # 验证器列表
 
-不知道用哪个 rule.xxx() 时，先来这页**按任务指路**；选定工厂后点进专页看专属方法（trim、min、mimeTypes…）。所有工厂几乎都挂 [通用链式](./chain)（optional、default、transform…）。
+不知道用哪个 rule.xxx() 时，先来这页**按任务指路**；选定工厂后点进专页看专属方法（trim、min、mimeTypes…）。所有工厂几乎都挂 [通用链式](./chain)（optional、default、refine、transform…）。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -44,7 +44,7 @@ export const task = schema({
 | 支付方式 / Webhook 多形态 | [`rule.oneOf()`](./rules/one-of) · [`rule.anyOf()`](./rules/any-of) |
 | 头像、附件 multipart | [`rule.file()`](./rules/file) + [文件上传](/zh/web/attach) |
 | 大整数、哈希串、IP | [`rule.bigint()`](./rules/bigint) · [`rule.hash()`](./rules/hash) · [`rule.ip()`](./rules/ip) |
-| Buffer / 流式字段 | [`rule.buffer()`](./rules/buffer) · [`rule.stream()`](./rules/stream) |
+| Buffer / Uint8Array / 流式字段 | [`rule.buffer()`](./rules/buffer) · [`rule.uint8array()`](./rules/uint8array) · [`rule.stream()`](./rules/stream) |
 | 实在不想约束（过渡） | [`rule.any()`](./rules/any)（别长期留在对外 API） |
 
 ### 索引：工厂分组（备查）
@@ -55,7 +55,7 @@ export const task = schema({
 
 **枚举与字面量：** [enum](./rules/enum) · [literal](./rules/literal)
 
-**结构：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [stream](./rules/stream)
+**结构：** [object](./rules/object) · [record](./rules/record) · [array](./rules/array) · [tuple](./rules/tuple) · [buffer](./rules/buffer) · [uint8array](./rules/uint8array) · [stream](./rules/stream)
 
 **组合：** [oneOf](./rules/one-of) · [anyOf](./rules/any-of) · [allOf](./rules/all-of) · [any](./rules/any)
 
