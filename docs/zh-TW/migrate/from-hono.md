@@ -4,33 +4,23 @@ outline: deep
 
 # 從 Hono 遷移
 
-Hono 的鏈式路由和 `Context`（`c.json` / `c.req`）很輕。遷到 aomex 時：
+[Hono](https://hono.dev/) 的路由可以鏈式書寫，處理函數里用 `c.json` / `c.req` 讀寫請求。遷到 aomex 時，可以先對上這些名字：
 
-| Hono                             | aomex                                            |
-| -------------------------------- | ------------------------------------------------ |
-| `new Hono()` + 介面卡 `serve`    | `new WebApp` + `listen`（Node 程序）             |
-| `app.get(path, handler)`         | `Router` + `action`                              |
-| `c.json` / `c.text`              | `ctx.send`                                       |
-| `c.req.query` / `param` / `json` | mount 上的 `query` / `params` / `body` → `ctx.*` |
-| `c.set` / `c.get`                | `middleware.web<{ … }>` 掛到 ctx 欄位            |
-| `app.route('/api', sub)`         | 多個 `Router({ prefix })` 或目錄下多檔案         |
-| Zod validator 中介軟體             | `rule` + `query()` / `body()`                    |
+| Hono | aomex |
+| --- | --- |
+| `new Hono()` + 介面卡 `serve` | `new WebApp` + `listen`（跑在 Node 程序裡） |
+| `app.get(path, handler)` | `Router` + `action` |
+| `c.json` / `c.text` | `ctx.send` |
+| `c.req.query` / `param` / `json` | mount 上的 `query` / `params` / `body`，然後讀 `ctx.*` |
+| `c.set` / `c.get` | 中介軟體把欄位掛到 ctx 上 |
+| `app.route('/api', sub)` | 多個 `Router({ prefix })`，或目錄下多個檔案 |
+| Zod 校驗中介軟體 | `rule` + `query()` / `body()` |
 
-::: warning
-aomex 面向 **Node.js**（腳手架要求 Node `>=26.13.0`），不是 Cloudflare Workers、Deno Deploy、Bun.serve 邊緣那一套。若你的 Hono 應用跑在邊緣，遷過來等於**換執行時與部署模型**——先確認基礎設施，再搬路由。
-:::
+aomex 面向 Node.js。腳手架和框架都要求 Node `>=26.13.0`。它跑在 Node 程序裡，Cloudflare Workers、Deno Deploy、`Bun.serve` 那一套邊緣執行時對不上。如果你現在的 Hono 應用跑在邊緣，遷過來等於換執行時和部署方式——先確認伺服器能跑 Node，再搬路由。
 
-共性心智見 [遷移指南總覽](/zh-TW/migrate/)。若還沒有 aomex 專案，先走 [快速安裝](/zh-TW/starting/installation)。
+終端執行 `node -v`，確認本機是 Node.js `>=26.13.0`。然後按 [快速安裝](/zh-TW/starting/installation) 建好 aomex 專案，首頁能看到 `Hello World`，Docker 保持執行。舊的 Hono 服務準備改到 Node 上部署；若必須留在邊緣執行時，這一頁的步驟無法原樣落地。腳手架已寫好 `src/web.ts` 的必填項。整倉順序見 [遷移指南總覽](/zh-TW/migrate/)。
 
-## 這一頁帶你做什麼
-
-1. 確認執行時是 Node，再用 `WebApp` 起服
-2. 把鏈式 `app.get` 收進 `src/routers`
-3. 用驗證器換掉 `c.req.query` 手寫與 Zod 中介軟體
-4. 把 `c.set` 變數槽改成 Props 泛型
-5. 對齊響應 / 錯誤，並說明 JSX、RPC 不在核心路徑
-
-## 應用入口
+## 先確認是 Node，再用 WebApp 起服
 
 Hono 在 Node 上常見：
 
@@ -46,15 +36,15 @@ app.get('/health', (c) => {
 serve({ fetch: app.fetch, port: 3000 });
 ```
 
-邊緣則可能是 `export default app`。aomex 是程序內 listen：
+邊緣環境則可能是 `export default app`，把 `fetch` 交給平臺。aomex 是在程序裡 `listen`：
 
 ```typescript
+// 僅作對照。日常請改腳手架生成的 src/web.ts。
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:5]
-  logger,
+  logger, // [!code focus:5]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
@@ -63,16 +53,18 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Hono                     | aomex                            |
-| ------------------------ | -------------------------------- |
-| `app.fetch` 交給執行時   | `app.listen(port)`               |
-| 無強制 logger            | 必填 [`Logger`](/zh-TW/core/logger) |
-| 中介軟體 `app.use('*', …)` | `WebApp.mount`                   |
-| 信任代理（視執行時）     | `proxyIP`                        |
+| Hono | aomex |
+| --- | --- |
+| `app.fetch` 交給執行時 | `app.listen(port)`，或腳手架裡的 `app.http(...).listen(...)` |
+| 沒有強制 logger | 必填 [`Logger`](/zh-TW/core/logger) |
+| 中介軟體 `app.use('*', …)` | `WebApp` 的 `mount` |
+| 是否信任代理（看執行時） | `proxyIP` |
 
-見 [Web 應用入口](/zh-TW/web/)。
+`pnpm start` 後，終端出現 `HTTP server is listening`，瀏覽器開啟首頁是 `Hello World`。見 [Web 應用入口](/zh-TW/web/)。Node 版本低於 `26.13.0` 時，腳手架或依賴安裝會失敗。仍按邊緣方式 `export default` 卻沒有 `listen`，本機不會出現監聽埠。
 
-## 路由：鏈式 → Router 檔案
+## 鏈式路由收進 Router 檔案
+
+Hono：
 
 ```typescript
 const app = new Hono().basePath('/api');
@@ -91,7 +83,9 @@ app.post('/users', async (c) => {
 });
 ```
 
-aomex 按檔案拆，路徑與 body 進 mount：
+aomex 按檔案拆分。路徑引數和請求體放進 mount。處理函式必須 `ctx.send`，只 `return` 資料不會發出響應。
+
+新建 `src/routers/user.router.ts`：
 
 ```typescript
 // src/routers/user.router.ts
@@ -106,8 +100,7 @@ router.get('/', {
   },
 });
 
-router.get('/:id', {
-  // [!code focus:8]
+router.get('/:id', { // [!code focus:6]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -126,16 +119,29 @@ router.post('/', {
 });
 ```
 
-| Hono                            | aomex                                            |
-| ------------------------------- | ------------------------------------------------ |
-| `.basePath('/api')`             | `Router({ prefix: '/api/…' })` 或外層統一 prefix |
-| `app.route('/users', usersApp)` | 獨立 Router 檔案 + 各自 prefix                   |
-| 鏈式 `.get().post()` 同一 path  | 分別 `router.get` / `router.post`                |
-| handler `return c.json`         | `ctx.send`（不要只 `return` 資料）               |
+自測（注意字首是 `/api/users`）：
+
+```bash
+curl -i http://localhost:3000/api/users
+curl -i http://localhost:3000/api/users/1
+curl -i http://localhost:3000/api/users/abc
+curl -i -X POST http://localhost:3000/api/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+```
+
+`/api/users/1` 裡的 `id` 已是 number；`abc` 為 422；合法 POST 為 201。
+
+| Hono | aomex |
+| --- | --- |
+| `.basePath('/api')` | `Router({ prefix: '/api/…' })`，或每個檔案自己寫字首 |
+| `app.route('/users', usersApp)` | 獨立 Router 檔案 + 各自的 prefix |
+| 鏈式 `.get().post()` 同一路徑 | 分別寫 `router.get` / `router.post` |
+| 處理函式 `return c.json(...)` | `ctx.send(...)` |
 
 見 [介面路由](/zh-TW/web/router)。
 
-## 中介軟體與變數槽
+## `c.set` 改成掛到 ctx 的欄位
 
 Hono：
 
@@ -150,38 +156,50 @@ app.get('/debug', (c) => {
 });
 ```
 
-aomex 用欄位名 + 泛型（不是字串鍵 `get/set`）：
+aomex 用欄位名，不用字串鍵的 `get` / `set`。往 ctx 掛欄位時寫上泛型，後面的 action 才能補全。
+
+新建 `src/middleware/request-id.md.ts`：
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
+
+開啟 `src/web.ts`，在 `routers('./src/routers')` 前面加上 `withRequestId`：
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
 import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
-new WebApp({
+const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:3]
-    withRequestId,
+    withRequestId, // [!code focus:3]
     routers('./src/routers'),
   ],
 });
 ```
 
+日常請在腳手架已有的 `mount` 數組裡插入這一項，不要刪掉 CORS、錯誤格式等。全站擴充套件了 ctx 時，保留 `declare module '@aomex/web'`。見 [Web 應用入口](/zh-TW/web/) · [中介軟體](/zh-TW/core/middleware)。
+
+然後可以加一條除錯路由，確認欄位能讀到。新建 `src/routers/debug.router.ts`：
+
 ```typescript
+// src/routers/debug.router.ts
+import { Router } from '@aomex/web';
+
+export const router = new Router();
+
 router.get('/debug', {
   action: async (ctx) => {
     ctx.send({ requestId: ctx.requestId });
@@ -189,13 +207,19 @@ router.get('/debug', {
 });
 ```
 
-全域性 mount 擴充套件了 ctx 時，入口還要 `declare module '@aomex/web'`，見 [Web 應用入口](/zh-TW/web/)。中介軟體專頁：[中介軟體](/zh-TW/core/middleware)。
+若編輯器不認識 `ctx.requestId`，先檢查 `src/web.ts` 是否已掛上該中介軟體，以及 `declare module` 是否還在。然後：
 
-`app.use('/admin/*', authMiddleware)` 對到 `Router({ prefix: '/admin', mount: […] })`，比一長串 path 模式好維護。
+```bash
+curl -i http://localhost:3000/debug
+```
 
-## 輸入校驗
+應返回帶 `requestId` 的 JSON。
 
-Hono 常手寫或掛 `@hono/zod-validator`：
+`app.use('/admin/*', authMiddleware)` 對到 `Router({ prefix: '/admin', mount: […] })`，比維護一長串路徑模式更清楚。Hono 專用中介軟體不能直接放進 aomex 的 `mount`，上下文物件不是同一個。
+
+## 手寫 query 或 Zod 換成驗證器
+
+Hono 常手寫，或掛 `@hono/zod-validator`：
 
 ```typescript
 app.get('/users', (c) => {
@@ -204,16 +228,16 @@ app.get('/users', (c) => {
 });
 ```
 
-aomex：
+把使用者列表改成帶校驗。可另建 `src/routers/users-page.router.ts`，或把帶 prefix `/users` 的列表路由單獨放一個檔案，避免和前面的 `/api/users` 示例攪在一起。下面用 `/users`：
 
 ```typescript
+// src/routers/users-page.router.ts
 import { rule } from '@aomex/common';
 import { query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-// [!code focus:11]
-router.get('/', {
+router.get('/', { // [!code focus:11]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -226,50 +250,71 @@ router.get('/', {
 });
 ```
 
-| Hono                         | aomex                                         |
-| ---------------------------- | --------------------------------------------- |
-| `c.req.query('page')`        | `query({ page: rule… })` → `ctx.query.page`   |
-| `c.req.param('id')`          | `params({ id: rule… })` → `ctx.params.id`     |
-| `await c.req.json()`         | `body({ … })` → `ctx.body`（框架解析 + 校驗） |
-| `zValidator('json', schema)` | `body(schema)` / `body({ … })`                |
+```bash
+curl -i "http://localhost:3000/users?page=2"
+curl -i "http://localhost:3000/users?page=abc"
+```
+
+| Hono | aomex |
+| --- | --- |
+| `c.req.query('page')` | `query({ page: rule… })`，然後讀 `ctx.query.page` |
+| `c.req.param('id')` | `params({ id: rule… })`，然後讀 `ctx.params.id` |
+| `await c.req.json()` | `body({ … })`，然後讀 `ctx.body`（框架負責解析和校驗） |
+| `zValidator('json', schema)` | `body(schema)` 或 `body({ … })` |
 
 見 [查詢字串](/zh-TW/web/query) · [請求實體](/zh-TW/web/body) · [驗證器](/zh-TW/validators/)。
 
-## 響應與錯誤
+## 響應和錯誤怎麼寫
 
-| Hono                | aomex                              |
-| ------------------- | ---------------------------------- |
-| `c.json(data)`      | `ctx.send(data)`                   |
-| `c.json(data, 201)` | `ctx.send(201, data)`              |
-| `c.body(null, 204)` | `ctx.send(204)`                    |
-| `c.text('…', 404)`  | `ctx.throw(404, '…')`              |
-| `c.notFound()`      | `ctx.throw(404, '…')` 或未匹配路由 |
-| `c.redirect('/x')`  | `ctx.redirect('/x')`               |
+| Hono | aomex |
+| --- | --- |
+| `c.json(data)` | `ctx.send(data)` |
+| `c.json(data, 201)` | `ctx.send(201, data)` |
+| `c.body(null, 204)` | `ctx.send(204)` |
+| `c.text('…', 404)` | `ctx.throw(404, '…')` |
+| `c.notFound()` | `ctx.throw(404, '…')`，或交給框架處理未匹配路由 |
+| `c.redirect('/x')` | `ctx.redirect('/x')` |
+
+把按 id 取使用者寫成可驗證版本。可以放進 `src/routers/users-page.router.ts`：
 
 ```typescript
+import { params, query, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
 
-const router = new Router({ prefix: '/users' });
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, '使用者不存在');
     }
     ctx.send(user);
   },
 });
 ```
 
-統一錯誤 JSON 見 [錯誤格式](/zh-TW/web/errors)。
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-## 鑑權、CORS、限流
+應分別得到 200、404 和 422。統一錯誤 JSON 見 [錯誤格式](/zh-TW/web/errors)。腳手架的 `src/web.ts` 通常已經掛了 formatError。
 
-登入校驗用 [`@aomex/auth`](/zh-TW/web/auth/)，不要把 Hono 自研 bearer / `c.set('user')` 那套直接搬進 mount：
+## 登入、跨域、限流
+
+登入校驗用 [`@aomex/auth`](/zh-TW/web/auth/)。不要把 Hono 裡自研的 bearer、或 `c.set('user')` 那一套直接搬進 mount。腳手架預設會勾上 Bearer。建立時選了「無」的話：
+
+```bash
+pnpm add @aomex/auth
+```
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -280,8 +325,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
@@ -289,26 +336,52 @@ export const auth = new Auth({
 ```
 
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
+});
+
+router.get('/stats', {
+  action: async (ctx) => {
+    ctx.send({ user: ctx.auth.bearer.data });
+  },
 });
 ```
 
-其它常見能力：
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-- [跨域 CORS](/zh-TW/web/middleware/cors)
-- [請求限速](/zh-TW/web/security/rate-limit)
+跨域見 [跨域 CORS](/zh-TW/web/middleware/cors)，限流見 [請求限速](/zh-TW/web/security/rate-limit)。
 
-不要把 Hono 專用中介軟體函式直接丟進 aomex `mount`——Context 型別不同。
+## 業務放進服務層
 
-## 服務層
+Hono 常在模組頂層建立客戶端。遷到 aomex 後，建議收進 [服務層](/zh-TW/core/service)，讓 Console / Cron 共用。
 
-Hono 常在模組頂層建客戶端，或用簡單 DI。遷到 aomex 後建議收進 [服務層](/zh-TW/core/service)，讓 Console / Cron 共用：
+```typescript
+// src/services/user.service.ts
+import { Service } from '@aomex/common';
+
+export default class UserService extends Service {
+  async findAll() {
+    return [{ id: 1, name: 'Ada' }];
+  }
+}
+```
+
+在 `src/services/index.ts` 的 `combineServices` 裡登記：
+
+```typescript
+user: () => import('./user.service.js'),
+```
+
+路由裡：
 
 ```typescript
 import { Router } from '@aomex/web';
@@ -324,21 +397,14 @@ router.get('/', {
 });
 ```
 
-## JSX / RPC / 客戶端
+若你前面已經建了 `/users` 的列表路由，把 action 改成呼叫 `services.user.findAll()` 即可，不必再新建一份衝突的 `GET /users`。
 
-| Hono 能力         | 在 aomex                                                             |
-| ----------------- | -------------------------------------------------------------------- |
-| JSX 出 HTML       | 不是核心路徑；API 用 JSON + 獨立前端                                 |
-| `hc` RPC 客戶端   | 用 OpenAPI 生成客戶端，或手寫 fetch；見 [生成 OpenAPI](/zh-TW/openapi/) |
-| 邊緣 Streams 特化 | 按 Node 與 aomex SSE 等能力另估；見 [SSE](/zh-TW/web/sse)               |
+## JSX、RPC、客戶端
 
-先把 JSON API 遷完，再決定頁面層是否保留在別的執行時。
+| Hono 能力 | 在 aomex |
+| --- | --- |
+| JSX 輸出 HTML | API 用 JSON，頁面交給獨立前端 |
+| `hc` RPC 客戶端 | 用 OpenAPI 生成客戶端，或手寫 fetch。見 [生成 OpenAPI](/zh-TW/openapi/) |
+| 邊緣 Streams 特化 | 按 Node 環境重新評估。服務端推送見 [SSE](/zh-TW/web/sse) |
 
-## 接下來
-
-1. [Web 應用入口](/zh-TW/web/) — Node 程序怎麼起
-2. [介面路由](/zh-TW/web/router) — 替代鏈式 `app.get`
-3. [驗證器](/zh-TW/validators/) — 替代手寫 / Zod 中介軟體
-4. [中介軟體](/zh-TW/core/middleware) — Props 替代 `c.set`
-5. [服務層](/zh-TW/core/service) — 可複用業務
-6. [遷移指南總覽](/zh-TW/migrate/)
+先把 JSON API 遷完，再決定頁面層是否留在別的執行時。其它框架的對照見 [遷移指南總覽](/zh-TW/migrate/)。

@@ -4,28 +4,22 @@ outline: deep
 
 # Migrate from Fastify
 
-Fastify emphasizes plugin packaging, JSON Schema validation, and hook lifecycles. When moving to aomex:
+[Fastify](https://fastify.dev/) emphasizes plugin encapsulation, JSON Schema for validation, and hooks for the request lifecycle. When you move to aomex, start by mapping these names:
 
-| Fastify                            | aomex                                               |
-| ---------------------------------- | --------------------------------------------------- |
-| `fastify.get` / `route`            | `Router` + `action` + `ctx.send`                    |
-| Route `schema.querystring` / `body` | Mount `query()` / `body()` + `rule`                |
-| `preHandler` / `onRequest`         | Same-level or outer `mount` middleware              |
-| `fastify-plugin` + `decorate`      | `middleware.web<{…}>` or [service layer](/en/core/service) |
-| `setErrorHandler`                  | [formatError](/en/web/errors)                       |
-| `register` plugin tree             | `WebApp.mount` order + route directory              |
+| Fastify | aomex |
+| --- | --- |
+| `fastify.get` / `route` | `Router` + `action` + `ctx.send` |
+| `schema.querystring` / `body` on the route | `query()` / `body()` + `rule` on mount |
+| `preHandler` / `onRequest` | `mount` middleware at the same level or outer |
+| `fastify-plugin` + `decorate` | Middleware attaches onto ctx, or goes into the [service layer](/en/core/service) |
+| `setErrorHandler` | [formatError](/en/web/errors) |
+| `register` plugin tree | `WebApp` `mount` order + route directory |
 
-Shared mental model: [Migration guide overview](/en/migrate/). If you do not have an aomex project yet, start with [Quick install](/en/starting/installation).
+Create an aomex project with [Quick install](/en/starting/installation) first. The home page should show `Hello World`, and Docker should stay running. Whole-repo order: [Migration overview](/en/migrate/). Then open the original Fastify project and pick a GET that has a schema. The scaffold already wrote `src/web.ts`. While you migrate, add route files first, and confirm `mount` still ends with `routers('./src/routers')`.
 
-## What this page walks you through
+## Map the app entry to WebApp
 
-1. Boot with `WebApp` instead of `Fastify()` + `listen`
-2. Rewrite one schema-backed route as `rule` + mount
-3. Map `preHandler` to the three mount layers
-4. Move plugin decoration into middleware or services
-5. Align `reply.send` / error handling with OpenAPI
-
-## App entry
+Fastify:
 
 ```typescript
 import Fastify from 'fastify';
@@ -38,17 +32,17 @@ await app.register(userRoutes, { prefix: '/users' });
 await app.listen({ port: 3000, host: '0.0.0.0' });
 ```
 
-aomex:
+aomex must receive a [`Logger`](/en/core/logger) instance. The scaffold already generated `src/services/logger.service.ts`. The block below is for comparison only. Do not overwrite the scaffold file:
 
 ```typescript
+// Comparison only. Day to day, edit the scaffold-generated src/web.ts.
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:8]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  logger, // [!code focus:7]
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [cors(), routers('./src/routers')],
 });
@@ -56,19 +50,19 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Fastify                   | aomex                                                           |
-| ------------------------- | --------------------------------------------------------------- |
-| Built-in `logger: true`   | Required [`Logger`](/en/core/logger) instance (scaffold provides one) |
-| `trustProxy`              | `proxyIP` (use `specify` in production)                         |
-| `register(plugin)`        | Middleware / `routers` in `mount`; business plugins become packages or local middleware |
-| `prefix` on register options | `Router({ prefix })`                                         |
-| `close` hooks             | App shutdown + Service `onDestroy`                              |
+| Fastify | aomex |
+| --- | --- |
+| Built-in `logger: true` | Required Logger instance (scaffold already generated it) |
+| `trustProxy` | `proxyIP`. Locally you can use `detect`. In production switch to `specify` |
+| `register(plugin)` | Middleware or `routers` in `mount`. Reusable capabilities become `@aomex/*` packages or local middleware |
+| `prefix` on `register` | `Router({ prefix })` |
+| `close` hook | App shutdown + Service teardown |
 
-See [Web app entry](/en/web/).
+After `pnpm start`, the home page is still `Hello World`. See [Web app entry](/en/web/).
 
-## Route registration
+## Change routes into Router files, and send explicitly
 
-Fastify supports functional style and `route` objects:
+Fastify supports returning a value directly, and also a `route` object:
 
 ```typescript
 app.get('/users', async () => {
@@ -94,7 +88,9 @@ app.route({
 });
 ```
 
-aomex—**return values are not the response body**; use `ctx.send`. Schema goes on mount:
+aomex does not treat a return value as the response body. You must `ctx.send`. Validation is written in mount.
+
+Create `src/routers/user.router.ts`:
 
 ```typescript
 // src/routers/user.router.ts
@@ -109,8 +105,7 @@ router.get('/', {
   },
 });
 
-router.post('/', {
-  // [!code focus:12]
+router.post('/', { // [!code focus:11]
   mount: [
     body({
       username: rule.string().length({ min: 2, max: 32 }),
@@ -123,23 +118,36 @@ router.post('/', {
 });
 ```
 
-| Fastify                            | aomex                               |
-| ---------------------------------- | ----------------------------------- |
-| `return data` / `reply.send(data)` | `ctx.send(data)`                    |
-| `reply.code(201).send(data)`       | `ctx.send(201, data)`               |
-| `method: ['GET','HEAD']`           | Register separately or use supported method APIs |
-| Route plugin wrappers              | One `src/routers/*.router.ts` file  |
+Check:
 
-See [HTTP routes](/en/web/router).
+```bash
+curl -i http://localhost:3000/users
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a"}'
+```
 
-## JSON Schema → validators
+The first two should succeed. A username that is too short should be 422.
 
-Fastify uses AJV + JSON Schema; TypeScript interfaces are often declared again. aomex `rule` covers **both** runtime validation and type inference, and feeds OpenAPI.
+| Fastify | aomex |
+| --- | --- |
+| `return data` / `reply.send(data)` | `ctx.send(data)` |
+| `reply.code(201).send(data)` | `ctx.send(201, data)` |
+| Registering several methods on the same path | Write `router.get` / `router.post` separately |
+| Plugin that encapsulates routes | One `src/routers/*.router.ts` file |
 
-Query string mapping:
+If the action only `return`s an array, the client gets no JSON. See [HTTP routes](/en/web/router).
+
+## Replace JSON Schema with validators
+
+Fastify uses JSON Schema for runtime validation. TypeScript types often need a second interface. aomex `rule` checks and infers types in one place, and also feeds OpenAPI.
+
+Fastify query string:
 
 ```typescript
-// Fastify
 app.get('/users', {
   schema: {
     querystring: {
@@ -156,14 +164,13 @@ app.get('/users', {
 });
 ```
 
+Replace `GET /` in `src/routers/user.router.ts` with:
+
 ```typescript
 import { rule } from '@aomex/common';
-import { query, Router } from '@aomex/web';
+import { body, query, Router } from '@aomex/web';
 
-export const router = new Router({ prefix: '/users' });
-
-// [!code focus:13]
-router.get('/', {
+router.get('/', { // [!code focus:13]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -178,29 +185,31 @@ router.get('/', {
 });
 ```
 
-| JSON Schema                       | aomex `rule`                                           |
-| --------------------------------- | ------------------------------------------------------ |
-| `type: 'integer'`                 | `rule.int()`                                           |
-| `type: 'number'`                  | `rule.number()`                                        |
-| `type: 'string', format: 'email'` | `rule.email()`                                         |
-| `minLength` / `maxLength`         | `.length({ min, max })` etc.                           |
-| `minimum` / `maximum`             | `.min` / `.max`                                        |
-| `default`                         | `.default(…)`                                          |
-| Optional property                 | `.optional()`                                          |
-| `type: 'object', properties`      | `rule.object({ … })` or `schema({ … })`                |
-| `type: 'array'`                   | `rule.array(…)`; root array bodies: [Request body](/en/web/body) |
-| `oneOf` / `anyOf`                 | `rule.oneOf` / `rule.anyOf`                            |
+```bash
+curl -i "http://localhost:3000/users?page=2&size=10"
+curl -i "http://localhost:3000/users?page=abc"
+```
 
-Reusable field tables live in `src/schemas/*.schema.ts`. See [Validators](/en/validators/) · [schema](/en/validators/schema).
+On a valid request, `page` and `size` are already numbers. `page=abc` is 422.
 
-Path params:
+| JSON Schema | aomex `rule` |
+| --- | --- |
+| `type: 'integer'` | `rule.int()` |
+| `type: 'number'` | `rule.number()` |
+| `type: 'string', format: 'email'` | `rule.email()` |
+| `minLength` / `maxLength` | `.length({ min, max })` |
+| `minimum` / `maximum` | `.min` / `.max` |
+| `default` | `.default(…)` |
+| Optional property | `.optional()` |
+| `type: 'object', properties` | `rule.object({ … })` or `schema({ … })` |
+| `type: 'array'` | `rule.array(…)`. Root-level array bodies: [Request body](/en/web/body) |
+| `oneOf` / `anyOf` | `rule.oneOf` / `rule.anyOf` |
+
+Reusable field tables go in `src/schemas/*.schema.ts`. See [Validators](/en/validators/) · [schema](/en/validators/schema).
+
+Path parameters:
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-
-export const router = new Router({ prefix: '/users' });
-
 router.get('/:id', {
   mount: [params({ id: rule.int().min(1) })], // [!code highlight]
   action: async (ctx) => {
@@ -209,20 +218,28 @@ router.get('/:id', {
 });
 ```
 
-Fastify’s `schema.response` maps to [response()](/en/web/response): it constrains `ctx.send` and feeds OpenAPI—it does not replace actually sending.
+Remember to add the `params` import at the top of the file. `/users/1` should return `{"id":1}`.
 
-## Hooks → mount
+Fastify’s `schema.response` maps to [response()](/en/web/response): it constrains `ctx.send` and writes into OpenAPI, but it does not send the response for you.
 
-| Fastify hook                   | What to do in aomex                                   |
-| ------------------------------ | ----------------------------------------------------- |
-| `onRequest`                    | Early middleware on `WebApp.mount` or Router mount    |
-| `preParsing` / `preValidation` | Usually just `body()`/`query()`; rarely need a split  |
-| `preHandler` (auth, attach user) | Route / Router `mount`                              |
-| `preSerialization` / `onSend`  | After `await next()`, or envelope                     |
-| `onResponse`                   | Access logs etc.; see [Access log](/en/web/middleware/access-log) |
-| `onError` / `setErrorHandler`  | [formatError](/en/web/errors)                         |
+## Turn hooks into mount
 
-For login checks in `preHandler`, use [`@aomex/auth`](/en/web/auth/)—do not hand-read `authorization` / custom role headers:
+| Fastify hook | How aomex does it |
+| --- | --- |
+| `onRequest` | Middleware near the front of `WebApp` or Router mount |
+| `preParsing` / `preValidation` | Usually just `body()` / `query()`. You do not split another layer |
+| `preHandler` (auth, attach user) | Route or Router `mount` |
+| `preSerialization` / `onSend` | After `await next()` in middleware, or envelope |
+| `onResponse` | Access log and similar, see [Access log](/en/web/middleware/access-log) |
+| `onError` / `setErrorHandler` | [formatError](/en/web/errors) |
+
+When `preHandler` checks login, use [`@aomex/auth`](/en/web/auth/). Do not hand-write code that reads the `authorization` header. The scaffold checks Bearer by default. If you picked “none” at create time:
+
+```bash
+pnpm add @aomex/auth
+```
+
+Use a development token first so you can verify immediately:
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -233,8 +250,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false; // false → 401
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
@@ -247,8 +266,7 @@ import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
 });
 
@@ -259,9 +277,15 @@ router.get('/stats', {
 });
 ```
 
-Strategy details and `authorize`: [Authentication](/en/web/auth/) · [Bearer strategy](/en/web/auth/auth-bearer-strategy).
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## Plugins and decorate
+You should get 401 and 200 respectively. Strategy details: [Authentication](/en/web/auth/) · [Bearer strategy](/en/web/auth/auth-bearer-strategy).
+
+## Turn decorate into ctx fields or the service layer
 
 Fastify:
 
@@ -274,73 +298,75 @@ app.addHook('onRequest', async (req) => {
 });
 ```
 
-Two common landings in aomex:
+Fields that belong to this request attach onto ctx with middleware. Login state uses `@aomex/auth` from the previous section. Process-level clients (database, Redis) go into the [service layer](/en/core/service), or you use the `cache` / `prisma` the scaffold already generated.
 
-1. **Request-scoped fields** → `middleware.web<{ … }>` on ctx (login state uses `@aomex/auth` above—do not hand-roll another)
-2. **Process-level clients** (DB, Redis) → [service layer](/en/core/service) or `registerLifecycle`
+Request-id example. Create `src/middleware/request-id.md.ts`:
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
 
-Reusable `fastify-plugin` capabilities become project `src/middleware` or a standalone npm package exporting middleware factories called from `mount`—you do not keep Fastify’s `register` packaging shape.
+Then add `withRequestId` in `src/web.ts` `mount`, before `routers(...)`. After you mount it site-wide, keep `declare module '@aomex/web'` at the end of the file.
 
-## Responses and errors
+Reusable capabilities wrapped in `fastify-plugin`: turn them into project `src/middleware`, or a separate package, export a middleware function, and call it from `mount`. You do not need to keep Fastify’s `register` encapsulation. Fastify plugins cannot go into aomex `mount` as-is either.
 
-| Fastify                     | aomex                                       |
-| --------------------------- | ------------------------------------------- |
-| `return data`               | `ctx.send(data)`                            |
-| `reply.send(data)`          | `ctx.send(data)`                            |
-| `reply.code(404).send(...)` | `ctx.throw(404, '…')`                       |
-| `reply.redirect('/x')`      | `ctx.redirect('/x')`                        |
-| `setErrorHandler`           | `formatError`                               |
-| Default validation error shape | Framework **422**; outward envelope via formatError / language |
+## How to write responses and errors
+
+| Fastify | aomex |
+| --- | --- |
+| `return data` | `ctx.send(data)` |
+| `reply.send(data)` | `ctx.send(data)` |
+| `reply.code(404).send(...)` | `ctx.throw(404, '…')` |
+| `reply.redirect('/x')` | `ctx.redirect('/x')` |
+| `setErrorHandler` | `formatError` |
+| Default shape of validation errors | The framework returns 422. Public envelope uses formatError and language |
+
+Write get-user-by-id as a verifiable version. Merge the block below into `src/routers/user.router.ts`:
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-import { services } from '@/services';
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-const router = new Router({ prefix: '/users' });
-
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
-    const user = await services.user.findById(ctx.params.id);
+    const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, 'User not found');
     }
     ctx.send(user);
   },
 });
 ```
 
-## Static assets, rate limit, compression
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-| Fastify ecosystem     | aomex                                  |
-| --------------------- | -------------------------------------- |
-| `@fastify/static`     | [Static files](/en/web/middleware/serve-static) |
-| `@fastify/cors`       | [CORS](/en/web/middleware/cors)               |
-| `@fastify/rate-limit` | [Rate limit](/en/web/security/rate-limit)   |
-| `@fastify/compress`   | [Compression](/en/web/middleware/compress)    |
-| `@fastify/swagger`    | [Generate OpenAPI](/en/openapi/) + UI packages |
+You should get 200, 404, and 422 respectively.
 
-On `WebApp.mount`, watch order: CORS / logs early, `routers` later.
+## Static assets, rate limits, compression
 
-## Next steps
+| Fastify ecosystem | aomex |
+| --- | --- |
+| `@fastify/static` | [Static files](/en/web/middleware/serve-static) |
+| `@fastify/cors` | [CORS](/en/web/middleware/cors) |
+| `@fastify/rate-limit` | [Rate limit](/en/web/security/rate-limit) |
+| `@fastify/compress` | [Compression](/en/web/middleware/compress) |
+| `@fastify/swagger` | [Generate OpenAPI](/en/openapi/) + docs UI packages |
 
-1. [Validators](/en/validators/) — replace dual JSON Schema + TS maintenance
-2. [HTTP routes](/en/web/router) — replace `route` / in-plugin routes
-3. [Middleware](/en/core/middleware) — replace preHandler chains
-4. [Service layer](/en/core/service) — replace process-level decorate clients
-5. [Generate OpenAPI](/en/openapi/) — derive from rule / response
-6. [Migration guide overview](/en/migrate/)
+When you mount into `WebApp` `mount`: CORS and logs go near the front, `routers` near the back. In production, per-IP rate limits and compression usually belong on Nginx, not in the Node process. Validation rules: [Validators](/en/validators/). Comparisons for other frameworks: [Migration overview](/en/migrate/).

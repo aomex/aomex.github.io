@@ -4,23 +4,38 @@ outline: deep
 
 # rule.stream()
 
-校验 **可读流**（Node Readable）：导出任务源流、子进程 stdout、内部 job 管道（不是 JSON body 字段）。
+导出任务的源流、子进程 stdout、内部 job 管道，手里拿到的是 Node.js 的流对象（`stream.Stream` 的实例）。`rule.stream()` 检查这一点。过关后类型是流。
 
-通用链见 [通用链式](../chain)，下文只写**本规则专属**方法。
+JSON 反序列化出来的不会是真正的流。普通 HTTP JSON 路由上不要指望本规则。它更适合脚本、内部任务、或你已经在进程里拿到流的场景。上传的文件对象用 [file](./file)；已经读进内存的字节用 [buffer](./buffer)。
+
+没有 `default()`。需要「可以不传」时用 [optional](../chain)。也没有其它专属链式方法。手动校验写法见 [validate](../validate)。
+
+把这段贴进 `src/schemas/export.schema.ts`：
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const exportInput = schema({
+  format: rule.literal('csv'),
+  source: rule.stream(), // [!code highlight]
+});
+```
+
+在脚本里校验。新建 `src/scripts/check-export.ts`（导入路径按你放脚本的位置改）：
 
 ```typescript
 import { Readable } from 'node:stream';
-import { rule, schema } from '@aomex/common';
+import { validate } from '@aomex/common';
+import { exportInput } from '../schemas/export.schema';
 
-export const exportSchema = schema({
-  format: rule.literal('csv'),
-  source: rule.stream().required(), // [!code highlight]
-});
-// Readable.from([...]) → 通过；{ foo: 1 } → 失败
+const input = { // [!code focus:6]
+  format: 'csv' as const,
+  source: Readable.from(['id,name\n', '1,Ada\n']),
+};
+
+const data = await validate(input, exportInput);
 ```
 
-- 通过后收窄为可读流类型（以 Validator.Infer 为准）。
-- 无专属链；optional / required 见 [通用链式](../chain)。
-- JSON 反序列化结果不会出现真流——别在 HTTP JSON 路由上指望它。
-
-通用链见 [通用链式](../chain)；[file](./file)、[buffer](./buffer)、[uint8array](./uint8array)、[literal](./literal)。
+- `Readable.from([...])` → 通过，`data.source` 是流
+- `{ format: 'csv', source: { foo: 1 } }` → 校验失败
+- 若你把同一份 schema 挂到 HTTP body，客户端无法直接提交流对象，请求通常 **422**。文件上传请走 multipart 和 [rule.file()](./file)

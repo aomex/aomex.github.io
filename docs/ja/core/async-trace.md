@@ -4,66 +4,130 @@ outline: deep
 
 # 非同期トレース
 
-アクセスログは「このリクエストが 800ms」としか言わない。**どの await が時間を食ったか**を 1 リクエスト内で木にまとめたい——遅い API の切り分けや、Service 内の IO 連鎖の内訳向け。日常の CRUD でデフォルト依存にする必要はない。標準の分散トレースなら OpenTelemetry を検討。本パッケージは軽量でアプリ内トラブルシュート寄り。
+アクセスログは、このリクエストが 800ms かかったことしか教えてくれません。**どの await が時間を食ったか**を知るには、このリクエストの中で各段の所要時間を一本の木にまとめる必要があります。`@aomex/async-trace` がやるのはそれです。遅いインターフェースの調査や、Service 内の一連の IO の分解に向きます。日常の CRUD では、既定で依存しなくて構いません。
+
+複数サービスをまたぐ標準の全経路が欲しいなら、[OpenTelemetry](https://opentelemetry.io/docs/)（業界で広く使われるトレースと指標の仕組み）を使ってください。このパッケージはより軽く、今の Node プロセス内の非同期呼び出し木だけを扱い、分散トレースの代わりにはなりません。アクセスログは合計時間だけを記録します。[アクセスログ](/ja/web/middleware/access-log) を見てください。このページは子ステップを分解します。プロジェクトにすでに [ログ](/ja/core/logger) があるなら、遅いリクエストのコールバックから直接出せます。
+
+## インストール
+
+プロジェクト根で実行します。peer は `@aomex/common` です：
 
 ```bash
-pnpm add @aomex/async-trace
+pnpm add @aomex/async-trace @aomex/common
 ```
 
-## リクエスト全体を包む
+プロジェクト作成時に async-trace を選んでいれば、たいていはすでに入っていて、`src/middleware/trace.md.ts` に遅いリクエストのコールバックもあります（既定では 1 秒を超えたときだけ出します）。なければ下の手順でゼロから掛けます。
 
-`traceMiddleware` を `WebApp.mount`（または特定の Router 群）に載せる。各リクエストでルートノードが開く。第 2 引数はリクエスト終了後のコールバックで、「遅いものだけログ」に向く。
+## リクエスト全体を一枚で包む
+
+`traceMiddleware` はリクエストごとに根ノードの木を開きます。第一引数はこの木のラベルで、`toStack` のテキストに出ます。第二引数は任意で、リクエスト終了後のコールバックです。遅いリクエストだけを出してログへ渡すのに向きます。
+
+`src/middleware/trace.md.ts` を**新規作成**します（スキャフォールドがすでに置いていれば開く）：
 
 ```typescript
+// src/middleware/trace.md.ts
 import { asyncTrace, traceMiddleware } from '@aomex/async-trace';
-import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-const app = new WebApp({
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:8]
-    traceMiddleware('request', (record) => {
-      if (record.duration > 500) {
-        void asyncTrace.toStack([record]);
-      }
-    }),
-    routers('./src/routers'),
-  ],
+export const httpSlowTrace = traceMiddleware('request', (record) => {
+  if (record.duration > 500) { // [!code focus:4]
+    logger.warn(asyncTrace.toStack([record]));
+  }
 });
 ```
 
-載せたあとは Web コンテキストに **AsyncTraceMiddlewareProps** がマージされる。リクエスト内で `ctx.asyncTrace.record` が使える（詳細は型ヒントどおり）。ミドルウェア無しで `ctx.asyncTrace` を期待すると、型も実行時もルート記録は無い。載せるか、局所の `traceBlock` だけ使う。
-
-`traceMiddleware` は **mixin** ミドルウェアで、`middleware.web` 専用ファクトリではないが、そのまま Web mount に入れられる。Console / command mount にも同様。一部 API だけ遅い、サイト全体のオーバーヘッドを避けたいときは、その Router の mount だけに載せる。
-
-::: warning
-本番でスタックを全件、閾値無しで出すと実行時コストがかかる。callback で duration やサンプリングを切ってログ基盤へ送る。
-:::
-
-## Service 内でホットスポットを分割
-
-全リクエストでは合計時間しか見えない。「どの DB 問い合わせが遅いか」は Service で `traceBlock` が await 塊を包む。ネストすると `toStack` はインデント構造になる。
+`src/web.ts` を開き、ミドルウェアを `mount` に掛けます。`routers` より**前**に置くと、ルート全体がこの木に入ります：
 
 ```typescript
+// src/web.ts
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+import { httpSlowTrace } from '@/middleware/trace.md';
+
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  mount: [ // [!code focus:4]
+    httpSlowTrace,
+    routers('./src/routers'),
+  ],
+});
+
+app.listen(3000);
+```
+
+`traceMiddleware` は mixin ミドルウェアで、Web の mount にそのまま置けます。Console の指令 mount にも掛けられます。一部の API だけ遅く、サイト全体のコストは避けたいときは、その [Router](/ja/web/router) の `mount` に掛ければ足ります。ミドルウェアの順番は [Web アプリケーション](/ja/web/)、手書きミドルウェアは [カスタムミドルウェア](/ja/advanced/middleware) を見てください。
+
+掛けたあと、リクエスト内で `ctx.asyncTrace.record` が使えます（具体的なフィールドは型ヒントに従います）。根の記録は後続のタスクが終わってから作られるので、action の先頭で完全な所要時間がもう入っていると思わないでください。掛けずに `ctx.asyncTrace` を期待すると、型も実行時も根の記録はありません。ミドルウェアを掛けるか、局所の `traceBlock` だけを使います。
+
+本番で閾値なしにスタックを全部出すと、実行時コストがあります。callback の中で `duration` やサンプリングを見てからログを書いてください。上の例は 500 ミリ秒を超えたリクエストだけを出します。
+
+## できたかどうかの確認
+
+先に起動します：
+
+```bash
+pnpm start
+```
+
+遅くなるインターフェースを探すか、action の中で一時的に 500ms を超える待ちを `await` し、リクエストを一度送ります。端末には次のような出力が出るはずです：
+
+```text
+request: 812ms
+    loadUser: 640ms
+```
+
+遅いリクエストがなければ、この木は出ません。閾値が低すぎると画面が埋まり、高すぎると調査のときに見えません。
+
+## Service の中でホットスポットを分解する
+
+リクエスト全体では合計時間しか見えません。どの DB 照会が遅いかを分けるには、Service の中で `traceBlock` を使い、一段の await を包みます。入れ子にすると、`toStack` はインデント付きの構造で出ます。第一引数はラベル、第二引数は走らせる非同期関数、第三引数の任意コールバックでこの段の記録を受け取れます。
+
+```typescript
+// src/services/user.service.ts
+import { Service } from '@aomex/common';
 import { traceBlock } from '@aomex/async-trace';
 
-async loadUser(id: number) {
-  return traceBlock('loadUser', async () => { // [!code focus:5]
-    const profile = await db.profile.find(id);
-    const prefs = await db.prefs.find(id);
-    return { profile, prefs };
-  });
+export default class UserService extends Service {
+  async loadUser(id: number) {
+    return traceBlock('loadUser', async () => { // [!code focus:6]
+      const profile = await db.profile.find(id);
+      const prefs = await db.prefs.find(id);
+      return { profile, prefs };
+    });
+  }
 }
 ```
 
-クラスメソッドで await が複数あるときは、手書き `traceBlock` よりデコレータがすっきりする。label を渡さないと既定は `ClassName.methodName` 付近で、スタック上も識別しやすい：
+計算が終わったあと、この段の記録を自分で扱いたいときだけ、第三引数のコールバックを渡します：
 
 ```typescript
+import { traceBlock } from '@aomex/async-trace';
+import { logger } from '@/services/logger.service';
+
+await traceBlock(
+  'loadUser',
+  async () => {
+    return db.user.find(id);
+  },
+  (record) => {
+    logger.debug(`loadUser ${record.duration}ms`); // [!code highlight]
+  },
+);
+```
+
+`traceBlock` の戻り値は、第二引数の中で `return` した値です。使い方は、そのロジックを直接 `await` するのと同じです。
+
+## クラスメソッドにデコレータを付ける
+
+クラスメソッドの中に await が複数あるときは、手書きの `traceBlock` よりデコレータのほうがきれいです。メソッドは必ず **async** です。label を渡さないときの既定は `ClassName.methodName` に近い形です。クラスに `Service` 接尾辞を除いた名前があるときはその短い名前を使うので、スタックを見るとき分かりやすいです。
+
+```typescript
+import { Service } from '@aomex/common';
 import { traceMethod } from '@aomex/async-trace';
 
-class UserService {
+export default class UserService extends Service {
   @traceMethod() // [!code highlight]
   async load() {
     return [];
@@ -71,14 +135,52 @@ class UserService {
 }
 ```
 
-`asyncTrace.run(label, callback)` は既に開いている木の子ノードを開く。サイト全体 `traceMiddleware` なしで、一部ロジックだけ剖分するときも単独で使える（コールバックに子ノード `id` が渡り、`getRecord` と照合しやすい）：
+ラベルを固定文字列にする：
 
 ```typescript
+@traceMethod('load-user')
+async load() {
+  return [];
+}
+```
+
+引数からラベルを作るか、メソッド終了後にこの段の所要時間を見る：
+
+```typescript
+import { Service } from '@aomex/common';
+import { traceMethod } from '@aomex/async-trace';
+import { logger } from '@/services/logger.service';
+
+export default class UserService extends Service {
+  @traceMethod( // [!code focus:8]
+    (id: number) => {
+      return `load-user:${id}`;
+    },
+    (record) => {
+      logger.debug(`${record.label} ${record.duration}ms`);
+    },
+  )
+  async load(id: number) {
+    return db.user.find(id);
+  }
+}
+```
+
+`@traceMethod` はこの一回のメソッド呼び出しだけを包みます。メソッド内部でさらに `await` した `traceBlock` / `asyncTrace.run` は、その子ノードになります。
+
+## 既存の木の中で子ノードを開く：run
+
+`asyncTrace.run(label, callback)` は、すでに開いている木の中でもう一段の子ノードを開きます。サイト全体の `traceMiddleware` を掛けず、あるロジックだけ分解するときにも単独で使えます。コールバックは子ノードの `id` を受け取るので、`getRecord` と突き合わせやすいです。
+
+```typescript
+import { Router } from '@aomex/web';
 import { asyncTrace } from '@aomex/async-trace';
+
+export const router = new Router();
 
 router.get('/report', {
   action: async (ctx) => {
-    const data = await asyncTrace.run('build-report', async () => {
+    const data = await asyncTrace.run('build-report', async () => { // [!code focus:8]
       const summary = await loadSummary();
       const details = await asyncTrace.run('load-details', async () => {
         return loadDetails();
@@ -90,21 +192,44 @@ router.get('/report', {
 });
 ```
 
-リクエスト終了時や遅いパスの callback で `AsyncTraceRecord[]` を得たら、`toStack` でインデントテキストにしてログへ（第 2 引数は子のインデント空白数、既定 `4`）：
+`run` の戻り値はコールバックの戻り値です。コールバックが例外を投げると、この段の記録に `error` が付き、例外は外側へ続きます。
+
+## 記録をインデント付きテキストにする：toStack
+
+リクエスト終了後、または遅い経路のコールバックで記録を取ったら、`toStack` でインデント付きテキストにします。第一引数は記録の配列、第二引数は一段ごとのインデント空白数で既定は `4`、第三引数は現在の階層で、普通は渡しません。
 
 ```typescript
-traceMiddleware('request', (record) => {
+import { asyncTrace, type AsyncTraceRecord } from '@aomex/async-trace';
+import { logger } from '@/services/logger.service';
+
+function logSlow(record: AsyncTraceRecord) {
   if (record.duration > 500) {
-    void logger.warn(asyncTrace.toStack([record]));
+    logger.warn(asyncTrace.toStack([record], 2)); // [!code highlight]
   }
+}
+```
+
+既定の 4 空白インデント：
+
+```typescript
+logger.warn(asyncTrace.toStack([record]));
+```
+
+記録にはたいてい `id`、`label`、`start`、`end`、`duration`（ミリ秒）、`parent`、`children`、`error` があります。調査のときは `duration` と `label` を見れば足りることが多いです。
+
+## id で記録を取る：getRecord
+
+`run` のコールバックはこの段の `id` を受け取ります。木がまだ回収されていなければ、`asyncTrace.getRecord(id)` で対応する記録を取れます。取ったのが**根**の記録なら、内部リストから取り除かれ、溜まり続けません。日常では `traceMiddleware` / `traceBlock` / `traceMethod` のコールバックのほうが多く、自分で `getRecord` する必要は少ないです。
+
+```typescript
+import { asyncTrace } from '@aomex/async-trace';
+
+await asyncTrace.run('once', async (id) => {
+  const current = asyncTrace.getRecord(id);
+  return current.label;
 });
 ```
 
-記録には label、duration、parent / children、error など——多くの切り分けでは duration と label だけで足りる。
+`asyncTrace.records` は、まだ木にまとめていない記録のリストです。フレームワークが後始末で整理します。業務コードはこれに依存して永続化しないでください。
 
-[@aomex/access-log](/ja/web/middleware/access-log) と補完関係。アクセスログは合計時間、トレースは子ステップ。OpenTelemetry 等の分散 trace の代替ではない。サービス横断は標準手段を使う。
-
-## 関連
-
-- ミドルウェアの順序：[Web アプリ](/ja/web/)、[カスタムミドルウェア](/ja/advanced/middleware)
-- requestId 付きログ：[ログ · withBindings](/ja/core/logger#リクエスト単位のコンテキストwithbindings)
+アクセスログは合計時間、トレースは子ステップです。ログに `requestId` を載せる方法は [ログ · withBindings](/ja/core/logger#リクエスト単位のコンテキストwithbindings) を見てください。このパッケージは OpenTelemetry などの分散 trace の代わりにはなりません。サービスをまたぐときは標準の仕組みが必要です。

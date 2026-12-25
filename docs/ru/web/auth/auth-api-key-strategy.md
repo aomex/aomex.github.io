@@ -4,137 +4,242 @@ outline: deep
 
 # Стратегия API Key
 
-Канал «есть ключ — можно вызывать» для скриптов, партнёров и внутренних сервисов. `AuthApiKeyStrategy` читает **сырой** ключ из заголовка (или query/cookie по настройке) и мапит в идентичность приложения — **не** формат Bearer «две части». Вход пользователей — [Bearer](/ru/web/auth/auth-bearer-strategy) или [JWT](/ru/web/auth/auth-jwt-strategy).
+**API Key** — ключ, который выдают скрипту, партнёру или внутреннему сервису: запрос несёт эту строку, и сервер узнаёт «какое это приложение», а не «какой конечный пользователь». Это не для человека, который жмёт вход в браузере. Вход конечного пользователя — [Bearer](/ru/web/auth/auth-bearer-strategy), [JWT](/ru/web/auth/auth-jwt-strategy) или [Session](/ru/web/auth/auth-session-strategy). Выбор — на странице [Аутентификация](/ru/web/auth/).
 
-Проверка `x-api-key` (или своего заголовка); в бизнесе `ctx.auth.apiKey`. Открытую платформу удобно вынести в отдельный префикс Router.
+В отличие от Bearer: по умолчанию читается **голый ключ** из заголовка `x-api-key`; не пишите `Authorization: Bearer <key>`. Утечка ключа — это утечка прав приложения; храните хэш и поддерживайте ротацию. Общие заметки про свои заголовки — на [MDN HTTP headers](https://developer.mozilla.org/ru/docs/Web/HTTP/Headers).
 
-## Установка
+Проект уже должен уметь `pnpm start`. Дальше вы ставите пакет, пишете маршруты открытой платформы и вешаете проверку; локально можно: выдать demo-приложению key → с заголовком вызвать `/open/usage` и увидеть личность приложения → без заголовка или с неверным key увидеть **401**.
 
-С Bearer общий пакет `@aomex/auth`.
+## Поставьте основной пакет
+
+API Key входит в `@aomex/auth`. В **корне проекта**:
 
 ```bash
 pnpm add @aomex/auth
 ```
 
 ```typescript
+import { Auth } from '@aomex/auth';
 import { AuthApiKeyStrategy } from '@aomex/auth/api-key';
 ```
 
-## Router открытой платформы
+## Превратите голый ключ в личность приложения
+
+Создайте `src/auth.ts`. `onLoaded` обязателен: получив голый key, вы ищете его (в demo — Map) и возвращаете личность приложения. Если нет — верните `false`; результат **401**. Для своего текста 401 верните или бросьте `AuthError`.
 
 ```typescript
+// src/auth.ts
 import { Auth } from '@aomex/auth';
 import { AuthApiKeyStrategy } from '@aomex/auth/api-key';
-import { Router } from '@aomex/web';
 
-const auth = new Auth({
+type AppIdentity = { appId: number; name: string; scopes: string[] };
+
+/** Demo: голый key → приложение. В проде храните хэши и сравнивайте; открытый текст в хранилище не оставляйте */
+export const apiKeys = new Map<string, AppIdentity>();
+
+export const auth = new Auth({
   strategies: {
     apiKey: new AuthApiKeyStrategy({
-      onLoaded: async (key) => {
-        const app = await clients.verify(key);
+      onLoaded: async (key) => { // [!code focus:6]
+        const app = apiKeys.get(key);
         if (!app) {
           return false;
         }
-        return { appId: app.id, scopes: app.scopes };
+        return app;
       },
     }),
   },
 });
+```
 
-const openApi = new Router({
+По умолчанию принимается только `x-api-key`. Имена заголовков без учёта регистра. Если клиент по ошибке написал `Authorization: Bearer ...`, эта стратегия прочитать не сможет и вернёт 401.
+
+Если нужно только «есть ли валидный key», `onAuthorize` писать не обязательно. Чтобы ещё проверить scope права, добавьте на стратегию `onAuthorize`; форма как у Bearer; см. ниже.
+
+## Повесьте проверку на маршруты открытой платформы
+
+Создайте `src/routers/open.router.ts`. API открытой платформы кладите под отдельный префикс `/open` и вешайте `authenticate('apiKey')`. API входа пользователя остаются на другой стратегии и другом Router; не смешивайте их в одной группе.
+
+Когда выдаёте нового клиента, через `signature('sha256', app.id)` на стратегии сгенерируйте непрозрачный key; сырую строку верните один раз при создании и запишите в своё хранилище. Demo заранее кладёт один key, чтобы первый curl сработал; настоящая консоль должна выдавать внутри API «создать приложение».
+
+```typescript
+// src/routers/open.router.ts
+import { Router } from '@aomex/web';
+import { apiKeys, auth } from '@/auth';
+
+apiKeys.set('demo-open-key', {
+  appId: 1,
+  name: 'demo',
+  scopes: ['read'],
+});
+
+export const router = new Router({ // [!code focus:13]
   prefix: '/open',
-  mount: [auth.authenticate('apiKey')], // [!code highlight]
+  mount: [auth.authenticate('apiKey')],
 });
 
-openApi.get('/usage', {
+router.get('/usage', {
   action: async (ctx) => {
-    ctx.send({ appId: ctx.auth.apiKey.data.appId });
+    ctx.send({
+      appId: ctx.auth.apiKey.data.appId,
+      name: ctx.auth.apiKey.data.name,
+    });
   },
 });
 ```
 
-С пользовательским Bearer стратегии независимы — разные Router.
+После успешной проверки `ctx.auth.apiKey` — это `{ key, data }`: `key` — сырая строка из запроса, `data` — то, что вернул `onLoaded`. Сведения о приложении читайте из `ctx.auth.apiKey.data`.
 
-После успеха:
+Убедитесь, что `src/web.ts` уже монтирует `routers('./src/routers')`. Если в том же проекте есть и пользовательский Bearer, держите оба имени в `strategies` и вешайте `authenticate('bearer')` / `authenticate('apiKey')` по назначению.
 
-```typescript
-ctx.auth.apiKey // { key: string; data: T }
+## Вызов с заголовком через curl
+
+```bash
+pnpm start
 ```
 
-Тип доп. аргументов `authorize('apiKey', …)` как у Bearer — из вашего `onAuthorize`. Без `onAuthorize` обычно только «валидный ключ».
+Пришлите demo key:
 
-## Источники ключа и лимиты
-
-`onLoaded` обязателен: проверка и возврат идентичности. По умолчанию заголовок `x-api-key`; цепочка header / query / cookie — `keyLoaders`. Доп. проверка scope — `onAuthorize`.
-
-loader: **header** (сырое значение, имя в нижнем регистре), **query** (осторожно — в логах), **cookie**. **Из body ключ не читается**, чтобы не попасть в логи тела. В проде — header.
-
-```typescript
-new AuthApiKeyStrategy({
-  keyLoaders: [ // [!code highlight]
-    { type: 'header', key: 'x-api-key' },
-    { type: 'query', key: 'api_key' },
-  ],
-  onLoaded: async (key) => {
-    return lookup(key);
-  },
-});
+```bash
+curl -s http://localhost:3000/open/usage \
+  -H 'x-api-key: demo-open-key'
 ```
 
-При выдаче клиента платформы — `signature()` на стратегии (алгоритм и business id для изоляции), в БД — хеш:
+При успехе похоже на:
+
+```json
+{ "appId": 1, "name": "demo" }
+```
+
+Неудачи:
+
+```bash
+# нет заголовка → 401
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/open/usage
+
+# неверный key → 401
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/open/usage \
+  -H 'x-api-key: wrong'
+
+# Bearer по ошибке → 401 (стратегия API Key Bearer не разбирает)
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/open/usage \
+  -H 'Authorization: Bearer demo-open-key'
+```
+
+Без [формата ошибок](/ru/web/errors) тело 401 часто `Unauthorized`. Если получили 404, проверьте, что файл маршрутов просканирован и префикс `/open`.
+
+## Выдайте новый key при создании приложения
+
+Админский API (его самого надо защитить входом администратора; здесь только показ выдачи):
 
 ```typescript
 router.post('/open/clients', {
   action: async (ctx) => {
-    const app = await createAppRecord(ctx.body);
-    const rawKey = auth.strategy('apiKey').signature('sha256', app.id);
-    await storeApiKeyHash(app.id, rawKey);
-    ctx.send({ appId: app.id, apiKey: rawKey });
+    const appId = 2;
+    const rawKey = auth.strategy('apiKey').signature('sha256', appId); // [!code highlight]
+    apiKeys.set(rawKey, { appId, name: 'partner', scopes: ['read'] });
+    ctx.send({ appId, apiKey: rawKey });
   },
 });
 ```
 
-По scope — `onAuthorize`, метод экземпляра или каррирование:
+Вернувшийся `apiKey` сразу отдайте партнёру. Дальше списочные API не должны снова читать сырую строку. Прод-хранилище должно держать хэш; в `onLoaded` хешируйте входящий key тем же способом, потом ищите.
+
+Если вставить этот POST в уже защищённый Router `/open`, вызывающей стороне тоже нужен валидный `x-api-key`. Для настоящего админа откройте другой Router и повесьте пользовательский `authenticate`.
+
+## Взять Key из query или Cookie
+
+По умолчанию принимается только заголовок. Когда старый клиент может положить key только в URL или Cookie, напишите `keyLoaders` и пробуйте слева направо. Поддерживаются `header` / `query` / `cookie`. **Из body Key читать нельзя**, чтобы ключ не попал в логи тела запроса. Query легко попадает в access log и Referer; в проде по возможности не используйте.
+
+```typescript
+new AuthApiKeyStrategy({
+  keyLoaders: [ // [!code focus:4]
+    { type: 'header', key: 'x-api-key' },
+    { type: 'query', key: 'api_key' },
+  ],
+  onLoaded: async (key) => {
+    const app = apiKeys.get(key);
+    return app ?? false;
+  },
+});
+```
+
+После правки query можно проверить так (только отладка):
+
+```bash
+curl -s 'http://localhost:3000/open/usage?api_key=demo-open-key'
+```
+
+Когда генерируете OpenAPI, `in` / `name` обычно берутся из **первого** `keyLoader`. Поэтому в проде заголовок ставьте первым в массиве.
+
+## Ещё один заслон по scope
+
+У demo-приложения только `read`. Чтобы на API удаления требовать `write`, добавьте `onAuthorize` в уже существующую стратегию `apiKey` в `src/auth.ts` (не заводите ещё один `Auth`) и на маршруте `authorize`:
 
 ```typescript
 new AuthApiKeyStrategy({
   onLoaded: async (key) => {
-    return lookup(key);
+    const app = apiKeys.get(key);
+    return app ?? false;
   },
-  onAuthorize(requiredScope: string) {
+  onAuthorize(requiredScope: string) { // [!code highlight]
     const identity = this.getIdentity();
     return identity.scopes.includes(requiredScope);
   },
 });
+```
 
-openApi.delete('/resources/:id', {
-  mount: [auth.authenticate('apiKey').authorize('write')],
+```typescript
+router.delete('/resources/:id', {
+  mount: [auth.authenticate('apiKey').authorize('write')], // [!code highlight]
   action: async (ctx) => {
     ctx.send(204, null);
   },
 });
 ```
 
-С [@aomex/rate-limit](/ru/web/security/rate-limit) квота по ключу — после auth или чтение header вручную:
+У `demo-open-key` нет `write`, поэтому этот маршрут вернёт **403**. Повесить `authorize` без написанного `onAuthorize` тоже даёт 403.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  http://localhost:3000/open/resources/1 \
+  -H 'x-api-key: demo-open-key'
+```
+
+## Лимит частоты по Key
+
+Общесайтовый лимит по IP в проде сначала ставьте на Nginx. Чтобы делить корзины по «какой API Key», берите [@aomex/rate-limit](/ru/web/security/rate-limit) и следите, чтобы лимит шёл **после** проверки, иначе у `ctx.auth.apiKey` нет значения. Можно и не опираться на `ctx.auth`, а читать заголовок напрямую.
+
+Сначала установите:
+
+```bash
+pnpm add @aomex/rate-limit @aomex/cache
+```
+
+Когда есть `cache`, общий с другими плагинами, повесьте лимит после проверки:
 
 ```typescript
-rateLimit({
-  id: (ctx) => { // [!code highlight]
-    return ctx.auth.apiKey?.key ?? ctx.request.ip;
-  },
+import { rateLimit } from '@aomex/rate-limit';
+import { Router } from '@aomex/web';
+import { cache } from '@/services/cache.service';
+import { auth } from '@/auth';
+
+export const router = new Router({
+  prefix: '/open',
+  mount: [ // [!code focus:10]
+    auth.authenticate('apiKey'),
+    rateLimit({
+      store: cache,
+      limit: 60,
+      window: 60_000,
+      id: (ctx) => {
+        return ctx.auth.apiKey.key;
+      },
+    }),
+  ],
 });
 ```
 
-OpenAPI добавит схему apiKey; `in` / `name` обычно от **первого** keyLoader.
+Сверх лимита — **429**. `window` — миллисекунды или длительность вроде `'1 minute'`.
 
-::: warning
-Утечка ключа = утечка прав: храните хеш, ротация. API Key не замена login пользователя — клиентским продуктам Bearer/JWT.
-:::
-
-Не смешивайте session и API Key в одной группе маршрутов: отдельный prefix + `authenticate('apiKey')`.
-
-## См. также
-
-- [Auth](/ru/web/auth/)
-- [Bearer](/ru/web/auth/auth-bearer-strategy)
-- [Ограничение запросов](/ru/web/security/rate-limit)
+Утечка ключа — утечка прав: храните хэши, поддерживайте ротацию, сырую строку показывайте один раз при создании. API Key не заменяет вход конечного пользователя.

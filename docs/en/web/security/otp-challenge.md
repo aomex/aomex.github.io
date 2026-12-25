@@ -2,19 +2,33 @@
 outline: deep
 ---
 
-# OTP challenge
+# One-time code challenge
 
-Flows like sign-up, password reset, or rebinding a phone need SMS or email verification codes: register a challenge, issue a plaintext code to send, then verify and consume it. `@aomex/otp-challenge` only manages **challenge state** (cache registration, cooldown, failure counts, HMAC)—it does **not** send mail or SMS; you wire that yourself.
+On register, password reset, or phone rebind, you usually send an SMS or email code: register the challenge on the server, generate the code and send it, then have the user type it back. After a successful check, that code cannot be used again.
+
+`@aomex/otp-challenge` only keeps challenge state: registration, cooldown, failed-attempt count, and the verify material stored in cache. It does not send mail or SMS — you wire those channels yourself. Data lives on shared [`Caching`](/en/core/cache). The cache does not store the code in plaintext; it stores a verify value computed with a server key. The plaintext code is returned once, on a successful issue, so you can send it.
+
+If the composition root has no `cache` yet, set it up from [Cache](/en/core/cache). Production usually uses Redis so several machines share cooldown and “a code can be used once.” Prepare a server-side key; this page calls it **pepper**. Put it in an environment variable, for example `OTP_PEPPER` in `.env`. Do not commit it, and do not use a guessable value such as `123456`. Client IP comes from `ctx.request.ip`; configure [proxyIP](/en/web/#proxyip) first. Durations can be `'10 minutes'`, `'90s'`, or milliseconds; see [Cache: DurationInput](/en/core/cache#durationinput). If the HTTP server is not running yet, see [Web app entry](/en/web/).
+
+## Install
+
+In the project root:
 
 ```bash
 pnpm add @aomex/otp-challenge
 ```
 
-You need shared [`Caching`](/en/core/cache) (Redis in production is typical) and a server-side **pepper** (HMAC secret): only code hashes live in the cache; plaintext codes are returned once from a successful `issue`.
+If you do not have the cache package yet:
 
-## One instance at the composition root
+```bash
+pnpm add @aomex/cache
+```
 
-Create it once in the service layer (or `src/services`) and reuse site-wide. The smallest working setup needs only **`store` + `pepper`**; everything else has defaults—configure each option in the section below.
+## Create one instance in the service layer
+
+Create it once in `src/services/otp.service.ts` and share it site-wide. The minimum config is **`store` + `pepper`**. Other options have defaults; you change them later one by one.
+
+`payload` must include an `action` field, to tell “register” from “reset password.” After a successful verify, you get a narrowed type from the `action` you passed.
 
 ```typescript
 // src/services/otp.service.ts
@@ -22,26 +36,27 @@ import { OtpChallenge } from '@aomex/otp-challenge';
 import { cache } from '@/services/cache.service';
 
 type OtpPayload =
-  { action: 'register' } | { action: 'reset-password'; userId: number };
+  | { action: 'register' }
+  | { action: 'reset-password'; userId: number };
 
-// [!code focus:4]
-export const otp = new OtpChallenge<OtpPayload>({
+export const otp = new OtpChallenge<OtpPayload>({ // [!code focus:4]
   store: cache,
   pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-`payload` must distinguish scenarios with an `action` field; at `verify`, narrow types using the `expected.action` you pass.
+Before you start locally, confirm the process can read `OTP_PEPPER`. Scaffolds often use `--env-file-if-exists=.env`; if you run Node directly, export the variable in the current shell first. An empty or whitespace-only pepper throws when the instance is created, and the app will not start.
+
+Defaults: a challenge lives **10 minutes**, the same email / phone must wait at least **90 seconds** between issues, a challenge allows at most **5** wrong tries, and the code is **6** digits.
 
 ## Three steps: create → issue → verify
 
-1. **`create`**: register a challenge (no usable code yet, `status: 'pending'`), get `challengeId`
-2. **`issue`**: take the destination cooldown slot, generate a numeric code and store its hash; on success only, return plaintext `code` (only at this moment)
-3. **`verify`**: compare code and `expected`; on success consume the challenge (key deleted)
+`create` registers the challenge. There is no usable code yet; you get a `challengeId`. `issue` occupies cooldown for this destination and generates a numeric code. Only on success does it return the plaintext `code` (you can get it only this once). `verify` checks the code and the scene. After success the challenge is consumed and cannot be used a second time.
 
-Sending a registration code:
+First, “send a register code.” Create `src/routers/auth.router.ts`. Replace `sendMail` with your own mail function:
 
 ```typescript
+// src/routers/auth.router.ts
 import { body, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { otp } from '@/services/otp.service';
@@ -56,29 +71,27 @@ router.post('/auth/register/send-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:18]
-    const { challengeId } = await otp.create({
-      destination: ctx.body.email,
+    const email = ctx.body.email.trim().toLowerCase();
+    const { challengeId } = await otp.create({ // [!code focus:16]
+      destination: email,
       ip: ctx.request.ip,
       payload: { action: 'register' },
     });
 
     const issued = await otp.issue(challengeId);
     if (!issued.ok) {
-      // cooling_down / challenge_not_found: tell clients "try later"; countdown via issued.cooldown
-      ctx.throw(429, {
-        code: 'OTP_COOLDOWN',
-        message: 'Please try again later',
-      });
+      // cooling_down / challenge_not_found: tell the client “try later”
+      // countdown uses issued.cooldown (milliseconds)
+      return ctx.throw(429, { code: 'OTP_COOLDOWN', message: 'Try again later' });
     }
 
-    await sendMail(ctx.body.email, issued.code); // never log plaintext codes
+    await sendMail(email, issued.code); // do not write the plaintext code to logs
     ctx.send({ challengeId, cooldown: issued.cooldown });
   },
 });
 ```
 
-Verification:
+Then “submit the code”:
 
 ```typescript
 router.post('/auth/register/verify-code', {
@@ -89,37 +102,99 @@ router.post('/auth/register/verify-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:12]
-    const result = await otp.verify(ctx.body.challengeId, {
+    const result = await otp.verify(ctx.body.challengeId, { // [!code focus:16]
       code: ctx.body.code,
       expected: {
         action: 'register',
-        ip: ctx.request.ip, // if IP was bound at create, must match here
+        ip: ctx.request.ip, // create bound an IP; it must match here
       },
     });
 
     if (!result.ok) {
-      // reason for logs / branching; do not expose raw reasons to clients (anti-enumeration)
-      ctx.throw(400, {
-        code: 'OTP_INVALID',
-        message: 'Invalid verification code',
-      });
+      // reason is for logs and branching; do not return each case, or probes can learn more
+      return ctx.throw(400, { code: 'OTP_INVALID', message: 'Invalid code' });
     }
 
-    // result.payload.action is narrowed to 'register'
+    // result.payload.action is typed as 'register' here
     await registerUser(result.destination);
     ctx.send({ ok: true });
   },
 });
 ```
 
-Without a browser IP (queue, CLI), pass `ip: null` at `create`; then do **not** pass `ip` in `verify` `expected`, or you get `ip_mismatch`.
+Replace `registerUser` with your register logic. If mail is not wired yet locally, you can log the code to a dev log only you can see; do not return the plaintext code to the browser.
 
-The second argument to `verify`: `code` is the user’s plaintext input (string); `expected.action` is required; `expected.destination` / `expected.ip` are optional—when passed they must match `create` registration (same destination normalization). Omitting destination skips comparison; on success you still get `result.destination`.
+Check it like this:
 
-## Fake success without sending: touchCooldown
+1. `POST /auth/register/send-code` on success has `challengeId` and `cooldown` in the JSON (default about `90000` milliseconds)
+2. Send again to the same email within 90 seconds; you should get **429**
+3. Submit a wrong code; you should get **400**
+4. Submit the correct code; it should succeed. Submit the same `challengeId` again; it should fail (already used)
+5. Submit after the default 10 minutes; it should also fail
 
-When risk controls block sending for the day or you skip real SMS in tests, still write cooldown for that destination to limit abuse. Use **`touchCooldown`**: like `issue`, it uses `setIfNotExists` for cooldown—**no** code is issued and failure counts are **not** cleared. If already cooling down, remaining time is kept (repeated calls do not extend it).
+When `issue` fails: `reason` `'cooling_down'` means still in cooldown; `'challenge_not_found'` means the challenge is missing or expired. Both failures include `cooldown` in milliseconds so the frontend can count down.
+
+Scenes with no browser IP (queues, CLI) pass `ip: null` explicitly on `create`. Then `verify`’s `expected` should not include `ip`, or it fails.
+
+`verify`’s second argument:
+
+| Field | Required | What it does |
+| --- | --- | --- |
+| `code` | Yes | The plaintext code the user typed; a string |
+| `expected.action` | Yes | Must match `payload.action` from `create` |
+| `expected.destination` | No | When present, must match the registered destination (same normalization) |
+| `expected.ip` | No | When an IP was registered, you must pass the same value; omitting it also fails |
+
+If you omit `destination`, the destination is not compared, but a successful result still has `result.destination`.
+
+## view
+
+Read-only look at a challenge. Does not issue, verify, or consume. The return value has no code and no verify material from the cache. Missing or expired challenges return `null`.
+
+```typescript
+router.get('/auth/otp/:challengeId', {
+  action: async (ctx) => {
+    const view = await otp.view(ctx.params.challengeId); // [!code highlight]
+    if (!view) {
+      return ctx.throw(404, 'Challenge missing or expired');
+    }
+    ctx.send({
+      status: view.status,
+      destination: view.destination,
+      action: view.payload.action,
+    });
+  },
+});
+```
+
+`status` `'pending'` means `create` ran but `issue` has not succeeded yet; `'issued'` means a usable code was issued. In production, do not expose this read-only API to anonymous users, or others can probe destinations with a `challengeId`. While debugging you can call `view` on the server without making it a public route.
+
+## isCoolingDown and cooldownRemaining
+
+Ask whether a destination is still in send cooldown, and how many milliseconds remain. When not in cooldown, remaining time is `0`.
+
+```typescript
+const cooling = await otp.isCoolingDown(email);
+const remainMs = await otp.cooldownRemaining(email);
+ctx.send({ cooling, remainMs });
+```
+
+Query right after a successful send: `cooling` should be `true`, and `remainMs` should be close to `otp.cooldown`.
+
+## cooldown and ttl
+
+On the instance, `otp.cooldown` and `otp.ttl` are parsed milliseconds. If you passed `'90s'`, you read `90000` here. Fake sends and frontend countdowns can use these two numbers directly.
+
+```typescript
+ctx.send({
+  cooldown: otp.cooldown,
+  ttl: otp.ttl,
+});
+```
+
+## touchCooldown
+
+Does not issue a code; only writes cooldown for this destination. Use it when risk control says “no more sends today,” or when tests skip real SMS, so the send API cannot be flooded. Calling it while already in cooldown does not lengthen cooldown; it only returns the remaining milliseconds.
 
 ```typescript
 if (skipSend) {
@@ -129,55 +204,49 @@ if (skipSend) {
 }
 ```
 
-Query cooldown: `isCoolingDown(destination)` / `cooldownRemaining(destination)`; `otp.cooldown` / `otp.ttl` on the instance are default millisecond values for aligning fake-success responses.
+A fake-success path that neither `issue`s nor `touchCooldown`s lets an attacker keep hitting the send API. `touchCooldown` does not clear existing failed-attempt counts.
 
-`view(challengeId)` is a read-only challenge view (no hash; `null` if missing or expired)—does not issue, verify, or consume. `delete(challengeId)` removes the challenge and failure counter, **not** destination cooldown.
+## delete
 
-## Constructor options, one by one
-
-### store (required)
-
-**What it does:** Challenges, failure counts, and destination cooldown all live on this shared [`Caching`](/en/core/cache). Multi-process / multi-replica deployments must use the same backend (Redis is typical); otherwise cooldown and one-time use only apply on one machine.
-
-**How to set it:** `new Caching(adapter)` at the composition root, then pass it as `store`—the **same instance** as Session / Abuse, not a separate in-memory cache.
+Deletes this challenge and its failed-attempt count. It does not lift cooldown for that destination. Call it when the user cancels, or when you confirm the challenge is void.
 
 ```typescript
-import { Caching } from '@aomex/cache';
-import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
-import { OtpChallenge } from '@aomex/otp-challenge';
-
-const cache = new Caching(new CacheRedisAdapter({/* … */}));
-
-export const otp = new OtpChallenge({
-  store: cache, // [!code highlight]
-  pepper: process.env['OTP_PEPPER']!,
-});
+await otp.delete(challengeId);
+const view = await otp.view(challengeId);
+// view should be null; the same email may still be in cooldown if a code was just sent
 ```
 
-In-memory is fine for local unit tests; if you ship production without Redis but expect cluster-wide cooldown, you will think rate limiting is broken.
+## store
 
-### pepper (required)
-
-**What it does:** Server-side HMAC secret. The cache holds code hashes, not plaintext. Even if Redis leaks, attackers struggle to offline-brute short codes while pepper stays secret.
-
-**How to set it:** Inject from env or a secrets manager (use bracket access on `process.env`). Empty or whitespace-only values throw at construction. `issue` **always** writes hashes with the current `pepper`.
+Challenges, failed-attempt counts, and send cooldown all live on this [`Caching`](/en/core/cache). Pass the composition-root `cache`. Several processes must share one backend, or a code issued on machine A cannot be verified on machine B, and cooldown only applies on one machine.
 
 ```typescript
 export const otp = new OtpChallenge({
   store: cache,
-  pepper: process.env['OTP_PEPPER']!, // [!code highlight]
+  pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-::: warning
-Do not hard-code pepper in the repo or use weak guessable values. When rotating, do not replace the only key without `previousPeppers`, or every code already issued but not yet verified will fail during the transition.
-:::
+Local unit tests can use memory. Production still on memory, while you debug as if cooldown were cluster-wide, looks like rate limit is broken.
 
-### previousPeppers
+## pepper
 
-**What it does:** **Transition old keys** when rotating pepper. Only `verify` tries current pepper then old keys; `issue` still writes only with the current key. Entries cannot be empty or whitespace; items identical to current `pepper` are ignored. Comparison runs through all keys before returning, reducing timing leaks about which key matched.
+Server-side key. If the cache leaks but pepper does not, an attacker has a hard time brute-forcing a short code offline. Inject it from an environment variable or a secret manager. `issue` always writes new verify material with the current pepper.
 
-**When to use:** You changed `OTP_PEPPER` but still have unexpired challenges issued with the old key. Remove old keys from the list after the transition ends.
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+});
+```
+
+Do not hard-code pepper in the repo. When you rotate the key, do not change only this one without setting `previousPeppers` below, or every unexpired code the user has not typed yet fails.
+
+## previousPeppers
+
+Old keys while you rotate pepper. Only `verify` tries “current pepper → old keys”; `issue` still uses only the current key. If you omit it, only the current pepper can verify.
+
+You already replaced `OTP_PEPPER`, but production still has unexpired challenges issued with the old key: put the old key in the list. After the transition, remove it.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -187,13 +256,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-Without this, only the current key verifies—after rotation, old challenges fail immediately.
+Every item in the list must not be empty or whitespace-only. Items equal to the current `pepper` are ignored. Switching to a new key without the old keys makes old challenges fail immediately.
 
-### ttl
+## ttl
 
-**What it does:** How long a challenge stays in the cache (from registration until it disappears). Default **`10 minutes`**; accepts milliseconds or [`DurationInput`](/en/core/cache#durationinput) strings like `'10m'` / `'15 minutes'`. Must be greater than 0 or construction throws.
+How long a challenge lives in the cache. After expiry, `view` is `null` and `verify` fails. Default `'10 minutes'` (`otp.ttl` on the instance is `600000`). Must be a positive duration.
 
-**When to change:** Slow SMS or slow users typing → increase slightly (e.g. `'15 minutes'`); tighter security, codes should expire sooner → decrease. `otp.ttl` on the instance is the resolved milliseconds.
+If SMS is slow or users type slowly, you can raise it a bit to `'15 minutes'`; if codes should die sooner, lower it a bit.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -203,13 +272,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-A single `create` can pass its own `ttl` for that challenge only—see [create arguments](#create-arguments) below.
+A single `create` can also pass its own `ttl`, which affects only that challenge; see later.
 
-### cooldown
+## cooldown
 
-**What it does:** Minimum gap between **sends** for the same `destination` (email / phone). Both `issue` and `touchCooldown` use `setIfNotExists` on the cooldown key—**once set it cannot be extended**; calling again while cooling only reads remaining time. Default **`90s`**; must be greater than 0.
+Minimum gap between two issues for the same destination. Both `issue` and `touchCooldown` occupy this cooldown; once occupied, calling again does not extend it. Default `'90s'` (`otp.cooldown` is `90000`). Must be a positive duration.
 
-**When to change:** Carrier rate limits or abuse worries → increase (e.g. `'2 minutes'`); product wants “resend in 60s” → use `'60s'` and align the UI countdown with `issued.cooldown` / `otp.cooldown`.
+If the carrier is strict and you fear flooding, raise it to `'2 minutes'`; if the product wants a resend at 60 seconds, write `'60s'` and keep the frontend countdown aligned with `issued.cooldown`.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -219,13 +288,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-Cooldown is per destination, **not** per `challengeId`. Hammering “resend” yields `cooling_down`; on fake-send paths use `touchCooldown`, or quota exhaustion may still let someone hammer your real SMS channel.
+Cooldown is per destination. A user tapping “resend” in a row gets a cooldown failure.
 
-### maxAttempts
+## maxAttempts
 
-**What it does:** Max failed **verify** attempts per challenge (counted by `challengeId`, not destination). Default **`5`**; must be a positive integer. The check runs **before** hash compare: over limit returns `too_many_attempts` without spending compare work. A successful `issue` clears failure count for that challenge (so you can re-issue after cooldown).
+How many wrong tries this challenge allows. Counted by `challengeId`. Default `5`; must be a positive integer.
 
-**When to change:** Six-digit codes have large space; default 5 is usually enough. If `codeLength` drops to 4, **tighten** attempts and/or shorten `ttl`.
+A 6-digit code with 5 tries is usually enough. If you drop the length to 4, tighten the attempt count too, or shorten `ttl`.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -236,11 +305,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-After exhaustion, further verify on that challenge only returns `too_many_attempts`; the user must `create` + `issue` again (subject to cooldown). Do not treat `maxAttempts` as “per phone per day”—daily quotas are your business layer.
+After the tries are used up, further submits only fail. The user must `create` + `issue` again, and cooldown still applies. A successful `issue` clears existing failed-attempt counts on that challenge, so a resend after cooldown can start fresh. Do not read `maxAttempts` as “total tries per phone per day” — daily quota is on [Quota](/en/web/security/quota).
 
-### codeLength
+## codeLength
 
-**What it does:** Digits in the numeric code. Default **`6`**, allowed **4–12** (integer). By default codes have **no leading zeros** (first digit 1–9, uniform in `10^(n-1) … 10^n - 1`), avoiding JSON / numeric validation turning `000042` into `42`. Enable `leadingZero` below if you need a fixed n-digit string with leading zeros.
+How many digits the numeric code has. Default `6`. Allowed range is an integer **4～12**; outside that range, creation throws.
+
+By default there is no leading zero (the first digit is 1–9), so someone who treats the code as a number does not turn `000042` into `42`. If the product needs a fixed n digits and allows leading zeros, turn on `leadingZero` below.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -250,11 +321,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-Shorter codes need stricter `maxAttempts` / `cooldown` / `ttl`. Outside 4–12 throws at construction.
+Shorter codes need tighter `maxAttempts`, `cooldown`, and `ttl`.
 
-### leadingZero
+## leadingZero
 
-**What it does:** Whether leading zeros are allowed. Default **`false`**: codes are always n digits with a non-zero first digit. When **`true`**, values are uniform in `0 … 10^n - 1` then left-padded (e.g. `000042`)—collect codes with `rule.string()` on routes, not as numbers, and do not use `Number(code)`.
+Whether the code may start with `0`. Default `false`. Then a 6-digit code never looks like `000042`.
+
+Set `true` and you may get codes with leading zeros. On the route, receive with `rule.string()`; do not use number, and do not `Number(code)`.
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -265,11 +338,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-For most SMS / email flows keep the default; turn this on only when the product requires “always n digits, including leading zeros.”
+Most SMS / email scenes can keep the default.
 
-### keyPrefix
+## keyPrefix
 
-**What it does:** Prefix segment for cache keys, default **`otp-challenge`**. Internally appends `challenge` / `attempts` / `cooldown` segments. On one `Caching` instance, if you run unrelated OTP flows or fear clashes with other modules, use your own prefix.
+Prefix that separates OTP businesses in the cache. Default `otp-challenge`.
+
+When the same `Caching` must run two unrelated OTP businesses (for example login codes and payment codes), give each its own prefix:
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -279,55 +354,62 @@ export const otp = new OtpChallenge({
 });
 ```
 
-Changing prefix is a new key namespace: challenges under the old prefix are invisible to the new instance. Treat renames as migration or wait for old TTL to expire.
+Changing the prefix is a new data set: unexpired challenges under the old prefix are invisible to the new instance. A rename in production is a migration, or wait for old challenges to expire.
 
 ## create arguments
 
-`create` registers a challenge that is not issued yet (`pending`) and returns `{ challengeId }`.
+`create` registers a challenge that is not issued yet, and returns `{ challengeId }`.
 
 ### destination
 
-Delivery target (email, phone, etc.)—**you** normalize before passing (case, country code, strip spaces). Empty string throws. Cooldown keys hash `destination`; always pass the same normalized string for the same logical target or cooldown is ineffective. At `verify` you may pass `expected.destination` for a double-check; mismatch yields `destination_mismatch`, omitting it skips comparison.
+The destination (email, phone, and similar). Normalize first: lowercase the email and trim spaces; unify the country code on phones. An empty or whitespace-only string throws. Cooldown is per destination — the same logical destination must always pass the same normalized string, or cooldown does nothing.
 
 ### payload
 
-Business payload; **must** include a discriminable `action` (literal union recommended). Pass `expected.action` at `verify`; on success, `payload` narrows to that action. Do not put passwords or other secrets in `payload`—it goes to the cache.
+Business payload; must include a discriminable `action`. Do not put passwords or other secrets in payload; it goes into the cache. After a successful verify, `result.payload` returns what you stored at create time.
 
 ### ip
 
-Client IP binding. For browser requests pass `ctx.request.ip` (configure [`proxyIP`](/en/web/#proxyip) first); for queue / CLI with no IP pass **`null`**. If you bound IP at create, `expected.ip` at verify must match (omitting it also fails); if create used `null`, passing `expected.ip` yields `ip_mismatch`.
+When there is a browser request, pass `ctx.request.ip`. Queues, CLI, and other scenes with no IP pass `null` explicitly. After an IP is registered, `verify` must pass the same `expected.ip`.
 
-### ttl (optional, overrides instance default)
+### ttl
 
-Lengthen or shorten **this** challenge only; does not change the instance default or cooldown.
+Optional. Changes only this challenge’s lifetime; it does not change the instance default, and it does not change cooldown.
 
 ```typescript
 const { challengeId } = await otp.create({
-  // [!code focus:8]
   destination: email,
   ip: ctx.request.ip,
   payload: { action: 'reset-password', userId },
-  ttl: '20 minutes', // longer this time; omit to use constructor ttl
+  ttl: '20 minutes', // [!code highlight]
 });
 ```
 
-## `verify` reasons (internal)
+If you omit `ttl`, the instance default from construction is used.
 
-Failures are `{ ok: false, reason }`. **Do not return `reason` verbatim to end users** (use a generic failure message when hardening against enumeration):
+## verify failure reasons (server only)
 
-| reason                                                     | Meaning                                                                                |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `challenge_not_found`                                      | Missing, expired, or already consumed after success                                    |
-| `code_not_issued`                                          | Still `pending` (no successful issue after create; or touchCooldown-only fake success) |
-| `invalid`                                                  | Wrong code, under `maxAttempts`                                                        |
-| `action_mismatch` / `destination_mismatch` / `ip_mismatch` | Does not match registration                                                            |
-| `too_many_attempts`                                        | Failure budget exhausted (checked before hash compare to save work)                    |
+On failure it returns `{ ok: false, reason }`. Do not return `reason` as-is to end users; tell them “invalid code.”
 
-Before a code is issued, mismatched action/IP still yield `code_not_issued` so reasons cannot probe challenge contents.
+| reason | Meaning |
+| --- | --- |
+| `challenge_not_found` | Missing, expired, or already consumed after success |
+| `code_not_issued` | Still waiting to issue: only `create` ran, or only a fake-success `touchCooldown` |
+| `invalid` | Wrong code, and `maxAttempts` is not reached yet |
+| `action_mismatch` | Scene does not match what was registered |
+| `destination_mismatch` | `expected.destination` was passed and does not match registration |
+| `ip_mismatch` | IP binding failed |
+| `too_many_attempts` | This challenge has used up its wrong tries |
 
-## Next steps
+If the challenge is not issued yet, even a wrong `action` or IP returns `code_not_issued` first, so others cannot probe challenge contents from different failure reasons.
 
-- Shared cache: [Cache](/en/core/cache) (`setIfNotExists` / `setIfExists`)
-- Login sessions: [Session strategy](/en/web/auth/auth-session-strategy)
-- Auth entry point: [Auth](/en/web/auth/)
-- Error envelope: [Error format](/en/web/errors)
+Server logs can record `reason`, so you can tell “user typed wrong” from “challenge expired”:
+
+```typescript
+if (!result.ok) {
+  logger.info({ reason: result.reason }, 'otp verify failed');
+  return ctx.throw(400, { code: 'OTP_INVALID', message: 'Invalid code' });
+}
+```
+
+Daily send caps are on [Quota](/en/web/security/quota). Login sessions are on [Session strategy](/en/web/auth/auth-session-strategy). Real client IP is on [proxyIP](/en/web/#proxyip).

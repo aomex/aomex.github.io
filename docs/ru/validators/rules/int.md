@@ -4,9 +4,11 @@ outline: deep
 
 # rule.int()
 
-Проверяет **целое число**: номер страницы, количество, автоинкрементный id, остаток на складе (в пределах безопасного integer).
+Номер страницы, размер страницы, автоинкрементный ID, остаток на складе — целые числа. `rule.int()` после успеха даёт number, и в рантайме это целое. Query почти всегда приходит строкой; по умолчанию `'2'` пытаются превратить в `2`. Дробь, `Infinity` и не-число не пройдут.
 
-Общая цепочка — в [общей цепочке](../chain); ниже только **методы этого правила**.
+Суммы — [decimal](./decimal); целые больше `Number.MAX_SAFE_INTEGER` — [bigint](./bigint). Оценка с дробью — [number](./number). Опциональность / default — [общие цепочки](../chain). На [строке запроса](/ru/web/query) неверное значение обычно **422**.
+
+Query пагинации пишите в `src/schemas/list-query.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -15,29 +17,29 @@ export const listQuery = schema({
   page: rule.int().min(1).default(1), // [!code highlight]
   pageSize: rule.int().min(1).max(100).default(20),
 });
-// ?page=2 → page равен 2; без page → 1
 ```
 
-- После успеха тип — `number`, в рантайме целое (`Number.isInteger`).
-- В query часто приходит строка `'2'`; без `strict` по умолчанию станет `2`.
-- После `default(n)` при отсутствии поля тип остаётся `number`.
+- `GET /users?page=2` → `page` равен `2`, тип number
+- `page` не передали → `page` равен `1`
+- `?page=1.5` или `?page=abc` → 422
 
-Значения больше `Number.MAX_SAFE_INTEGER` — [bigint](./bigint); суммы заказов и ставки не кладите в `int` и не в голый [number](./number) для дробей — см. [decimal](./decimal).
+## min(n, inclusive?: boolean)
 
-### min(n, inclusive?: boolean)
-
-**Когда:** страница с 1, количество не меньше 1; `inclusive: false` — строго **больше** `n`.
+Ограничивает минимум. Второй аргумент по умолчанию `true` (нижняя граница включена); `false` значит строго **больше** n. Страницы с 1, количество в заказе хотя бы 1 — для этого. Если нужно «строго больше 0, сам 0 нельзя», пишите `min(0, false)`.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.int().min(1).default(1);
-rule.int().min(0, false); // должно быть > 0, сам 0 не проходит
+rule.int().min(0, false);
 ```
 
-### max(n, inclusive?: boolean)
+- `min(1)`: `1` проходит, `0` → 422
+- `min(0, false)`: `1` проходит, `0` → 422
 
-**Когда:** потолок `pageSize`, лимит пакета id.
+## max(n, inclusive?: boolean)
+
+Ограничивает максимум. Второй аргумент по умолчанию `true` (верхняя граница включена); `false` значит строго **меньше** n. Потолок `pageSize`, лимит пачки за раз — для этого.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -45,21 +47,19 @@ import { rule } from '@aomex/common';
 rule.int().min(1).max(100).default(20);
 ```
 
-Семантика как у [`number.min` / `number.max`](./number), плюс требование целого.
+`100` проходит; `101` → 422.
 
-### strict(is?: boolean)
+## strict(is?: boolean)
 
-**Когда:** чистый JSON body уже с `number`; **в query обычно не включайте** — иначе `'1'` упадёт.
+После включения строка **больше не** превращается в число: принимается только настоящий number. В JSON body поле уже число — можно включить. Query / форма почти всегда строки, обычно не включайте.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.int().strict();
-// '18' → ошибка; 18 → ok; 18.5 → ошибка
 ```
 
-::: warning
-`strict()` на query для пагинации — частая ловушка: строковые номера страниц не пройдут.
-:::
+- `18` в body → проходит
+- `'18'` или `18.5` → 422
 
-Общая цепочка: [общая цепочка](../chain); [number](./number) (дроби), [bigint](./bigint) (очень большие целые), [decimal](./decimal) (деньги).
+Если на query пагинации включить `strict()`, `'1'` не пройдёт, и страница целиком ответит 422.

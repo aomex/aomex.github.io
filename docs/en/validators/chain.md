@@ -4,55 +4,56 @@ outline: deep
 
 # Common chains
 
-Attach **shared chains** on any `rule.xxx()` for presence, nullability, defaults, strictness, custom asserts, transforms, and docs. Orthogonal to factory-specific methods like `trim` and `min`—see dedicated pages in [Validator list](./builtins).
+`rule.int()`, `rule.string()` decide what type a value is. Common chains answer a different set of questions: can the field be missing, can it be `null`, is there a default when it is omitted, should the type be stricter, should you add a custom check, should you reshape the value, and how should OpenAPI describe it.
+
+Factory-specific methods (for example `trim()` on strings, `min()` on integers) constrain that type itself. See each dedicated page in [Validator list](./builtins). This page covers the common chains that almost every factory can attach. If this is the first time you write `rule.string()`, start with [Validators](./).
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
 export const listQuery = schema({
-  page: rule.int().min(1).default(1),
+  page: rule.int().min(1).default(1), // [!code highlight]
   q: rule.string().trim().optional(),
 });
-
-// GET ?page=2&q=ada  → { page: 2, q: 'Ada' } (with transform)
-// GET omit page     → { page: 1, q: undefined }
 ```
 
-Default pagination plus optional search is the combo you wire first in most projects.
+This is the most common combo on list endpoints: omit `page` and it falls back to `1`; `q` may be omitted.
 
-- After `optional()`, inference is often `T | undefined`; after `default(...)`, the field is usually always present—missing input gets the default.
-- `nullable()` allows JSON `null` separately from “missing”; PATCH clears with `null`, not `undefined`.
-- With `strict()`, string `'18'` often fails `rule.int()`; query is almost always strings—**usually avoid strict on query**.
-- `refine(fn)` adds an assert after the current value has passed; **inference stays the same**. After `optional()` / `nullable()`, empty values also enter the assert.
-- `transform(fn)` replaces the field type with the return type—after `rule.string().transform(...)` inference follows the transform output, not `string`. Consecutive `transform` calls run in call order.
-- `docs(...)` does **not** change runtime types—only OpenAPI metadata.
+You can remember the usual results of the chain:
 
-Some combinators or `file` may lack `default` / `strict`—check the dedicated page.
+- After `optional()`, the inferred type is often `T | undefined`
+- After `default(...)`, the field type is usually “always present”
+- `nullable()` allows JSON `null`, which is not the same as “omitted”
+- `refine()` only adds a check; the inferred type stays the same
+- The return type of `transform()` replaces the field type
+- `docs()` only affects OpenAPI; runtime checks stay the same
 
-Each method below has “when to use” plus a copy-paste demo; typical order: type constraints, then `default` / `optional`, then `refine` / `transform`, then `docs`. Whether `optional` / `nullable` sits before or after `refine` decides if empty values reach that assert.
+Not every factory exposes every chain. For example `rule.file()` has no `default()` / `nullable()` / `refine()`; `rule.oneOf()` / `rule.anyOf()` / `rule.allOf()` have no `default()`; `rule.stream()` has no `default()`. Trust editor completion.
 
-### optional()
+A common order: write the type and factory-specific constraints first, then `default` / `optional` / `nullable`, then `refine` / `transform`, and `docs` last. Whether `optional` / `nullable` sits before or after `refine` decides whether empty values enter that assert.
 
-Field may be absent. `undefined` and default empty string `''` are often treated as empty—with `optional`, validation passes and value is `undefined`.
+## optional()
 
-**When to use:** list filters, PATCH partial updates, optional Console flags.
+The field may be omitted. By default, `undefined`, the empty string `''`, and `null` when `nullable()` is not on, all count as “no usable value”. With `optional()` on, those pass and the result is `undefined`.
+
+List filters, PATCH that only changes some fields, and optional Console options often use this.
 
 ```typescript
 import { rule } from '@aomex/common';
 
-// GET /users?q=ada — q may be omitted entirely
+// GET /users?q=ada — q may be absent entirely
 rule.string().trim().optional();
 ```
 
-When you already have [default(...)](#defaultvalue--value), you usually skip `optional()`—default is enough. For strings where empty string counts as a value, use [allowEmptyString()](./rules/string).
+If you already wrote `default(...)`, you usually do not also write `optional()`: with a default, the field can already be omitted. If a string should treat the empty string as a real value, use [allowEmptyString()](./rules/string).
 
-When [oneOf](./rules/one-of) / [anyOf](./rules/any-of) / [allOf](./rules/all-of) is `optional`, `''` and (`null` when the combinator itself is not `nullable`) go to the sub-rules first: if a sub-rule accepts the value, it is kept; only when every sub-rule treats it as missing does the combinator yield `undefined`. For example `rule.oneOf([rule.literal(''), rule.int()]).optional()` still returns `''` for `''`, not `undefined`. If a sub-rule already treats the value as present but the combinator itself fails (`oneOf` matching more than one branch), the failure is returned as-is and is not swallowed as missing.
+When [oneOf](./rules/one-of) / [anyOf](./rules/any-of) / [allOf](./rules/all-of) has `optional()` on, `''` and `null` (when the combinator itself is not `nullable`) go to the child rules first. If a child accepts the value, it stays. Only when every child treats the value as missing does it become `undefined`. For example `rule.oneOf([rule.literal(''), rule.int()]).optional()` still yields `''` when given `''`. If a child already treats the value as present but the combinator itself fails (`oneOf` matches more than one rule), the failure is returned as-is and is not turned into “missing”.
 
-### required()
+If a required register email is written as `optional()`, the client can omit it and still pass, and business code has to check again.
 
-Reverse of `optional()`—tighten back to required.
+## required()
 
-**When to use:** after draft `partial()` on a schema, formal submit tightens again.
+The reverse of `optional()`: make the field required again. Use it when a draft schema first calls `partial()`, then tightens again for a real submit.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -61,32 +62,43 @@ const title = rule.string().optional();
 title.required();
 ```
 
-With an existing `default(...)`, calling `required()` **usually does not** remove the default—missing input still gets the default.
+If the field already has `default(...)`, calling `required()` usually does not remove the default: missing values still take the default.
 
-### nullable()
+Using a PATCH draft as the real submit rule lets omitted fields into the database. Before a real submit, call `required()` on the fields you need.
 
-Allow JSON `null`, separate from “not sent”.
+## nullable()
 
-**When to use:** PATCH “send `null` to clear, omit to leave unchanged”.
+Allow JSON `null`, and keep it separate from “omitted”. After `nullable()` is on, `null` is a legal value. When it is off, `null` is often treated as empty.
+
+Use it on PATCH when “send `null` to clear, omit to leave unchanged”.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.string().nullable().optional();
-// null → clear; omit → undefined, skip field in business logic
+```
+
+The three inputs then become:
+
+- Send `'Ada'` → `'Ada'`
+- Send `null` → `null` (business code treats this as “clear”)
+- Omit → `undefined` (business code skips the field)
+
+If you only enable `nullable()` and not `optional()`, the field is still required; `null` is just allowed:
+
+```typescript
+import { rule } from '@aomex/common';
 
 rule.int().nullable();
 ```
 
-Without `nullable`, `null` may be treated as empty—follow type hints.
+If you only use `optional()` and not `nullable()`, a client that sends `null` often fails or is treated as omitted, and clearing the field fails.
 
-For PATCH clears use `nullable()` + `null`; for “no change” use omit → `undefined`—do not rely on `optional()` alone to separate them.
+## default(value | () => value)
 
-### default(value | () => value)
+When the value is missing or empty, use the default instead, and the field is no longer required. After the default is filled in, it is still checked against the current rule, and later `refine()` still runs.
 
-When missing or empty, use the default; field becomes non-required; the default value **usually skips** re-validation.
-
-**When to use:** pagination, sort order, initial state on create.
+Pagination, sort order, and the initial state of a new resource often use this. The default can also be a function, called at check time, which fits “now”.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -98,70 +110,95 @@ rule.date().default(() => {
 });
 ```
 
-Default may be a function evaluated at validation time—good for “now” or config reads. Logs may show defaults when the client omitted a field—remember when debugging. Combinator `default` also asks the sub-rules first: `''` / `null` accepted by a sub-rule is kept and not overwritten by the default. A value filled in by `default` still runs through a later [refine](#refinecheck-message).
+After pagination is `rule.int().min(1).default(1)`, the client can omit `page`, and `ctx.query.page` is still a `number`. In logs, “the client did not send it” shows up as the default, which you need to remember when debugging.
 
-### strict(is?: boolean)
+If the default type does not match the field (for example `rule.int().default('1')` in strict mode), a request that omits the field fails. Write the default as the type the field has after a successful check.
 
-Tighter type contract—less loose coercion (e.g. strings silently becoming numbers).
+## strict(is?: boolean)
 
-**When to use:** hard JSON body contracts; **query / forms** are almost all strings—usually leave strict off.
+Turn on a harder type contract. The usual effect is less loose conversion: for example the string `'18'` is no longer quietly turned into a number. With no argument it is on by default. Pass `strict(false)` to turn it off.
+
+Use it when a JSON body contract is hard and you want the client to send a number, not a numeric string. Query / forms are almost all strings, so the usual choice is to leave `strict()` off.
+
+`strict()` appears on these factories: `rule.int()` / `rule.number()`, `rule.bigint()`, `rule.decimal()`, `rule.enum()`, `rule.object()`. `rule.string()` and similar factories do not have this chain.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.int().strict();
-// '18' → fail
+```
+
+Then `'18'` fails, and only `18` passes.
+
+On objects, `strict()` mainly means a JSON string is no longer parsed into an object (unless you also turn on the object’s own parse option; see [object](./rules/object)):
+
+```typescript
+import { rule } from '@aomex/common';
 
 rule.object({ id: rule.int() }).strict();
 ```
 
-`strict(false)` turns it off; not every factory has this chain (many booleans do not use strict).
+On enums, with `strict()` on, if the enum contains numbers or booleans, the string form is no longer converted before comparison. Details are on [enum](./rules/enum).
 
-::: warning
-Query and forms are almost all strings—`strict()` on query commonly yields site-wide 400s.
-:::
+Chaining `strict()` onto `rule.int()` in query often makes the whole page return 422.
 
-### refine(check, message?)
+## refine(check, message?)
 
-After the current rule (including defaults) passes, run a custom assert. Returning `false` fails validation; **inferred type does not change**. The second argument may be a fixed string, or a function that builds a message from the current value; if omitted, the message is “does not satisfy the custom rule”.
+After the current rule (including the default) passes, run a custom assert. The callback returns `true` to pass and `false` to fail. The inferred type stays the same. The second argument can be a fixed string, or a function that builds the message from the current value. If you omit it, the framework default copy is used (language follows the app `language`).
 
-**When to use:** checks the built-in chain cannot express, business invariants (end after start, a subset of an enum). Keep auth and quotas in the action / service.
+Checks that built-in chains cannot express, such as “must start with `id_`”, or a business invariant before and after a transform, belong here. Permissions and quotas still belong in the action / service layer.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.string().refine((value) => {
   return value.length > 1;
-}, 'too short'); // [!code highlight]
-
-rule.string().optional().refine((value) => {
-  return value === undefined || value.startsWith('id_');
-});
+}, 'too short');
 ```
 
-May return a `Promise`. If an earlier type rule fails, `refine` does not run. A value filled in by `default` still goes through `refine`.
+The callback may return a `Promise`. If the type rule in front fails, `refine` does not run. A value filled in by `default` must also pass `refine`.
 
-When `refine` is written **after** `optional()` / `nullable()`, empty values (`undefined` / `null`) enter the assert. When it is written **before**, the later empty-value layer intercepts those values and this `refine` never sees them. Values accepted or transformed by combinator sub-rules also enter the assert.
+When `refine` is written **after** `optional()` / `nullable()`, empty values (`undefined` / `null`) enter the assert. When it is written **before**, the empty-value layer added later intercepts empty values, and this `refine` never sees them. Values accepted or converted by combinator child rules also enter the assert.
 
 ```typescript
 import { rule } from '@aomex/common';
 
-// optional first: refine sees undefined when the field is omitted
+// optional first: when omitted, refine sees undefined // [!code focus:12]
 rule.string().optional().refine((value) => {
-  return value === undefined || value.length > 0;
+  return value === undefined || value.startsWith('id_');
 });
 
-// refine first: optional intercepts omitted values; refine does not run
-rule.string().refine((value) => {
-  return value.length > 0;
-}).optional();
+// refine first: when omitted, optional intercepts, and refine does not run
+rule
+  .string()
+  .refine((value) => {
+    return value.length > 0;
+  })
+  .optional();
 ```
 
-### transform(fn)
+Build the failure message from the current value:
 
-After validation (including defaults and `refine`), reshape the value; **inferred type follows the return type**. You can keep chaining `refine()` / `transform()`; consecutive transforms run in call order, and the next one sees the previous result.
+```typescript
+import { rule } from '@aomex/common';
 
-**When to use:** CSV in query, case normalization, map to business enums at the edge.
+rule.int().refine(
+  (value) => {
+    return value % 2 === 0;
+  },
+  (value) => {
+    return `${value} must be even`; // [!code highlight]
+  },
+);
+```
+
+If you query the database or check auth inside `refine`, the failure path and HTTP status get tangled with ordinary validation failures. Keep shape checks in the validator, and business decisions in the action.
+
+## transform(fn)
+
+After the check (including the default and any `refine` written before it) succeeds, reshape the value. The inferred type follows the return value. You can still chain `refine()` / `transform()` after that. Multiple transforms run in call order, and each later one sees the previous result. The callback may return a `Promise`.
+
+Use it when query arrives as a comma-separated string, when you normalize case, or when the entry point needs the business shape.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -170,60 +207,127 @@ rule.string().transform((s) => {
   return s.split(',').map((x) => {
     return x.trim();
   });
-}); // [!code highlight]
-
-rule.string().optional().transform((s) => {
-  return s ?? '';
 });
-
-rule.string()
-  .transform((s) => {
-    return s.length;
-  })
-  .transform((n) => {
-    return `n=${n}`;
-  });
 ```
 
-After `transform()`, the type surface is only `refine` / `transform` / `optional` / `nullable` / `required` / `docs`; original methods such as `length()` and `default()` disappear. Assert the pre-transform value by putting `refine` before `transform`; assert the transformed result by putting it after.
+After a pass, the type is `string[]`, no longer `string`.
 
-May return a `Promise`. Do not put auth, quotas, or business rules in `transform`—failure paths are unclear; keep that in action / service. Bare [partial()](./schema#partial) may be restricted when any field has `transform`—partial named fields only.
-
-### docs(schema, mode?)
-
-Writes OpenAPI `description` / `example` etc.—**no runtime effect**.
-
-**When to use:** frontend handoff, readable field docs in generated OpenAPI.
+When transforming an optional field, watch for `undefined`:
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.string().docs({ description: 'Display name', example: 'Ada' });
+rule.string().optional().transform((s) => {
+  return s ?? '';
+});
+```
+
+Two transforms in a row:
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule
+  .string()
+  .transform((s) => {
+    return s.length;
+  })
+  .transform((n) => { // [!code highlight]
+    return `n=${n}`;
+  });
+```
+
+After `transform()`, the type only still has `refine` / `transform` / `optional` / `nullable` / `required` / `docs`. The original `length()`, `default()` no longer appear. To assert the value before the transform, write `refine` in front of `transform`. To assert the result, write it after.
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule // [!code focus:11]
+  .string()
+  .refine((value) => {
+    return value.includes('@');
+  })
+  .transform((value) => {
+    return value.toLowerCase();
+  })
+  .refine((value) => {
+    return value.endsWith('.com');
+  });
+```
+
+If you check permissions or quotas inside `transform`, a failure is hard to tell from “wrong shape” versus “business rejected”. Fields with `transform` can still use `schema.partial()`; see [schema](./schema).
+
+## docs(schema, mode?)
+
+Write notes into OpenAPI `description` / `example` and similar fields. Runtime checks stay the same.
+
+Use it when you talk to a frontend or generate docs and need readable field notes.
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule.string().docs({ description: 'User nickname', example: 'Ada' });
+```
+
+A second call merges with existing notes by default. To replace the whole object, pass `'replace'`:
+
+```typescript
+import { rule } from '@aomex/common';
+
 rule.string().docs({ title: 'Name' }, 'replace');
 ```
 
-`docs()` affects OpenAPI metadata only—it does **not** change runtime validation.
-
-| Parameter | When to use |
+| Argument | When to use |
 | --- | --- |
-| `mode: 'merge'` (default) | Append to existing docs |
-| `mode: 'replace'` | Replace entirely |
+| `mode: 'merge'` (default) | Add keys on existing docs, or overwrite the same key |
+| `mode: 'replace'` | Replace the whole object with the one you pass this time |
 
-### Validator.has(source, Type)
+`docs()` accepts these keys: `title`, `description`, `deprecated`, `example`, `externalDocs`.
 
-Static helper: whether a validator or field table **nests** an instance of a validator class.
+If you only change `docs()` and leave the rules alone, the docs look nicer but runtime still rejects requests with the old rules. Change docs and rules together.
 
-**When to use:** plugins, codegen occasionally; rarely in business actions.
+## Validator.has(source, Type)
+
+A static method: test whether a validator, or a field table, contains a given validator class, including nested ones. Returns a `boolean`. You occasionally need this when writing plugins or code generation. Business actions almost never need it.
 
 ```typescript
 import { Validator, rule, StringValidator } from '@aomex/common';
 
 Validator.has(rule.string(), StringValidator);
-Validator.has({ nest: { name: rule.string() } }, StringValidator);
+Validator.has({ name: rule.string(), age: rule.int() }, StringValidator);
 ```
 
-## Next steps
+The first line checks a single validator. The second walks every field in the table, plus their nested child rules.
 
-- [schema](./schema) (partial / pick / extend)
-- [Validator list](./builtins) (pick `rule.xxx()` by task)
-- [Query string](/en/web/query) / [Request body](/en/web/body) (chains on routes)
+## Try it on a route
+
+Mount pagination defaults and an optional search term on query. Confirm the project already has `src/web.ts` and `routers('./src/routers')`. Create `src/routers/search.router.ts`:
+
+```typescript
+// src/routers/search.router.ts
+import { rule } from '@aomex/common';
+import { query, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/search', { // [!code focus:11]
+  mount: [
+    query({
+      page: rule.int().min(1).default(1),
+      q: rule.string().trim().optional(),
+    }),
+  ],
+  action: async (ctx) => {
+    ctx.send({ page: ctx.query.page, q: ctx.query.q });
+  },
+});
+```
+
+After the service is running, send:
+
+```bash
+curl -s 'http://localhost:3000/search'
+curl -s 'http://localhost:3000/search?page=2&q=ada'
+```
+
+The first request should show `page` as `1` and `q` omitted. The second should show `page` as `2` and `q` as `'ada'`. `page=0` returns 422. `partial` / `pick` / `extend` are on [schema](./schema). Mounting chained rules on body / query is on [Request body](/en/web/body) and [Query string](/en/web/query).

@@ -4,35 +4,39 @@ outline: deep
 
 # rule.email()
 
-Validates **email-shaped strings**: registration, notification recipients, invites (format only—not mailbox existence).
+Register accounts, notification recipients, and invite mail should be strings in email form. `rule.email()` only checks format. It does not look up whether the mailbox exists or can receive mail. After a pass the type is `string`. OpenAPI usually marks it as `format: email`.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+Schemas are on [schema](../schema). Optional fields and defaults are on [Common chains](../chain). After mounting on [Request body](/en/web/body), a bad format usually makes the route return **422**.
+
+For “must be an email”, use this factory. Do not hand-roll an email regex with `rule.string().match(...)`.
+
+Paste this into `src/schemas/register.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const registerSchema = schema({
-  email: rule.email().required(), // [!code highlight]
+export const registerBody = schema({
+  email: rule.email(), // [!code highlight]
+  password: rule.string().length({ min: 8 }),
 });
-// { email: 'ada@example.com' } → pass; 'ada@' → fail
 ```
 
-- Infers as `string`; OpenAPI often marks `format: email`.
-- No dedicated trim/length chain—handle via [Common chains](../chain) `transform` or in the action.
+- `{ email: 'ada@example.com' }` → pass
+- `{ email: 'ada@' }` or `'not-email'` → 422
 
-Use this factory for any “must be email” field; do not fake it with `string().match`. Login “email or employee id” fits [anyOf](./any-of).
+Whether mail can be sent, and whether a verification code is required, belong in the action / service layer. When a login name can be either an email or an employee id, combine with [anyOf](./any-of).
 
-### match(pattern: RegExp)
+## match(pattern: RegExp)
 
-**When to use:** corporate signup domain-only, beta allowlist suffixes (after base email format passes).
+After the email format already passes, add a regex. Use it when company signup only allows a company domain, or a beta only allows a given suffix.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.email().match(/@acme\.com$/i);
-// 'ada@acme.com' → pass; 'ada@gmail.com' → format ok, match fails
 ```
 
-`match` adds format constraints only—it does not replace “verification email sent” logic in your app.
+- `'ada@acme.com'` → pass, type still string
+- `'ada@gmail.com'` → email format passes, but match fails → 422
 
-For shared chains see [Common chains](../chain); see also [string](./string), [url](./url), [anyOf](./any-of).
+The only public factory-specific method on this rule is `match()`. Trimming and length limits belong on common chains or in the business layer.

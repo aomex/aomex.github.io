@@ -4,84 +4,139 @@ outline: deep
 
 # Scalar UI
 
-[Scalar](https://github.com/scalar/scalar) ベースの API ドキュメントページです。読みやすさはモダンで、ページ内試行もできます。契約は落盤した `openapi.json` / yaml、または実行時 `generateOpenapi`。 [Swagger UI](/ja/openapi/swagger-ui) / [Redoc UI](/ja/openapi/redoc-ui) と併存可ですが、**`uriPrefix` の衝突**に注意（デフォルト `/scalar`）。
+[Scalar](https://github.com/scalar/scalar) は API ドキュメントページです。閲覧画面は新しく、ページ内で試せます。読むのは OpenAPI の契約で、出所は書き出した `openapi.json` / YAML、または実行時の `generateOpenapi` です。
 
-UI の雰囲気：[公式デモ](https://galaxy.scalar.com/)。契約の出所：[OpenAPI の生成](/ja/openapi/)。
+先に画面を見たいときは [公式デモ](https://galaxy.scalar.com/) を開き、製品紹介は [Scalar のドキュメント](https://docs.scalar.com/) を見てください。契約の出所は [OpenAPI を生成](/ja/openapi/) です。[Swagger UI](/ja/openapi/swagger-ui) / [Redoc UI](/ja/openapi/redoc-ui) と同じサイトに共存でき、`uriPrefix` はぶつけないでください（既定は `/scalar`）。
+
+掛けたあと、手元で `/scalar`（または設定した接頭辞）を開くとインターフェース文書が見え、ページが契約を取れているか確認できます。まだ起動できるプロジェクトがないときは、先に [クイックインストール](/ja/starting/installation) を進めてください。まだ OpenAPI を生成していないなら、先に [OpenAPI を生成](/ja/openapi/) を済ませてください。動的生成のとき、Web 入口は `app` を `export` し、`import.meta.main` で `app.listen()` を包みます。スキャフォールドの既定は Scalar で、パスにはよくランダムな文字列が付きます。
+
+## Scalar を入れる
+
+**プロジェクト根**で実行します：
 
 ```bash
 pnpm add @aomex/scalar-ui
 ```
 
-`WebApp.mount` に `scalarUI` を載せ、`/scalar`（または設定した prefix）で閲覧します。
+動的生成にはさらに：
 
-## 落盤ファイルか動的 generateOpenapi
-
-**CI 落盤済み**（一般的）：
-
-```typescript
-import { scalarUI } from '@aomex/scalar-ui';
-
-mount: [
-  scalarUI({ openapi: './openapi.json' }), // [!code highlight]
-  routers('./src/routers'),
-],
+```bash
+pnpm add @aomex/openapi-generator
 ```
 
-yaml / yml パスも可。ブラウザ：`/scalar`；同プレフィックス下に `openapi.json` があることが多いです。
+## すでに書き出した契約を使う
 
-**本番ルートと同期**：
+`src/web.ts` を開き、`mount` に `scalarUI` を掛けます：
 
 ```typescript
+// src/web.ts
+import { scalarUI } from '@aomex/scalar-ui';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  mount: [
+    scalarUI({ openapi: './openapi.json' }), // [!code highlight]
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
+```
+
+`.yaml` / `.yml` のパスにも対応します。
+
+起動：
+
+```bash
+pnpm start
+```
+
+ブラウザで [http://localhost:3000/scalar](http://localhost:3000/scalar) を開きます。Scalar のドキュメントページが見え、ページの案内に従って試せるはずです。同じ接頭辞の [http://localhost:3000/scalar/openapi.json](http://localhost:3000/scalar/openapi.json) は、ページが取る規範です。
+
+ファイルがない、またはパスを間違えると、ドキュメントページは開けません。コードだけ変え、もう一度書き出さないと、ページは古い契約のままです。
+
+## 実行時 generateOpenapi
+
+スキャフォールドでより多いやり方は、書き出さず、`openapi` 関数の中で直接生成することです。本番と同じ `app` を渡さなければなりません：
+
+```typescript
+// src/web.ts
 import { scalarUI } from '@aomex/scalar-ui';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/web';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
 
-mount: [ // [!code focus:12]
-  scalarUI({
-    uriPrefix: '/api-docs',
-    openapi: () => { // [!code highlight]
-      return generateOpenapi({
-        routers: './src/routers',
-        app,
-        docs: { openapi: '3.2.1' },
-      });
-    },
-  }),
-  routers('./src/routers'),
-],
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  mount: [ // [!code focus:14]
+    scalarUI({
+      uriPrefix: '/api-docs',
+      openapi: () => {
+        return generateOpenapi({
+          routers: './src/routers',
+          app,
+          docs: {
+            openapi: '3.2.1',
+            info: { title: 'My API', version: '1.0.0' },
+          },
+        });
+      },
+    }),
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
 ```
 
-`scalarUI` は普通の Web ミドルウェアです。`openapi` はパス文字列か Document（非同期可）を返す関数；関数のときは **同じ** `WebApp`（`app`）を渡し、security / envelope が実環境と二重にならないようにします。全站 [envelope](/ja/web/envelope) があるとき、ドキュメントページは自動 `skipEnvelope` されエンベロープで包まれません。
+`pnpm start` のあと [http://localhost:3000/api-docs](http://localhost:3000/api-docs) を開きます。`generateOpenapi` は本番と同じ `app` を渡さなければなりません。でないと、ページ上の認証とエンベロープが実環境と合いません。
 
-## uriPrefix、enable、headTags
+`scalarUI` は普通の Web ミドルウェアです。サイト全体で [レスポンスのエンベロープ](/ja/web/envelope) を開いているとき、ドキュメントページはエンベロープを飛ばします。
 
-| オプション / 書き方 | いつ使う |
-| --- | --- |
-| `openapi: './openapi.json'` / `.yaml` | CI `pnpm aomex openapi` 落盤後 |
-| `openapi: () => generateOpenapi(...)` | 契約をコミットしない；**同じ** `app` |
-| `uriPrefix` | デフォルト `/scalar`；**ランダム文字列**付き paths を推奨 |
-| `enable` | 本番公網で閉じる、token / IP 許可 |
-| `headTags` | ドキュメントページ `<head>` に favicon、追加 meta / link |
+## ドキュメントのアドレスを変える
 
-`/scalar`・`/swagger` はスキャンされやすいです。プレフィックスにランダム一段（例 `/scalar-7c3e9a1f02b48d6e`）を付けるのは当たりにくくするだけで、**`enable` / 内網分離の代わりにはなりません**——[Swagger UI](/ja/openapi/swagger-ui) と同じ発想です。
-
-開発だけ開くとき、`enable` は単に boolean を返せます（オプション自体は関数のまま、`enable: false` と書けません）：
+既定の `/scalar` は推測しやすいです。ランダムな文字列付きのパスに変えるのがおすすめです。ランダムな文字列は認証ではありません。
 
 ```typescript
 scalarUI({
   openapi: './openapi.json',
-  enable: () => {
+  uriPrefix: '/scalar-7c3e9a1f02b48d6e',
+});
+```
+
+変えたあと、新しいアドレスを開きます。Swagger / Redoc と同時に開くときは、三つの接頭辞をすべて分けてください。
+
+## ドキュメントページを公開するかどうか
+
+`enable` は関数でなければならず、`enable: false` とは書けません。`false` を返すとドキュメントページは描画しません。
+
+開発環境だけで開く：
+
+```typescript
+scalarUI({
+  openapi: './openapi.json',
+  enable: () => { // [!code highlight]
     return process.env.ENABLE_API_DOCS === '1';
   },
 });
 ```
 
-リクエスト単位の門：
+リクエスト単位で門を付ける：
 
 ```typescript
 scalarUI({
   openapi: './openapi.json',
-  uriPrefix: '/scalar-7c3e9a1f02b48d6e', // [!code highlight]
+  uriPrefix: '/scalar-7c3e9a1f02b48d6e',
   enable: (ctx) => { // [!code highlight]
     const ipOk = ctx!.request.ip === '127.0.0.1';
     const tokenOk =
@@ -91,7 +146,7 @@ scalarUI({
 });
 ```
 
-favicon など：
+## ドキュメントページにアイコンを付ける
 
 ```typescript
 scalarUI({
@@ -109,18 +164,10 @@ scalarUI({
 });
 ```
 
-載せる位置：業務 API prefix と衝突させない；`swaggerUI` / `redocUI` と同時なら三つの `uriPrefix` をすべて分ける（ランダム文字列推奨）。
+`selfClosing` の既定は `true` です。
 
 ::: warning
-公網にドキュメント UI を晒すのは API 地図と試行能力を一緒に渡すことです。ランダム prefix + `enable` / ネットワーク分離を併用してください。
+公開網にドキュメント UI をむき出しにすると、API の地図と試す入口を一緒に渡すのと同じです。推測しにくい接頭辞と、`enable` またはネットワーク隔離を同時に使ってください。
 :::
 
-動的 `openapi` で `app` が本番と違うと、ページの認証・エンベロープ形状が連携とズレます。静的ファイル運用ではルート変更後に [OpenAPI の生成](/ja/openapi/) で再落盤してください。
-
-Swagger / Redoc との比較・併存は [ドキュメント UI の選び方](/ja/openapi/choose-ui)。
-
-## 関連
-
-- [ドキュメント UI の選び方](/ja/openapi/choose-ui)
-- [Swagger UI](/ja/openapi/swagger-ui) · [Redoc UI](/ja/openapi/redoc-ui)
-- [OpenAPI の生成](/ja/openapi/)
+選び方と3つの対照は [ドキュメント UI の選び方](/ja/openapi/choose-ui) を見てください。

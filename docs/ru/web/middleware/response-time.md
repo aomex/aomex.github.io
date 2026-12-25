@@ -4,56 +4,83 @@ outline: deep
 
 # Время ответа
 
-Пишет в заголовок каждого ответа длительность обработки на сервере (например X-Response-Time) — для браузера, шлюза, интеграционных тестов. Без настроек: повесили и работает.
+Когда разбираете, «не тормозит ли этот интерфейс», проще всего смотреть **что несёт сам этот ответ**. `responseTime()` из `@aomex/response-time` пишет в заголовок каждого HTTP-ответа время обработки на сервере. Имя заголовка — `X-Response-Time`, значение вроде `12.345ms`. Панель Network в браузере, шлюз и тесты API читают его напрямую.
+
+Опций нет: нужен этот заголовок — вешаете, не нужен — не вешаете. Он **не пишет файл лога**. Чтобы собирать длительность в лог-платформу и ставить алерты по маршруту, берите `duration` из [HTTP access log](/ru/web/middleware/access-log). Заголовок — для того, кто смотрит этот один запрос; логи — для агрегации потом. У вас уже есть работающее [Web-приложение](/ru/web/). Middleware живёт в массиве `mount` в `src/web.ts`; чем ближе к началу, тем раньше запрос доходит. Если это ново, сначала [Middleware](/ru/core/middleware).
+
+В корне проекта выполните:
 
 ```bash
 pnpm add @aomex/response-time
 ```
 
-## Рядом с access log
+## Повесьте — и в curl видно длительность
 
-`responseTime()` без конфигурации. Ставят рядом с access log: после запроса время попадает в заголовок ответа. Дополняет Nginx `access_log` / [httpAccessLog](/ru/web/middleware/access-log) duration (заголовок — клиент/шлюз, лог — агрегация на платформе). В проде access log чаще на edge; плагин решает только «нужен ли duration в заголовке».
+У `responseTime()` нет опций; при вызове не передавайте объект. Поставьте его перед `routers`, рядом с access log: тогда и успешные, и ошибочные ответы получат заголовок. Если access log ещё не установлен, можно сначала повесить только `responseTime()` и `routers`.
 
 ```typescript
+// src/web.ts
 import { responseTime } from '@aomex/response-time';
-import { httpAccessLog } from '@aomex/access-log';
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ru-RU' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:5]
-    responseTime(), // [!code highlight]
-    httpAccessLog(),
+  mount: [
+    responseTime(), // [!code focus:2]
     routers('./src/routers'),
   ],
 });
+
+app.listen(3000);
 ```
 
-Используется process.hrtime; в заголовке часто вида 12.345ms. Попадает и на ошибочные ответы; в error path может сливаться в HttpError.headers.
+Если вы уже повесили `httpAccessLog()` по странице [HTTP access log](/ru/web/middleware/access-log), поставьте заголовок длительности рядом:
 
-Обычный WebMiddleware, бизнес-тип ctx не меняет. Смотрите заголовки в Network, в action писать руками не нужно.
+```typescript
+import { httpAccessLog } from '@aomex/access-log';
+import { responseTime } from '@aomex/response-time';
 
-## Заголовок vs access log
+mount: [ // [!code focus:5]
+  responseTime(),
+  httpAccessLog(),
+  routers('./src/routers'),
+],
+```
 
-| Вывод | Кому | Заметка |
+В корне проекта выполните `pnpm start`, затем:
+
+```bash
+curl -i http://localhost:3000/users
+```
+
+При успехе в заголовках ответа есть строка (регистр не важен, число каждый раз другое):
+
+```http
+X-Response-Time: 3.421ms
+```
+
+Откройте тот же адрес в браузере, в Network кликните этот запрос — заголовок тоже виден. Нарочно дерните API, который отдаёт 400: заголовок всё равно должен появиться. В business action этот заголовок не нужен и писать его вручную не надо.
+
+`responseTime()` не добавляет поля на `ctx`.
+
+Если повесить **после** `routers`, маршрут уже отправил ответ, заголовок не допишется, и в `curl -i` не будет `X-Response-Time`.
+
+## Какой отрезок меряет это число
+
+`X-Response-Time` меряет: **с момента, когда запрос вошёл в этот middleware, до момента, когда фреймворк готов отдать ответ**. Удобно сравнивать, «сколько этот вызов провёл в Node до и после правки маршрута».
+
+Это **не** полное время пользователя от клика до картинки. Впереди ещё DNS, TLS, очередь на шлюзе, скачивание body. Если в заголовке `5ms`, а пользователь ждал 2 секунды, медленное место может быть вовсе не в этом процессе Node. Весь путь смотрите через [трассировку](/ru/core/async-trace).
+
+Если публичный API не должен показывать вызывающей стороне серверную длительность, снимите `X-Response-Time` на Nginx / шлюзе. Во внутренней сети и у своего фронта обычно можно оставить. Когда есть только заголовок и ничего не пишется на диск, в пик всё равно придётся смотреть длительность в access log или логах шлюза: каждый заголовок ответа сохранить нельзя.
+
+| Что видно | Для кого | Без этого |
 | --- | --- | --- |
-| `X-Response-Time` | Браузер, API gateway, тесты | Одинаково на всех роутах |
-| `duration` в access log | Платформа логов, алерты, по роутам | См. [HTTP access log](/ru/web/middleware/access-log) |
+| Заголовок ответа `X-Response-Time` | Браузер, шлюз, проверки в тестах | Остаётся лог или секундомер |
+| Длительность в access log | Лог-платформа, агрегация по маршруту | См. [HTTP access log](/ru/web/middleware/access-log) |
 
-Таблицы опций нет: **нужен заголовок — включите, нет — не вешайте.** Обычно перед routers, рядом с access log.
+В проде часто включают вместе с `httpAccessLog()`; access log по-прежнему смотрят в первую очередь на шлюзе. Если локально смотрите только логи терминала, можно оставить один access log; чтобы видеть длительность в Network, повесьте этот middleware.
 
-| Среда | Рекомендация |
-| --- | --- |
-| Прод | Часто вместе с `httpAccessLog()` |
-| Локально | Только console tail — можно оставить один access log |
-
-X-Response-Time — не полное end-to-end: перед ним шлюз, TLS, очередь клиента. Для публичного API заголовок можно снять на edge; для внутреннего/своего фронта обычно ок. Только responseTime без логов — в пике смотрите duration в агрегации логов ([HTTP access log](/ru/web/middleware/access-log)).
-
-## Дальше
-
-- Access log: [HTTP access log](/ru/web/middleware/access-log)
-- Распределённый трейсинг: [async-trace](/ru/core/async-trace)
-- [middleware](/ru/core/middleware)
+Опций вроде «порог» или «доля выборки» нет. Если на медленных запросах нужна дополнительная трассировка, используйте трассировку или свой middleware.

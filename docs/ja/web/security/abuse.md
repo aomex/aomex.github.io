@@ -2,34 +2,47 @@
 outline: deep
 ---
 
-# 不正利用対策
+# 濫用防護
 
-ディレクトリ走査、ハニーポット接触、短時間の大量 404、偽 token でのログアウト試行——これらは「普通の超過」ではなく境界を探っていることが多い。`@aomex/abuse` は戦略ごとに**数え**、上限で **IP を封鎖**する（またはコールバックであなたがアカウントを封じる）。[リクエスト制限](/ja/web/security/rate-limit) と補完関係：制限は突発 QPS を抑え、不正利用は偵察と業務側からの通報を拾う。
+誰かがディレクトリをスキャンする、わざと置いた囮パスに触れる、短時間に大量の 404 を出す、偽の token でログアウトを繰り返し試す。これらは境界を探っていることが多いです。`@aomex/abuse` はストラテジーごとに数え、回数が満杯になったら IP を封じるか、コールバックでアカウントを封じてもらいます。
 
-カウントと封鎖状態は `@aomex/cache` のアダプタ上（memory / Redis など）。複数インスタンスで共有するなら Redis。`ctx.request.ip` に依存するので、本番では `proxyIP: { mode: 'detect' }`（または固定の信頼チェーン）を付ける。そうしないと全站がリバースプロキシの IP だけに見えることがある。
+[リクエスト制限](/ja/web/security/rate-limit) と補完関係です。制限が止めるのは急なリクエスト回数。濫用が止めるのは探りと、業務コードが能動的に報告する悪意ある振る舞いです。このページは HTTP だけを扱います。WebSocket 上のイベント用ハニーポットは [濫用防護（WebSocket）](/ja/websocket/abuse) を見てください。
+
+カウントと封鎖状態は共有の [`Caching`](/ja/core/cache) に置きます。複数インスタンスで封鎖を共有するときは、組み合わせの根を Redis に変えます。封鎖は `ctx.request.ip` で誰かを認定するので、本番では [proxyIP](/ja/web/#proxyip) をきちんと設定する必要があります。そうしないと、サイト全体がリバースプロキシの IP だけを見ることがあります。本機のデバッグは `{ mode: 'detect' }` でよいです。スキャフォールドはたいてい `src/services/cache.service.ts` から `cache` をエクスポートしています。まだ無ければ先に [キャッシュ](/ja/core/cache) に沿って作ります。時間は `'1 hour'`、`'1 day'`、またはミリ秒数で書けます。[キャッシュ：時間 DurationInput](/ja/core/cache#時間-durationinput) を見てください。HTTP サービスがまだ起動していないときは、先に [Web アプリの入口](/ja/web/) を見てください。
+
+## パッケージを入れる
+
+プロジェクトのルートで実行します：
 
 ```bash
 pnpm add @aomex/abuse
-# 还需已有的 @aomex/cache（及生产用的 Redis 适配器）
 ```
 
-## 作成して `.web()` を載せる
+キャッシュのパッケージがまだ無ければ：
 
-`new Abuse(...)` が返すのは**サービス**（`ipAbuse` / `blockIP` などの API がある）。mount にそのまま入れられるミドルウェアではない。HTTP 側は `.web()` を `WebApp.mount` に載せる。業務コードでは同じ `abuse` インスタンスの API を呼び続ける——**`ctx` には載らない**。
+```bash
+pnpm add @aomex/cache
+```
 
-次の設定はよく使う 2 戦略を先に載せる：`http-honeypot` ハニーポットパス（触ったらすぐ封鎖）と `http-error` エラー状態コード累計（短時間で 401 / 404 が溜まってから封鎖）。
+複数インスタンスで封鎖を共有するときに Redis アダプタを入れます。[キャッシュ](/ja/core/cache) を見てください。
+
+## 先にサービスを作り、それから `.web()` を載せる
+
+`new Abuse(...)` で得られるのはサービスです。上に `ipAbuse`、`blockIP` などのメソッドがありますが、そのまま `mount` には入れられません。HTTP 側ではさらに `abuse.web()` を呼び、ミドルウェアを得て `WebApp` の `mount` に載せ、`routers` の前に置きます。
+
+業務コードでは同じ `abuse` インスタンスのメソッドを呼び続けます。`ctx` には現れないので、必要なときはサービスファイルから `import` します。
+
+インスタンスは `src/services/abuse.service.ts` に置くのがおすすめです（無ければ新しく作ります）。`src/web.ts` は載せるだけにします。先に、いちばんよくある HTTP ストラテジーを 2 本設定します：
+
+- `http-honeypot`：ハニーポットのパス。普通のユーザーは `/.env`、`/wp-admin` のようなアドレスに来ません。スキャンされたら IP ごとに数え、満杯で封鎖
+- `http-error`：エラーステータスの累計。短時間に大量の 401 / 404 が出たときだけ封鎖
 
 ```typescript
+// src/services/abuse.service.ts
 import { Abuse } from '@aomex/abuse';
-import { Caching } from '@aomex/cache';
-import { CacheMemoryAdapter } from '@aomex/cache/memory';
-import { routers, WebApp } from '@aomex/web';
-import { logger } from '@/services/logger.service';
+import { cache } from '@/services/cache.service';
 
-const cache = new Caching(new CacheMemoryAdapter());
-
-const abuse = new Abuse({
-  // [!code focus:18]
+export const abuse = new Abuse({ // [!code focus:19]
   store: cache,
   strategies: [
     {
@@ -48,29 +61,136 @@ const abuse = new Abuse({
     },
   ],
 });
+```
+
+```typescript
+// src/web.ts
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+import { abuse } from '@/services/abuse.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
-  mount: [abuse.web(), routers('./src/routers')], // [!code highlight]
+  mount: [ // [!code focus:5]
+    abuse.web(),
+    routers('./src/routers'),
+  ],
+});
+
+app.listen(3000);
+```
+
+`limit: 1` は、このハニーポットのストラテジーが 1 回ヒットしたら封鎖する、という意味です。起動後にアクセスします：
+
+```bash
+curl -i http://localhost:3000/.env
+```
+
+**403** が見えるはずです。同じクライアントでもともと存在する API にアクセスしても、やはり **403** のはずです。この IP はすでに封じられているからです。`http-error` は応答が終わったあとに数えます。上限に届いたその回は、もとの 401 / 404 を返し、次のリクエストから封鎖で 403 になります。
+
+memory アダプタのデータはプロセスのメモリにあり、再起動で消えます。複数レプリカがそれぞれ memory なら、封鎖は本機だけで効きます。
+
+`window`、`blockFor` は、その IP がこのストラテジーに初めてヒットした時点から数えます。窓が終わるとカウントはゼロになり、また積み直せます。
+
+`.web()` は `routers` の前に載せ、ヘルスチェックのパスは後述の `bypass` で通す必要があります。そうしないと、ロードバランサの探活が 404 の累計に入り、探活 IP を封じてインスタンスが外されることがあります。
+
+## store
+
+カウントと封鎖状態をどこに置くか。必ず [`Caching`](/ja/core/cache) の 1 つです。
+
+```typescript
+export const abuse = new Abuse({
+  store: cache, // [!code highlight]
+  strategies: [
+    {
+      strategy: 'http-honeypot',
+      paths: ['/.env'],
+      limit: 1,
+      window: '1 hour',
+      blockFor: '1 day',
+    },
+  ],
 });
 ```
 
-ローカル / 単体テストは memory。本番の複数レプリカは `store` を Redis アダプタに替える。そうしないと封鎖は自機だけ。`window` / `blockFor` などの長さはミリ秒または読みやすい文字列（`'1 hour'`、`'30m'`）。[キャッシュ](/ja/core/cache#期間-durationinput) と同じ `DurationInput`。
+`store` を渡し忘れると TypeScript がエラーにします。本番の複数レプリカなのに memory のままだと、「この台は 403、あの台はまだアクセスできる」が見えます。
 
-リクエスト到来時：既に封鎖済み IP → 既定 **403**。ハニーポットに当たり上限 → その場で封鎖して 403。`http-error` は応答後に数える——**当たった当回は元の状態コードのまま**。次のリクエストから封鎖で 403。
+## strategies
 
-WebSocket 側は同じ `abuse` に `.socket()`（イベントハニーポットなど）。[不正利用対策（WebSocket）](/ja/websocket/abuse) を参照。本ページでは繰り返さない。
+どんな濫用ルールがあるかを宣言します。複数を同時に設定できます。各本は `strategy` フィールドで種類を分けます。このページで使う HTTP 関連の種類：
 
-## ハニーポットパス（`http-honeypot`）
+| `strategy` | 誰が引き起こすか | 満杯のあと |
+| --- | --- | --- |
+| `http-honeypot` | `.web()` がリクエストパスで照合 | IP を封じる |
+| `http-error` | `.web()` が応答ステータスで累計 | IP を封じる |
+| `ip-abuse` | 業務で `ipAbuse` を呼ぶ | IP を封じる |
+| `user-abuse` | 業務で `userAbuse` を呼ぶ | `onBanUser` だけ呼び、IP は自動では封じない |
 
-戦略名は **`http-honeypot`**。`.web()` だけでリクエストを照合して数える。通常ユーザーが踏まないパスをわざと置く（`/.env`、`/wp-admin/**` など）。誰かが掃くと IP ごとに数え、上限で封鎖。パス文字列は完全一致と単純 glob。正規表現も可。正規表現は `pathname + search` を見るので、変な query 付きの偵察を拾いやすい。`methods` は任意。未指定ならメソッドは問わない。
+`.web()` は WebSocket のストラテジーを走らせません。以降は種類ごとに書き方を教えます。
+
+`strategies` は空配列でもよいです。このとき `.web()` は、IP がすでに手動で封じられているかは調べますが、ハニーポットやエラーコードの自動累計はしません。
+
+## onBlockIP
+
+IP がちょうど封じられたときに呼びます。ストラテジーが上限に届く、`ipAbuse` が満杯になる、または手動で `blockIP` する、はどれもこのコールバックに入ります。監査ログを出すのに向いています。渡さないとき、封鎖はいつもどおり効き、追加のログが無いだけです。
+
+| 引数 | 意味 |
+| --- | --- |
+| `ip` | 封じられた IP |
+| `reason` | HTTP 側でよくあるのは `'http-honeypot'`、`'http-error'`、`'ip-abuse'`、`'manual'` |
+| `detail.count` / `detail.limit` | その時点のカウントと上限。手動の `blockIP` ではどちらも `1` |
+| `detail.blockFor` | 封鎖時間。単位はミリ秒 |
+
+```typescript
+// src/services/abuse.service.ts
+import { Abuse } from '@aomex/abuse';
+import { cache } from '@/services/cache.service';
+import { logger } from '@/services/logger.service';
+
+export const abuse = new Abuse({
+  store: cache,
+  strategies: [
+    {
+      strategy: 'http-honeypot',
+      paths: ['/.env'],
+      limit: 1,
+      window: '1 hour',
+      blockFor: '1 day',
+    },
+  ],
+  onBlockIP: async (ip, reason, detail) => { // [!code focus:3]
+    logger.warn({ ip, reason, ...detail }, 'abuse.block');
+  },
+});
+```
+
+ハニーポットにアクセスして封じられたあと、ログに `abuse.block` が出るはずです。すでに封鎖中の IP にまた `blockIP` すると飛ばします。残り時間は更新せず、コールバックも再び呼びません。
+
+## onBanUser
+
+あるユーザーがある `user-abuse` ストラテジーで回数が満杯になったときに呼びます。パッケージ内ではユーザー庫は書きません。アカウントの封鎖、セッションの切断は、コールバックの中で自分で行います。
+
+`strategies` に `user-abuse` が 1 本でもあるなら、`onBanUser` を渡す必要があります。さもなければインスタンス作成時に投げます。`user-abuse` が無いときは渡さなくてよいです。具体的な書き方は後述の「業務からの報告：アカウント単位」を見てください。
+
+## ハニーポットのパス：http-honeypot
+
+普通のユーザーが来ないパスをわざと置きます。リクエストが当たったら IP ごとに数え、満杯で封鎖します。`.web()` の中だけで効きます。
+
+| フィールド | 必須 | 何をするか |
+| --- | --- | --- |
+| `strategy` | はい | 固定で `'http-honeypot'` と書く |
+| `paths` | はい | ハニーポットのパス。空にはできない |
+| `methods` | いいえ | これらの HTTP メソッドだけ数える。設定しなければメソッドは問わない |
+| `limit` | はい | 窓内の累計上限。正の整数 |
+| `window` | はい | カウント窓。正の時間 |
+| `blockFor` | はい | 上限に達したあと IP をどれだけ封じるか。正の時間 |
 
 ```typescript
 {
   strategy: 'http-honeypot',
-  paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/],
+  paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/], // [!code highlight]
   methods: ['GET'],
   limit: 1,
   window: '1 hour',
@@ -78,42 +198,65 @@ WebSocket 側は同じ `abuse` に `.socket()`（イベントハニーポット�
 }
 ```
 
-書き方の対照：
+`paths` には正確な文字列、簡単な glob、または正規表現を書けます：
 
-| 書き方                   | マッチ範囲                                                                                                                    |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| 正確な文字列（`*` なし） | pathname 全体が完全一致。`'/.env'` は `'/.env.local'` に当たらない                                                            |
-| `*`                      | **単一セグメント内**の任意文字。**`/` は跨がない**。`'/wp-*.php'` は `/wp-login.php` に当たり、`/wp/admin.php` には当たらない |
-| `**`                     | **複数セグメントを跨げる**。`'/a/**/c'` は `/a/b/d/c` に当たり、`/a/c` には当たらない（間に少なくとも 1 段）                  |
-| 末尾 `/**`               | ディレクトリ自身 + 任意の深い子パス。`'/.git/**'` は `/.git`、`/.git/config` に当たり、`/.github` は誤爆しない                |
-| `RegExp`                 | `pathname + search` を検査。例：`/^\/admin\?.*dump=/`                                                                         |
+| 書き方 | マッチ範囲 |
+| --- | --- |
+| 正確な文字列（`*` が無い） | パス全体が完全一致。`'/.env'` は `'/.env.local'` にヒットしない |
+| `*` | 一段の中の任意文字。`/` は跨がない。`'/wp-*.php'` は `/wp-login.php` にヒットし、`/wp/admin.php` にはヒットしない |
+| `**` | 複数段を跨げる。`'/a/**/c'` は `/a/b/d/c` にヒットし、`/a/c` にはヒットしない |
+| 末尾の `/**` | ディレクトリ自身と、任意の深さの子パス。`'/.git/**'` は `/.git`、`/.git/config` にヒットし、`/.github` は誤って止めない |
+| 正規表現 | 「パス + クエリ文字列」で試す。例えば `/^\/admin\?.*dump=/` |
 
-glob は pathname だけ。query は影響しない。query も見たいときは正規表現。`paths` は空にできない。作成時に検証する。波括弧などの拡張構文はなく、リテラルとしてマッチする。
+glob はパスだけを見、クエリ文字列は影響しません。クエリ文字列まで判定するときは正規表現を使います。波括弧は拡張構文ではなく、リテラルとしてマッチします。`paths` が空だと、インスタンス作成時に投げます。
 
-## エラー状態コードの累計
+GET だけ数えたいときは `methods: ['GET']` を足します。`methods` を設定しないと、ハニーポットのパスへの POST も数えます。
 
-短時間に大量の 404 / 401 は、インターフェース走査や資格情報の当たりが多い。`http-error` を使う：同一戦略内の複数 `statusCodes` は**混ぜて累計**。さらに `paths` / `methods` で絞れる。未指定なら全站その状態コードを数える。
+実在する業務パスをハニーポットに書く（例えば `'/admin'`）と、管理者が管理画面を開いただけで封じられます。`limit` に 0 や小数を書くと、作成時に投げます。
+
+## エラーステータスで累計する：http-error
+
+短時間に大量の 404 / 401 が出るのは、API をスキャンしているか、資格情報を総当たりしていることが多いです。同じストラテジー内の複数の `statusCodes` はまとめて累計します。`.web()` の中で、かつ応答が終わったあとだけ数えます。
+
+| フィールド | 必須 | 何をするか |
+| --- | --- | --- |
+| `strategy` | はい | 固定で `'http-error'` と書く |
+| `statusCodes` | はい | 数えるステータス。空にはできない |
+| `paths` | いいえ | これらのパスだけ数える。書き方はハニーポットと同じ。設定しなければサイト全体のそのステータスを数える |
+| `methods` | いいえ | これらのメソッドだけ数える。設定しなければ問わない |
+| `limit` / `window` / `blockFor` | はい | ハニーポットと同じ |
 
 ```typescript
 {
   strategy: 'http-error',
-  statusCodes: [404],
+  statusCodes: [404], // [!code highlight]
   paths: ['/api/**'],
+  methods: ['GET', 'POST'],
   limit: 50,
   window: '15 minutes',
   blockFor: '2 hours',
 }
 ```
 
-API 走査を止めるのに向く。ログイン上の 401 も厳しくしたいなら、`paths` 付きの戦略を別に載せる。全站 404 と同じ桶に混ぜない。
+API のスキャンを止めるのに向いています。ログイン API の 401 も厳しく見たいなら、`paths: ['/auth/login']` 付きのストラテジーを別に書き、サイト全体の 404 と同じ `statusCodes` 配列に混ぜて足さないでください。
 
-## 業務通報：偽 token の試行
+`limit` を一時的に `3` にし、存在しない `/api/...` アドレスを 3 つ連続でリクエストします。最初の 3 回はまだ 404、4 回目から同じ IP は **403** になるはずです。
 
-応答自体は成功（例：logout は token の有無に関わらず 204）でも、IP 単位で「怪しい試行」を数えたいときは `ip-abuse` + ルート内呼び出し。`reason` は文字列でよい。戦略で宣言した値と一致させる。未知の reason は実行時にエラー。同じ reason は 1 戦略だけ。
+サイト全体で 401 と 404 を同じ本に入れ、かつ `limit` が小さいと、ユーザーがパスワードを 1 回間違え、無効なリンクをいくつか開いただけで封じられることがあります。`statusCodes` を空配列にすると、作成時に投げます。
+
+## 業務からの報告：偽 token の探り（ip-abuse）
+
+ある API は成功でも失敗でも同じステータスを返します。例えばログアウト：token があっても無くても 204。このとき HTTP ステータスは助けにならず、業務で「今回は怪しい」と能動的に報告する必要があります。`ip-abuse` ストラテジーを使い、ルートで `abuse.ipAbuse` を呼びます。
+
+`reason` はバケット名で、文字列で足ります。ストラテジーで宣言したものと一致する必要があります。設定していない `reason` を書くと、実行時に投げます。同じ `reason` にはストラテジーを 1 本だけ設定できます。
 
 ```typescript
-const abuse = new Abuse({
-  store,
+// src/services/abuse.service.ts
+import { Abuse } from '@aomex/abuse';
+import { cache } from '@/services/cache.service';
+
+export const abuse = new Abuse({
+  store: cache,
   strategies: [
     {
       strategy: 'ip-abuse',
@@ -124,19 +267,30 @@ const abuse = new Abuse({
     },
   ],
 });
+```
+
+```typescript
+// src/routers/auth.router.ts
+import { Router } from '@aomex/web';
+import { abuse } from '@/services/abuse.service';
+
+export const router = new Router();
 
 router.post('/logout', {
   action: async (ctx) => {
-    const hit = await services.user.deleteLoginToken(token);
-    if (!hit) {
-      await abuse.ipAbuse(ctx.request.ip, 'logout-miss'); // [!code highlight]
+    const token = ctx.request.headers['authorization'];
+    const hit = await deleteLoginToken(token);
+    if (!hit) { // [!code focus:3]
+      await abuse.ipAbuse(ctx.request.ip, 'logout-miss');
     }
     ctx.send(204);
   },
 });
 ```
 
-業務 reason が増えたら TypeScript の `enum`（文字列または数値メンバー）でまとめると、魔法文字列の散らばりを防げる。戦略と `ipAbuse` の両方に enum メンバーを渡す。第 2 引数は「戦略に出たメンバー」に絞られ、未設定メンバーや裸の `'logout-miss'` は型で止まる。
+上の `deleteLoginToken` は、プロジェクトで本当にログイン状態を消す関数に置き換えてください。同じ IP が連続 5 回「token が合わないのにログアウトへ進む」あと、6 回目のリクエストは封鎖で 403 になるはずです。報告したその回は、もとの 204 を返します。
+
+`reason` が増えたら、TypeScript の `enum` でまとめ、魔法の文字列が散らばらないようにできます。ストラテジーと `ipAbuse` はどちらも列挙メンバーを渡します。設定していないメンバー、および適当に書いた `'logout-miss'` は型で止まります。
 
 ```typescript
 enum IpAbuseReason {
@@ -144,84 +298,147 @@ enum IpAbuseReason {
   TokenProbe = 'token-probe',
 }
 
-// strategies 里：reason: IpAbuseReason.LogoutMiss
+export const abuse = new Abuse({
+  store: cache,
+  strategies: [
+    {
+      strategy: 'ip-abuse',
+      reason: IpAbuseReason.LogoutMiss,
+      limit: 5,
+      window: '1 hour',
+      blockFor: '6 hours',
+    },
+  ],
+});
+
 await abuse.ipAbuse(ctx.request.ip, IpAbuseReason.LogoutMiss);
 ```
 
-## 業務通報：アカウント次元
+数値の列挙でもよいです。書く前に文字列へまとめるので、`1` と `'1'` は同じバケットに入ります。
 
-アカウント単位の不正利用（クーポン連打、資格情報当たり後のユーザー次元など）は `user-abuse`。パッケージは**ユーザー庫を触らない**——上限では `onBanUser` だけ呼び、あなたがコールバックで DB 更新や session キックをする。どれか 1 つでも `user-abuse` があれば **`onBanUser` は必須**。作成時に検査する。`reason` も文字列または enum。
+## 業務からの報告：アカウント単位（user-abuse）
+
+割引の連打、総当たりのあとの「このユーザーは怪しい」は、ユーザー単位で数えるべきです。`user-abuse` を使います。満杯のあとは `onBanUser` だけ呼び、庫の更新、ログイン状態の切断はあなたが行います。
+
+| フィールド | 必須 | 何をするか |
+| --- | --- | --- |
+| `strategy` | はい | 固定で `'user-abuse'` と書く |
+| `reason` | はい | `userAbuse` の第 2 引数に対応 |
+| `limit` / `window` | はい | ほかのストラテジーと同じ |
+| `banFor` | いいえ | どれだけ封じることを勧めるか。コールバック経由で渡す。パッケージ内ではアカウント封鎖は実行しない |
 
 ```typescript
-const abuse = new Abuse({
-  store,
+// src/services/abuse.service.ts
+import { Abuse } from '@aomex/abuse';
+import { cache } from '@/services/cache.service';
+
+export const abuse = new Abuse({
+  store: cache,
   strategies: [
     {
       strategy: 'user-abuse',
       reason: 'order-probe',
       limit: 10,
       window: '1 day',
-      banFor: '7 days', // 建议封禁时长，经回调传出
+      banFor: '7 days',
     },
   ],
-  // [!code focus:6]
-  onBanUser: async (id, reason, detail) => {
-    await db.user.update({
-      where: { id: Number(id) },
-      data: { bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)) },
+  onBanUser: async (id, reason, detail) => { // [!code focus:7]
+    await banUserInDatabase({
+      userId: Number(id),
+      reason,
+      bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)),
     });
   },
 });
+```
 
+`banUserInDatabase` は自分の書き込み関数に置き換えてください。`detail` には `count`、`limit`、それにミリ秒に換算した `banFor`（ストラテジーで設定していなければ `undefined`）があります。
+
+業務ルートで報告します：
+
+```typescript
 await abuse.userAbuse(userId, 'order-probe');
 ```
 
-enum の書き方は IP と同じ：戦略は `UserAbuseReason.OrderProbe`、通報と `onBanUser` の `reason` はユニオンメンバーに絞られる。数値 enum（`OrderProbe = 1`）も可。保存前に `String(reason)` するので、バケットキーは文字列形。
+`userId` は文字列でも数字でもよいです。同じユーザー、同じ `reason` は、窓の中で `onBanUser` を成功として引き起こせるのは 1 回だけです。コールバックが投げると、今回は封鎖成功とみなさず、窓の中でまた引き起こせるので、書き込みを再試行しやすくします。
 
-`detail` には `count` / `limit`、ミリ秒に解決した `banFor`（戦略未設定なら `undefined`）。同一ユーザー + 同一 reason は窓内で `onBanUser` が成功するのは一度だけ（キャッシュのプレースホルダで並行走査を防ぐ）。コールバックが例外を投げるとプレースホルダが外れ、窓内の再試行が可能になる。
+`enum` を使うと、ストラテジー、`userAbuse`、`onBanUser` の `reason` は、宣言済みのメンバーにまとまります。
 
-## ヘルスチェック迂回と手動封鎖
+`user-abuse` を設定したのに `onBanUser` を忘れると、プロセスがサービスを作る時点で投げます。コールバックでログだけ出して庫を書かないと、ユーザーからは「封じられていない」ように見えます。`userAbuse` に設定していない `reason` を渡すと、実行時に投げます。
 
-プローブパスを封鎖ロジックで止めない：`.web()` に `bypass` を渡す。運用で一時的に IP を封じ / 解くなら `blockIP` / `unblockIP`。照会は `isIPBlocked`。監査ログを残すなら `onBlockIP`——戦略の上限、`ipAbuse` 満額、手動 `blockIP` のどれでもコールバックに入る。
+## `.web()` のオプション
 
-封鎖時の既定は **403**。制限と同じく 429 に揃えたいなら `blockedError` を渡す。
+`abuse.web()` は引数を渡さなくてもよいです。探活を通す、または既定の 403 を変えるときに、オブジェクトを渡します。
+
+### bypass
+
+`true` を返すと、このリクエストは封鎖の検査を飛ばし、ハニーポット / エラーコードの累計もしません。同期で返しても、Promise を返してもよいです。渡さないときは誰も飛ばしません。
 
 ```typescript
-import { logger } from '@/services/logger.service';
-
-const abuse = new Abuse({
-  store,
-  strategies: [/* ... */],
-  onBlockIP: async (ip, reason, detail) => {
-    await logger.withBindings({ ip, reason, ...detail }, async () => {
-      logger.warn('abuse.block');
-    });
+abuse.web({
+  bypass: (ctx) => {
+    return ctx.request.pathname === '/health'; // [!code highlight]
   },
 });
+```
 
-mount: ([
-  // [!code focus:6]
+この層を `src/web.ts` の `mount` に載せ直します。ある IP がすでに封じられたあとでも、`/health` へのアクセスは成功するはずです。ほかのパスへのアクセスはやはり 403 です。
+
+ヘルスチェックを通さないと、探活 IP が 404 の累計で封じられます。`bypass` を広げすぎると、濫用防護は載せていないのと同じです。
+
+### blockedError
+
+IP がすでに封じられているときに投げるエラーで、ステータスと応答内容を変えるために使います。渡さないときは **403** を投げます。
+
+制限と同じく、クライアントに「しばらくしてから再試行」として扱わせたいときは 429 に変えます。独自の JSON が必要なときは `HttpError` を渡します。
+
+```typescript
+import { HttpError } from '@aomex/web';
+
+mount: [
   abuse.web({
-    bypass: (ctx) => {
-      return ctx.request.pathname === '/health';
-    },
-    blockedError: new HttpError(429, 'blocked', { code: 'ABUSE_BLOCKED' }),
+    blockedError: new HttpError(429, 'blocked', { code: 'ABUSE_BLOCKED' }), // [!code highlight]
   }),
   routers('./src/routers'),
 ],
-  await abuse.blockIP('203.0.113.8', '1 day'));
-await abuse.unblockIP('203.0.113.8');
 ```
 
-HTTP 側の `onBlockIP` の `reason` はよく `'http-honeypot' | 'http-error' | 'ip-abuse' | 'manual'`。同じインスタンスに WebSocket イベントハニーポットも載せていれば `'socket-events'` も出る（[不正利用対策（WebSocket）](/ja/websocket/abuse)）。`detail.blockFor` の単位はミリ秒。既に封鎖済みなら再度の `blockIP` はスキップ（TTL を伸ばさず、コールバックも繰り返さない）。
+封じられた IP がまたアクセスすると、ステータスは 403 ではなく 429 になるはずです。サイト全体が [エラー形式](/ja/web/errors) を載せているなら、最終的な JSON の形はやはりその層が決めます。
 
-::: tip
-不正利用の封鎖は「捕まえたらしばらく閉じる」寄り。全站のソフト制限は [リクエスト制限](/ja/web/security/rate-limit) を見る。両方載せてよい：制限を前に置いてスパイクを抑え、不正利用は戦略累計のあとで封鎖。
-:::
+## 手動の封鎖、解除、照会
 
-## 関連
+運用がある IP を一時的に封じたいとき、ストラテジーが上限に届くのを待つ必要はありません。3 つのメソッドは同じ `abuse` インスタンスにあります：
 
-- [リクエスト制限](/ja/web/security/rate-limit)
-- [不正利用対策（WebSocket）](/ja/websocket/abuse)
-- [キャッシュ](/ja/core/cache)（`store` アダプタと `DurationInput`）
-- [CSRF 対策](/ja/web/security/csrf)
+| メソッド | 何をするか |
+| --- | --- |
+| `blockIP(ip, duration)` | 手動で封じる。まだ封じられていなければ書き込み、`onBlockIP` を引き起こす。すでに封じられていれば飛ばす |
+| `unblockIP(ip)` | 封鎖を解除する |
+| `isIPBlocked(ip)` | まだ封鎖中かを照会し、`true` / `false` を返す |
+
+`duration` も `'1 day'` またはミリ秒数で、正である必要があります。
+
+```typescript
+await abuse.blockIP('203.0.113.8', '1 day');
+
+const blocked = await abuse.isIPBlocked('203.0.113.8');
+if (blocked) {
+  await abuse.unblockIP('203.0.113.8');
+}
+```
+
+管理画面のルートでこれらのメソッドを呼べます。手動で封じたあと、その IP が業務 API にアクセスすると 403 のはずです。`unblockIP` のあとは戻るはずです。すでに封じられている IP にまた `blockIP` しても、残り時間は更新されません。
+
+```typescript
+router.post('/admin/abuse/block', {
+  action: async (ctx) => {
+    await abuse.blockIP('203.0.113.8', '1 day'); // [!code highlight]
+    const blocked = await abuse.isIPBlocked('203.0.113.8');
+    ctx.send({ blocked });
+  },
+});
+```
+
+本番では管理画面のルートに管理者の認証を付けてください。[認証](/ja/web/auth/) を見てください。
+
+濫用の封鎖は「掴んだらしばらく閉じる」寄りです。サイト全体のゆるい制限は、やはり [リクエスト制限](/ja/web/security/rate-limit) を見ます。両方同時に載せられます。制限は前段でスパイクを止め、濫用はストラテジーで累計してから封じます。本当の IP は [proxyIP](/ja/web/#proxyip) を見てください。

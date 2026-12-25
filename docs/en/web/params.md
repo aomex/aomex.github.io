@@ -4,23 +4,41 @@ outline: deep
 
 # Path parameters
 
-After a route like `/users/:id` matches, segments land in `ctx.request.params` as **strings**. Use `params()` in `mount` for type and range checks; use clean `ctx.params` in the action. Bad shape → **422**; missing resource → **404**.
+The `42` in `/users/42` is a path parameter: it sits in the URL path and points at “this one” resource. After you write the route as `/users/:id`, the matched segment first appears as a **string** on `ctx.request.params`.
+
+On the route mount, attach `params()` and use [validators](/en/validators/) for type and range checks. After the check passes, business code uses `ctx.params`. An illegal shape returns **422**. A legal shape with no such person in the database is then **404** from you in the action. How to write path templates (`:id`, optional segments, wildcards): [HTTP routes · Path patterns](/en/web/router#path-patterns-rou3). If the server is not up yet, see [Web app entry](/en/web/) and [HTTP routes](/en/web/router). Import `params()` from `@aomex/web` and `rule` from `@aomex/common`. You do not install another package.
+
+## Turn /users/:id into a number
+
+Create `src/routers/user.router.ts` (if the file already exists, append this route):
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
 export const router = new Router();
 
+const users = [
+  { id: 1, name: 'Ada' },
+  { id: 2, name: 'Bob' },
+];
+
+function findUser(id: number) {
+  return users.find((item) => {
+    return item.id === id;
+  });
+}
+
 router.get('/users/:id', { // [!code focus:15]
   mount: [
-    params({ // [!code highlight]
+    params({
       id: rule.int().min(1),
     }),
   ],
   action: async (ctx) => {
     const { id } = ctx.params;
-    const user = await findUser(id);
+    const user = findUser(id);
     if (!user) {
       return ctx.throw(404, 'user not found');
     }
@@ -29,26 +47,74 @@ router.get('/users/:id', { // [!code focus:15]
 });
 ```
 
-`:id` matching any string does not make a valid ID—ranges and UUIDs belong in validators. Wrong shape → **422**; not found → **404**, or monitoring treats typos as missing resources.
+`:id` can match any text segment, but that does not mean it is a legal id. Range and whether it is an integer go to the validator. A bad shape is **422**. A missing person is **404**. Otherwise monitoring will count “the id was written wrong” as “the resource does not exist”.
 
-After `params({ id: rule.int().min(1) })`, `ctx.params.id` is `number`. Template `:userId` must match schema key `userId`. Without `params()`, only strings—`"42"` vs `42` confuses business logic. If the path never matched a route, `params()` does not run—that is 404, not validation 422.
+If you still need `user` after `if (!user)`, write `return ctx.throw(...)`. If you only throw without return, later code may still treat `user` as possibly empty in the types.
 
-`:userId` in the path but `params({ id: ... })` misaligns keys. Do not duplicate `id` in query and prefer query—path/query mismatch breaks cache, auth, and logs.
+After the server starts:
 
-## UUID and multi-segment paths
-
-For public UUID ids use `rule.uuid()` so arbitrary strings are not valid primary keys. Multiple placeholders (`/users/:userId/posts/:postId`) belong in one `params({ ... })` with keys matching the template.
-
-For resources exposed with UUIDs:
-
-```typescript
-params({ id: rule.uuid() }),
+```bash
+curl http://localhost:3000/users/1
+curl http://localhost:3000/users/ab
+curl http://localhost:3000/users/99
 ```
 
+The first returns Ada’s JSON. The second, `ab`, is not an integer, so **422**. The third has a legal shape but is not in the list, so **404**. If you wrote the path as `/user/1` (missing the s), the route never matches, which is also 404, but that is “there is no such route”, and params() does not run.
+
+After you mount `params({ id: rule.int().min(1) })`, `ctx.params.id` is a number. The name in the route template and the schema key must match: if the route writes `:userId`, the schema must write `userId`. Without params(), values stay strings, and `"42"` vs `42` are easy to mix up in comparisons.
+
+::: warning
+Do not also send the id in query and treat query as the source of truth. When path and query disagree, cache, permissions, and logs will not line up.
+:::
+
+## UUID, and several parameters on one path
+
+When public ids are UUIDs, use `rule.uuid()`, so an arbitrary string is not treated as a legal primary key. What a UUID is, and other forms: [rule.uuid()](/en/validators/rules/uuid).
+
+Paste the whole block into `src/routers/user.router.ts` (you can replace the first `/users/:id` on this page):
+
 ```typescript
-router.get('/users/:userId/posts/:postId', { // [!code focus:12]
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { params, Router } from '@aomex/web';
+
+export const router = new Router();
+
+const users = [
+  { id: '550e8400-e29b-41d4-a716-446655440000', name: 'Ada' },
+];
+
+router.get('/users/:id', { // [!code focus:16]
   mount: [
-    params({ // [!code highlight]
+    params({
+      id: rule.uuid(),
+    }),
+  ],
+  action: async (ctx) => {
+    const user = users.find((item) => {
+      return item.id === ctx.params.id;
+    });
+    if (!user) {
+      return ctx.throw(404, 'user not found');
+    }
+    ctx.send(user);
+  },
+});
+```
+
+```bash
+curl http://localhost:3000/users/550e8400-e29b-41d4-a716-446655440000
+curl http://localhost:3000/users/1
+```
+
+The first should return Ada’s JSON. The second, `1`, is not a UUID, so **422**.
+
+When one path has several placeholders, declare every key in the **same** `params({ ... })`. Key names must match the route template:
+
+```typescript
+router.get('/users/:userId/posts/:postId', {
+  mount: [
+    params({
       userId: rule.int().min(1),
       postId: rule.int().min(1),
     }),
@@ -60,9 +126,11 @@ router.get('/users/:userId/posts/:postId', { // [!code focus:12]
 });
 ```
 
-## Reusable param schemas
+Hit `/users/1/posts/9`. Both fields in the response are numbers. `/users/ab/posts/9` is **422**. If you omit one key, that value does not appear on `ctx.params`.
 
-When `:id` repeats across routes, extract the `params` shape to a schema file—same pattern as [body / query reuse](/en/web/body). Change ID rules (int → uuid) in one place.
+## Several routes share one id rule
+
+When `:id` repeats across routes, pull the params shape into a schema file. Reuse works the same way as body / query. Later, changing int to uuid is one schema change.
 
 ```typescript
 // src/schemas/user-id-param.schema.ts
@@ -74,41 +142,49 @@ export const userIdParamSchema = schema({
 ```
 
 ```typescript
-import { params } from '@aomex/web';
+// src/routers/user.router.ts
+import { params, Router } from '@aomex/web';
 import { userIdParamSchema } from '@/schemas/user-id-param.schema';
 
-router.get('/users/:id', { // [!code focus:5]
-  mount: [params(userIdParamSchema)], // [!code highlight]
+export const router = new Router();
+
+router.get('/users/:id', { // [!code focus:6]
+  mount: [params(userIdParamSchema)],
   action: async (ctx) => {
-    ctx.send(await findUser(ctx.params.id));
+    ctx.send({ id: ctx.params.id });
   },
 });
 ```
 
-With `params()` mounted, OpenAPI path parameters get `in: path` and `required` automatically.
+Hit a real UUID, for example `/users/550e8400-e29b-41d4-a716-446655440000`. You should get 200. `/users/1` is 422.
 
-## Optional segments and multi-segment wildcards
+After params() is mounted, generating OpenAPI marks these fields as path parameters, and they are required (if a field writes `optional()`, it is treated as optional).
 
-When the route template uses `:id?` or `:path*`, the match result **may omit that key**. Mark the corresponding schema field `.optional()` (or give a default), or legitimate requests “without this segment” become **422** at validation.
+## What to do when an optional segment has no id
+
+When the route is `:id?` or `:path*`, the match **may not include this key**. The matching field in the schema must be `.optional()` (or have a `default`), otherwise a valid request without that segment becomes 422 during validation.
+
+Append this route to the first demo’s `src/routers/user.router.ts` on this page. Keep `users` and `findUser` in the file:
 
 ```typescript
 router.get('/users/:id?', {
-  // [!code focus:8]
-  mount: [params({ id: rule.int().min(1).optional() })],
+  mount: [params({ id: rule.int().min(1).optional() })], // [!code highlight]
   action: async (ctx) => {
     if (ctx.params.id == null) {
-      ctx.send(await listUsers());
+      ctx.send(users);
       return;
     }
-    ctx.send(await findUser(ctx.params.id));
+    const user = findUser(ctx.params.id);
+    if (!user) {
+      return ctx.throw(404, 'user not found');
+    }
+    ctx.send(user);
   },
 });
 ```
 
-`:path+` requires at least one segment—the field is usually required; `:path*` allows zero segments—use `optional()` on the field as well. How to write templates and static-segment priority: [HTTP routes · Path patterns](/en/web/router#path-patterns-rou3).
+`/users` lists everyone. `/users/1` returns one person. `/users/ab` is still 422.
 
-## Next steps
+`:path+` means at least one segment; the field is usually required. `:path*` allows zero segments; the field also uses `optional()`. How to write path templates, and who wins against a static path: [HTTP routes · Path patterns](/en/web/router#path-patterns-rou3).
 
-- [Query string](/en/web/query)
-- [Request body](/en/web/body)
-- [HTTP routes](/en/web/router): rou3 path templates (optional / wildcard / regex)
+The language of validation failure messages follows [WebApp.language](/en/web/#language). How to declare the success body and 404: [Response constraints](/en/web/response).

@@ -2,72 +2,71 @@
 outline: deep
 ---
 
-# Migration guide overview
+# Migration overview
 
-Moving from Express, Koa, NestJS, Fastify, Hono, Egg, and similar stacks to aomex: **pure business** work—queries, pricing, third-party calls—usually ports as-is. What changes is **how the app starts, how routes register, how input is validated first, and how responses are written**. This page builds the shared mental model; then pick a framework-specific page and code along.
+If the project is written in Express, Koa, NestJS, Fastify, Hono, or Egg, this page helps you move it to aomex. Pure business such as database queries, pricing, and third-party calls can usually move over as-is. What you change is how the app starts, how routes are registered, how input is checked first, and how responses are written out.
 
-::: tip
-You do not need a “stop everything and rewrite the repo” cutover. A common path: scaffold a new project → migrate one read-only endpoint → then auth and write APIs → finally shift traffic. The old service can run alongside for a while.
-:::
+You do not have to take the whole repo down and rewrite it in one go. A common path is to create a new project with the scaffold, migrate one read-only API first, then login and write APIs, then cut traffic over. The old service can stay up for a while. Line-by-line notes for each source framework are in the sub-pages below. If you do not have an aomex project yet, create one with [Quick install](/en/starting/installation) and confirm the browser can open `Hello World`. You need Node.js `>=26.13.0` on this machine, and Docker must be running.
 
-## What you get after migrating
+## Map old names to new names
 
-- **Types follow mount**: after you attach `query()` / `body()` / `params()` on a route, field types narrow in the action; skip the mount and you have no trustworthy `ctx.query`.
-- **Validation and OpenAPI share one source**: the same `rule` set both rejects bad input and feeds [OpenAPI generation](/en/openapi/), so you maintain fewer Swagger decorators or hand-written JSON Schemas.
-- **Web and Console share services**: HTTP, commands, and Cron reuse the [service layer](/en/core/service) and validators—migration scripts do not need a second DI stack.
+When you migrate, do not look for Module, `app.use(express.json())`, and similar old entry points. Start with this table:
 
-## Build these mental models first
+| What you are used to | In aomex | Read more |
+| --- | --- | --- |
+| `app.listen` / `NestFactory` / convention-based boot | `new WebApp({ logger, language, proxyIP, mount })` then `listen` | [Web app entry](/en/web/) |
+| `app.get` / `@Controller` / `router.get` | `new Router()`, then mount with `routers('./src/routers')` | [HTTP routes](/en/web/router) |
+| DTO, handwritten parse, Zod, JSON Schema | `src/schemas/*.schema.ts`, then mount `query()` / `body()` / `params()` | [schema](/en/validators/schema) · [Validators](/en/validators/) |
+| Global `app.use`, Guard, plugins | `WebApp` `mount`, `Router({ mount })`, per-route `mount` | [Middleware](/en/core/middleware) |
+| Inject Service / `ctx.service` | Register with `combineServices`, then `import { services }` in business code | [Service layer](/en/core/service) |
+| `res.json` / `ctx.body =` / `c.json` | Success: `ctx.send`. Business reject: `ctx.throw` | [Response constraints](/en/web/response) |
+| Unified error JSON | `formatError` mounted outside routers | [Error format](/en/web/errors) |
+| Wrap responses as `{ code, data }` | App-level `envelope` | [Response envelope](/en/web/envelope) |
 
-Map concepts from your source framework to aomex so you do not hunt for “Module” or `app.use(express.json())` by habit:
+Words you may be seeing for the first time:
 
-| What you are used to                                    | In aomex                                                                    | Dig deeper                                                              |
-| ------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `app.listen` / `NestFactory` / convention-based boot    | `new WebApp({ logger, language, proxyIP, mount })`                          | [Web app entry](/en/web/)                                               |
-| `app.get` / `@Controller` / `router.get`                | `new Router()` + `routers('./src/routers')`                                 | [HTTP routes](/en/web/router)                                          |
-| DTO, hand-written parse, Zod, class-validator, JSON Schema | `src/schemas/*.schema.ts` + route mount `query()` / `body()` / `params()` | [schema](/en/validators/schema) · [Validators](/en/validators/)         |
-| Global `app.use`, Guard, plugins, Egg middleware list   | `WebApp.mount` / `Router({ mount })` / per-route `mount`                    | [Middleware](/en/core/middleware)                                       |
-| Injected Service / Provider / `ctx.service`             | `combineServices` lazy bag; business code `import { services }`             | [Service layer](/en/core/service)                                       |
-| `res.json` / `ctx.body =` / `c.json` / `reply.send`     | `ctx.send`; business rejection via `ctx.throw`                              | [Response constraints](/en/web/response)                                |
-| Unified error JSON / Exception Filter                   | `formatError` outside routers                                               | [Error format](/en/web/errors)                                          |
-| Response envelope `{ code, data }`                      | App-level `envelope`                                                        | [Response envelope](/en/web/envelope)                                   |
+- **mount**: attach middleware or routes to the app. Items earlier in the array see the request first.
+- **Router**: where a group of HTTP paths is registered. Each domain usually gets one `*.router.ts` file.
+- **action**: the function that actually handles this request.
+- **ctx**: the context for this request. You read parameters and write the response through it.
 
-The same middleware model also mounts on [Console](/en/console/) (commands, Cron, OpenAPI on disk). HTTP is only one stage—after Web is migrated, turning “flush cache / export data” into commanders is often cleaner than another Express script.
+The same middleware can also mount on [Console](/en/console/). After HTTP is migrated, turning “flush cache, export data” into commands is often clearer than keeping a separate script. After a route mounts validation, field types in business code narrow. If you skip the mount, you do not get a trustworthy `ctx.query`. The same rules both reject dirty data and feed [Generate OpenAPI](/en/openapi/).
 
-## Suggested layout
+## How directories are laid out
 
-After scaffolding, migration-related folders look roughly like:
+After the scaffold runs, the directories that matter for a migration look roughly like this:
 
 ```text
 src/
   web.ts                 # WebApp entry (listen)
   cli.ts                 # Console entry (commands / Cron)
-  ws.ts                  # WebSocket entry (if you picked websocket)
-  routers/               # *.router.ts, one Router per file (controllers / route modules)
-  channels/              # *.channel.ts, one Channel per file (when websocket exists)
-  commanders/            # *.cmd.ts, one Commander per file
-  schemas/               # reusable query/body field tables, *.schema.ts
+  ws.ts                  # WebSocket entry (if websocket was selected)
+  routers/               # *.router.ts, one Router per file
+  channels/              # *.channel.ts (if websocket is present)
+  commanders/            # *.cmd.ts
+  schemas/               # reusable query/body field tables
   services/              # *.service.ts + combineServices
-  middleware/            # *.md.ts, then mount
+  middleware/            # *.md.ts, then mount them
   configs/               # environment config
   models/                # *.model.ts (Drizzle / Mongoose)
-  generated/             # Prisma generated client
+  generated/             # Prisma generated output
 ```
 
-| Common place in the old project                         | Suggested landing                                          |
-| ------------------------------------------------------- | ---------------------------------------------------------- |
-| `routes/`, `controllers/`, `*.controller.ts`            | `src/routers/*.router.ts`                                  |
-| DTO / `dto/`, Zod schema, class-validator classes       | `src/schemas/*.schema.ts` (then mount `query` / `body`)    |
-| `services/`, `providers/`                               | `src/services/*.service.ts`                                |
-| Global middleware files                                 | `src/middleware/`, then into `WebApp.mount`               |
-| Middleware list in `config/config.default.js`           | Order of the `mount` array in `web.ts`                     |
+| Common place in the old project | Suggested destination |
+| --- | --- |
+| `routes/`, `controllers/` | `src/routers/*.router.ts` |
+| DTOs, Zod schema, validation classes | `src/schemas/*.schema.ts`, then mount `query` / `body` |
+| `services/`, `providers/` | `src/services/*.service.ts` |
+| Global middleware files | `src/middleware/`, then mount into `WebApp` `mount` |
+| Middleware list in config | Order of the `mount` array in `src/web.ts` |
 
-Prisma / Drizzle / Mongoose clients: keep your existing schemas; wiring is covered in [Prisma](/en/orm/prisma) · [Drizzle](/en/orm/drizzle) · [Mongoose](/en/orm/mongoose). You do not need to rewrite tables just to change frameworks.
+Prisma / Drizzle / Mongoose can keep the existing table structure. How to connect: [Prisma](/en/orm/prisma) · [Drizzle](/en/orm/drizzle) · [Mongoose](/en/orm/mongoose). You do not need to rewrite the database just to change frameworks.
 
-## Suggested order (step by step)
+## Migrate in this order
 
-Follow this sequence; each step has a runnable checkpoint. Skipping steps often leaves you stuck with “types missing but runtime present” or “validation still inside the action”.
+Each step has a check you can see with your own eyes. When you skip a step, a common stall is types that are missing a field while runtime still has it, or dirty data that already entered the action.
 
-### 1. Scaffold an empty project and start the server
+### 1. Create an empty project and start the server
 
 ```bash
 pnpm create aomex
@@ -75,37 +74,61 @@ cd <project>
 pnpm start
 ```
 
-The scaffold fills required logger, language, shutdown, and related fields—fewer omissions than a bare `new WebApp`. Options: [Quick install](/en/starting/installation).
+Open `http://localhost:3000` in a browser. You should see `Hello World`. Flag details: [Quick install](/en/starting/installation).
 
-Checkpoint: browser or curl reaches the scaffold health check / sample route.
+### 2. Migrate the simplest read-only API
 
-### 2. Migrate one simplest read-only endpoint
+Open the sub-page for your old framework. Write one GET that needs no login and no complex body as `src/routers/xxx.router.ts`. A hardcoded return value is fine for now; you do not have to connect the database yet.
 
-Open the page for your source framework, rewrite one **GET, no auth, no complex body** route as `src/routers/xxx.router.ts`, and confirm `mount: [routers('./src/routers')]` is attached.
+Confirm `src/web.ts` `mount` already contains:
 
-Checkpoint: path, status, and JSON match the old API (hard-coded return values are fine; no DB yet).
+```typescript
+mount: [routers('./src/routers')],
+```
+
+Path, status code, and JSON should match the old API.
 
 ### 3. Move validation into mount
 
-Attach `query()` / `params()` on that route (and `body()` for POST), and delete `Number(req.query.page)`, `parseInt`, and hand-written ifs from the action.
+Mount `query()` / `params()` on this route (and `body()` once there is a POST). Delete `Number(...)`, `parseInt`, and handwritten ifs from the action.
 
-Checkpoint: missing or wrong types yield **422** and never enter the action; on valid requests `ctx.query.page` is already a number.
+Create or edit a route file, for example:
 
-### 4. Wire the service layer and write APIs
+```typescript
+// src/routers/users.router.ts
+import { rule } from '@aomex/common';
+import { query, Router } from '@aomex/web';
 
-Move DB access from the action into a `Service`, register with `combineServices`, then migrate POST/PATCH and auth.
+export const router = new Router({ prefix: '/users' });
 
-Checkpoint: HTTP and one Console command call the same `services.xxx` method.
+router.get('/', { // [!code focus:10]
+  mount: [
+    query({
+      page: rule.int().min(1).default(1),
+    }),
+  ],
+  action: async (ctx) => {
+    ctx.send({ page: ctx.query.page, items: [] });
+  },
+});
+```
+
+Hitting `/users` returns JSON where `page` is the number `1`. Hitting `/users?page=abc` should return **422**, and the action should not run.
+
+### 4. Connect the service layer and write APIs
+
+Move database access from the action into a Service, register it with `combineServices`, then migrate POST / PATCH and login. One HTTP API and one Console command should be able to call the same `services.xxx` method.
 
 ### 5. Middleware, auth, docs, shutdown
 
-Site-wide CORS / access logs go on `WebApp.mount`; private API groups use `auth.authenticate(...)` from [`@aomex/auth`](/en/web/auth/) (do not hand-roll token-reading middleware); add OpenAPI when you need public docs. In production, re-check `proxyIP`, `shutdown`, and clustering—see [Multi-process and scaling](/en/advanced/cluster).
+Put site-wide CORS and access log in `WebApp` `mount`. For a group of APIs that need login, use `auth.authenticate(...)` from [`@aomex/auth`](/en/web/auth/). Do not hand-write middleware that reads tokens. Hook OpenAPI when you need public docs. Before production, check `proxyIP`, shutdown, and multi-process. See [Multi-process and scaling](/en/advanced/cluster).
 
-## Three mount layers—do not hang the wrong one
+## Which layer middleware belongs on
 
-The classic migration mistake is site-wide auth blocking health checks. Remember three layers:
+The easiest mistake when migrating middleware is putting health checks behind login. Remember three layers:
 
 ```typescript
+// src/web.ts (only demonstrates mount order; logger / language / proxyIP are already filled by the scaffold)
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
 import { withRequestId } from '@/middleware/request-id.md';
@@ -113,41 +136,36 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:4]
-    cors(), // 全站
-    withRequestId, // 全站
-    routers('./src/routers'), // 路由入口，一般靠后
+    cors(), // [!code focus:4]
+    withRequestId,
+    routers('./src/routers'),
   ],
 });
 ```
 
-| Layer               | What it covers              | Examples                                                                   |
-| ------------------- | --------------------------- | -------------------------------------------------------------------------- |
-| `WebApp.mount`      | Every HTTP request          | CORS, access log, formatError, requestId                                   |
-| `Router({ mount })` | This group of URLs          | `/admin` with `auth.authenticate('bearer')` (`@aomex/auth`)                |
-| Per-route `mount`   | This route only             | Route-only `body()`, or `auth.authorize(...)`                              |
+| Layer | What it is for | Example |
+| --- | --- | --- |
+| `WebApp` `mount` | Every HTTP request goes through | CORS, access log, formatError, requestId |
+| `Router({ mount })` | Every URL in this group goes through | `/admin` mounts `auth.authenticate('bearer')` |
+| Per-route `mount` | Only this route | A `body()` unique to this route, or `auth.authorize(...)` |
 
-Put `routers(...)` after logic that depends on “already in a route”; put `formatError` **outside** routers so it sees each route’s `ctx.throw`. Details: [Middleware](/en/core/middleware) · [Error format](/en/web/errors).
+Put `routers(...)` after logic that depends on “already entered a route”. `formatError` must sit outside routers so it can catch `ctx.throw` from each route. Details: [Middleware](/en/core/middleware) · [Error format](/en/web/errors). If you put login at the front of the site-wide `mount`, `/` and health checks also become 401.
 
-## Input: validate before business logic
+## Validate input before business code
 
-Whatever framework you came from, after migration prefer:
-
-1. Declare `query` / `body` / `params` on mount (or `attach` for uploads).
-2. In the action, read only `ctx.query` / `ctx.body` / `ctx.params`—do not treat unvalidated `ctx.request.query` as business input.
-3. Shared fields across routes go in `src/schemas/*.schema.ts`.
+Whichever framework you come from, after the migration: declare `query` / `body` / `params` in mount (`attach` for uploads); in the action only read `ctx.query` / `ctx.body` / `ctx.params`, and do not treat unvalidated `ctx.request.query` as business input; pull fields shared by several APIs into `src/schemas/*.schema.ts`.
 
 ```typescript
+// src/routers/users.router.ts
 import { rule } from '@aomex/common';
 import { body, query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
-  // [!code focus:10]
+router.get('/', { // [!code focus:11]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -171,64 +189,84 @@ router.post('/', {
 });
 ```
 
-On misconfiguration: validation failure is **422**; oversized JSON may be **413** (app-level `body.payload.maxSize`). See [Query string](/en/web/query) · [Request body](/en/web/body).
+After start, check yourself:
 
-## Responses and errors: write them explicitly
+```bash
+curl "http://localhost:3000/users?page=2"
+curl -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+```
 
-aomex does **not** treat an action’s `return` as the response body (unlike some Nest / Fastify / Hono patterns). Success uses `ctx.send`; business rejection uses `ctx.throw`:
+Field validation failure is **422**. An oversized JSON body may be **413** (tune `body.payload.maxSize` on `WebApp`). See [Query string](/en/web/query) · [Request body](/en/web/body).
+
+## Write the response explicitly
+
+aomex does not treat an action’s `return` as the response body. Success uses `ctx.send`. Business reject uses `ctx.throw`.
+
+First put a pasteable lookup function in the same file so you can verify locally (swap in a real query after the database is connected):
 
 ```typescript
+// src/routers/users.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
-const router = new Router();
+export const router = new Router({ prefix: '/users' });
 
-router.get('/users/:id', {
-  // [!code focus:11]
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
+
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, 'User not found');
     }
     ctx.send(user);
   },
 });
 ```
 
-| Scenario                    | How to write                     |
-| --------------------------- | -------------------------------- |
-| 200 JSON                    | `ctx.send(data)`                 |
-| 201 created                 | `ctx.send(201, data)`            |
-| 204 no body                 | `ctx.send(204)`                  |
-| 4xx / 5xx to the client     | `ctx.throw(status, message)`     |
-| Redirect                    | `ctx.redirect(url)`              |
+Check:
 
-Use `ctx.throw` for public 4xx so a bare `throw new Error` is not logged as an unhandled 5xx. After a throw branch, if more logic like `ctx.send(user)` follows, use `return ctx.throw(...)` so types narrow `user` as present; a bare `ctx.throw` without `return` often still looks possibly empty afterward. Unified error envelopes: [formatError](/en/web/errors).
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-## What you usually do not rewrite
+You should see 200 + JSON, 404, and 422 respectively.
 
-- Prisma / Drizzle / Mongoose models and migration scripts (re-wire generation and access only)
-- Framework-agnostic pure functions, domain math, thin SDK wrappers
-- Frontend and mobile clients (touch them only when base URL / error-code contracts change)
+| Situation | How to write it |
+| --- | --- |
+| 200 JSON | `ctx.send(data)` |
+| 201 created | `ctx.send(201, data)` |
+| 204 no body | `ctx.send(204)` |
+| 4xx / 5xx to the client | `ctx.throw(status, message)` |
+| Redirect | `ctx.redirect(url)`. Omitting the status code defaults to 302 |
 
-## What you must change
+Public 4xx uses `ctx.throw`. If you still need `user` after `if (!user)`, write `return ctx.throw(...)` so the type can narrow. Unified error envelope: [formatError](/en/web/errors). If you only `return` data and never call `ctx.send`, the client does not get the JSON you thought you returned.
 
-- Every HTTP entry and route registration path
-- Middleware signatures that depend on `req`/`res`/`@Req()`/`c.set`
-- Input parsing scattered inside handlers
-- “Return value is the response” → `ctx.send`
-- Nest Module graphs and Egg convention loading → explicit files and `mount` order
+## What you keep, what you must change
 
-## Pick a framework page
+Database models and migration scripts can stay; change the connection and generation flow. Pure functions, domain math, and thin wrappers around third-party SDKs that do not depend on the framework can stay too. Frontends and mobile apps only change when the base URL or error-code contract changes.
 
-| You use now | Page                                              | Differences called out especially                                      |
-| ----------- | ------------------------------------------------- | ---------------------------------------------------------------------- |
-| Express     | [Migrate from Express](/en/migrate/from-express)  | `req`/`res`/`next(err)`, no built-in validation, wrapping third-party MW |
-| Koa         | [Migrate from Koa](/en/migrate/from-koa)          | `ctx.body` → `ctx.send`, Props generics, vs `@koa/router`              |
-| NestJS      | [Migrate from NestJS](/en/migrate/from-nestjs)    | Module/DI, DTO→`*.schema.ts`, Guard/Interceptor, Swagger               |
-| Fastify     | [Migrate from Fastify](/en/migrate/from-fastify)  | JSON Schema, `preHandler`, plugin packaging                            |
-| Hono        | [Migrate from Hono](/en/migrate/from-hono)        | Chained API, `c.json`, edge runtime vs Node boundary                   |
-| Egg         | [Migrate from Egg](/en/migrate/from-egg)          | Convention dirs, `router.js`+Controller, `ctx.service`, config MW list |
+What you must change: every HTTP entry and how routes are registered; middleware that depends on the old framework’s `req` / `res` / Context; input parsing scattered through handlers; “return value is the response” becomes `ctx.send`; Nest Modules and Egg convention loading become explicit files and `mount` order.
 
-After you pick a page, auth strategy, envelope, cluster, custom validators, and other specialized topics follow in-page links into existing guides. These migration pages map old patterns to new ones—they do not reprint whole feature chapters.
+## Pick the page for the framework you use now
+
+| You currently use | Sub-page | Differences it spends time on |
+| --- | --- | --- |
+| Express | [Migrate from Express](/en/migrate/from-express) | `req` / `res` / `next(err)`, no built-in validation, how to rewrite third-party middleware |
+| Koa | [Migrate from Koa](/en/migrate/from-koa) | `ctx.body` becomes `ctx.send`, comparison with `@koa/router` |
+| NestJS | [Migrate from NestJS](/en/migrate/from-nestjs) | Module / DI, DTOs become `*.schema.ts`, Guards |
+| Fastify | [Migrate from Fastify](/en/migrate/from-fastify) | JSON Schema, `preHandler`, plugins |
+| Hono | [Migrate from Hono](/en/migrate/from-hono) | Chained API, `c.json`, Node-only runtime |
+| Egg | [Migrate from Egg](/en/migrate/from-egg) | Convention directories, `router.js` + Controller, `ctx.service` |
+
+After you pick a sub-page, follow in-page links for auth, envelope, cluster, and other aomex-specific topics.

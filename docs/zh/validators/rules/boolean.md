@@ -4,54 +4,53 @@ outline: deep
 
 # rule.boolean()
 
-把开关类入参收成 **boolean**：是否发布、?featured=1、JSON 里的 isAdmin。
+是否发布、是否精选、JSON 里的 `isAdmin`，都是开关。`rule.boolean()` 把入参收成 `true` 或 `false`。
 
-通用链见 [通用链式](../chain)，下文只写**本规则专属**方法。
+默认认这些值为真：`1`、`'1'`、`true`、`'true'`。默认认这些值为假：`0`、`'0'`、`false`、`'false'`。其它值挂到 [查询字符串](/zh/web/query) 后通常 **422**。本规则没有 `strict()`，松紧完全靠真值 / 假值列表。可选 / 默认值见 [通用链式](../chain)。
+
+三档状态（未选 / 是 / 否）不要硬塞 boolean：用 [optional](../chain) 表示「没选」，或改用 [enum](./enum)。
+
+列表筛选写在 `src/schemas/list-query.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
 export const listQuery = schema({
-  published: rule.boolean().default(false), // [!code highlight]
+  published: rule.boolean().default(false),
 });
-// ?published=1 → true；省略 → false
 ```
 
-- 通过后推断为 boolean。
-- 默认真/假字面量（如 'true'、1）会映射成布尔；改列表后只有列表内值才过。
-- default(false) 后，没传字段时类型上仍有 boolean。
+- `GET /posts?published=1` → 通过，得到 `true`
+- 省略 `published` → `false`
+- `?published=yes`（默认列表里没有）→ 422
 
-默认真值含 1 / '1' / true / 'true'，假值含 0 / '0' / false / 'false'。三态 UI（未选 / 是 / 否）别硬塞 boolean——用 optional() 或单独枚举字段。
+## setTruthyValues(values)
 
-### setTruthyValues(values: any[])
-
-**覆盖**默认真值列表（不是追加）。
-
-**什么时候用：** 老系统或 HTML 提交 yes / on / Y 而不是 true。
+**覆盖**默认真值列表（不是追加）。之后只有列表里的值会变成 `true`。老系统或 HTML 表单提交 `yes` / `on` / `Y` 时再改。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.boolean().setTruthyValues(['yes', 'on', 'Y', 1, true]);
-// 'on' → true；覆盖后默认的 'true' 可能不再认
 ```
 
-只改 setTruthyValues 却忘了改假值列表时，容易出现「关不掉」或中间态全 400。
+覆盖后，默认的 `'true'` 可能不再被认成 true。若你还要认 `false` 一侧，请同时改 `setFalsyValues`。
 
-### setFalsyValues(values: any[])
+## setFalsyValues(values)
 
-**覆盖**默认假值列表。
-
-**什么时候用：** 与真值列表成对，对方用 no / off 表示关。
+**覆盖**默认假值列表。和真值列表成对使用，对方用 `no` / `off` 表示关。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.boolean()
+rule
+  .boolean()
   .setTruthyValues(['yes', 'on', 1, true])
-  .setFalsyValues(['no', 'off', 0, false]);
+  .setFalsyValues(['no', 'off', 0, false]); // [!code highlight]
 ```
 
-不在两份列表里的值直接失败；没有 strict()，松紧完全靠列表。
+- `'on'` → `true`
+- `'off'` → `false`
+- `'maybe'` → 422
 
-通用链见 [通用链式](../chain)；多档状态见 [enum](./enum)，纯文本开关名见 [string](./string)。
+只改真值、忘了改假值时，会出现「开得了、关不掉」。

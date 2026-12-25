@@ -4,26 +4,46 @@ outline: deep
 
 # rule.uuid()
 
-**UUID 文字列**（ハイフン付き）を検証する：パス :id、parentId、イベント correlationId。
+パスのリソース id、`parentId`、イベントの `correlationId` に、ハイフン付き UUID 文字列を使うプロジェクトは多いです。`rule.uuid()` は、その文字列が UUID の形かを見ます。大文字小文字はふつうどちらも通ります。通過後の型は `string` です。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+バージョンを渡さないときは、よくある v1〜v8 を受けます。バージョンを指定すると、ほかのバージョンは失敗します。形式が違うと、[パスパラメータ](/ja/web/params) に載せたあとふつう **422** です。先に「UUID に見える」ことを確認し、該当ユーザーがいないときは 404 にします。
+
+schema は [schema](../schema)。任意 / 既定値は [共通チェーン](../chain)。自動増分の数値 id は [int](./int)。ULID は [ulid](./ulid)。
+
+ユーザー詳細の params は `src/schemas/user-params.schema.ts` に書きます。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const paramsSchema = schema({
-  id: rule.uuid('v4'), // [!code highlight]
+export const userParams = schema({
+  id: rule.uuid('v4'),
 });
-// '550e8400-e29b-41d4-a716-446655440000' → 通过
 ```
 
-- 成功後の型推論は string。
-- ファクトリで v1〜v8 または配列を限定できる；バージョン未指定時は一般的な各版を受け付ける。
-- 大文字小文字は通常区別しない。
+- `/users/550e8400-e29b-41d4-a716-446655440000`（v4）→ 通過
+- `/users/123`、または v4 に限定したのに v1 が来る → 422
 
-### match(pattern: RegExp)
+## ファクトリ引数：バージョン
 
-**いつ使うか：** ほぼない——UUID で十分狭い；本当に業務プレフィックスを重ねるとき（多くのプロジェクトは別フィールド）。
+バージョンはファクトリでだけ選びます。`.v4()` のようなチェーンメソッドはありません。
+
+| 書き方 | いつ使うか |
+| --- | --- |
+| `rule.uuid()` | バージョンは気にせず、UUID であればよい |
+| `rule.uuid('v4')` | 発行する id がすべて v4 |
+| `rule.uuid(['v4', 'v7'])` | いくつかのバージョンを許す |
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule.uuid();
+rule.uuid('v4');
+rule.uuid(['v4', 'v7']);
+```
+
+## match(pattern: RegExp)
+
+UUID がすでに合法なあと、正規表現をもう一層かけます。多くのプロジェクトは業務プレフィックスを別フィールドに置くので、この一段はほとんど使いません。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -31,4 +51,4 @@ import { rule } from '@aomex/common';
 rule.uuid('v4').match(/^550e8400-/);
 ```
 
-共通チェーンは [共通チェーン](../chain)；[ulid](./ulid)、[string](./string)、[anyOf](./any-of)。
+UUID は通るが正規表現に合わない → 422。

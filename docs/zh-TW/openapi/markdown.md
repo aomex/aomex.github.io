@@ -4,13 +4,19 @@ outline: deep
 
 # Markdown 文案
 
-OpenAPI 裡不少 **description** 欄位按 **CommonMark** 渲染（Swagger UI / Redoc 都會解析）。aomex 不單獨發明語法：你在字串裡寫 Markdown，生成進 Document 後由文件站展示。
+OpenAPI 裡不少 **description** 欄位會按 [CommonMark](https://spec.commonmark.org/) 渲染。Swagger UI、Redoc、Scalar 都會解析這些說明。aomex 不另外發明語法：你在字串裡寫 Markdown，生成進契約後，由文件頁展示。
 
-適合寫：介面背景、鑑權說明、分頁約定、錯誤碼錶。`summary` 仍建議保持**一行短標題**——側欄和列表主要看它。
+適合寫：介面背景、鑑權說明、分頁約定、錯誤說明。`summary` 仍保持**一行短標題**——側欄和列表主要看它。
 
-## 在 generateOpenapi 裡寫
+整站說明寫在 `docs.info.description`，分組說明寫在 `docs.tags[].description`，單條介面寫在方法級 `docs.description`。改完後重新生成，開啟文件 UI 應能看到標題、列表被渲染出來。生成步驟見 [生成OpenAPI](/zh-TW/openapi/)。生成時傳入與線上同一份 `app`，不要再手寫 `mount`。分組名字從哪來，見 [Tags 分組](/zh-TW/openapi/tags)。最好已經能開啟一套文件 UI，方便看渲染效果，選型見 [怎麼選文件 UI](/zh-TW/openapi/choose-ui)。
 
-整站說明放 `docs.info.description`；分組說明放 `docs.tags[].description`（與路由上的 tag 名對應，見 [Tags 分組](/zh-TW/openapi/tags)）。
+正文裡如果出現 `` `Bearer <token>` `` 這種尖括號，在**文件站自己的 Markdown**裡要包進反引號；寫進 OpenAPI 的 description 字串時，按普通文本寫即可。
+
+## 在 generateOpenapi 裡寫整站說明
+
+整站說明放 `docs.info.description`。分組說明放 `docs.tags[].description`，名字要和路由上的 tag 一致。
+
+新建或改你的生成指令碼（也可以把同一份 `docs` 傳給 Console 的 `openapi()`）：
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
@@ -19,65 +25,74 @@ import { app } from '@/web';
 await generateOpenapi({
   routers: './src/routers',
   app,
-  docs: { // [!code focus:18]
+  docs: {
     openapi: '3.2.1',
-    info: {
+    info: { // [!code focus:18]
       title: 'My API',
       version: '1.0.0',
       description: `
-面向内部服务的 HTTP API。
+面向內部服務的 HTTP API。
 
-## 鉴权
+## 鑑權
 
-除标注为公开的接口外，请带 \`Authorization: Bearer <token>\`。
+除標註為公開的介面外，請帶 \`Authorization: Bearer <token>\`。
 
-## 约定
+## 約定
 
-| 项 | 说明 |
+| 項 | 說明 |
 | --- | --- |
-| 分页 | \`page\` 从 **1** 起 |
-| 时间 | ISO-8601，UTC |
-`, // [!code highlight]
+| 分頁 | \`page\` 從 **1** 起 |
+| 時間 | ISO-8601，UTC |
+`,
     },
     tags: [
       {
         name: 'User',
-        description: '用户域。\n\n详见 [用户模型](https://wiki.example.com/user)。',
+        description:
+          '使用者域。\n\n詳見 [使用者模型](https://wiki.example.com/user)。',
       },
     ],
   },
 });
 ```
 
-模板字串裡的換行會進 Document；表格、標題、加粗、行內程式碼在 Redoc 裡通常比 Swagger 更易讀。連結用普通 Markdown 連結即可。
+模板字串裡的換行會進契約。表格、標題、加粗、行內程式碼在 Redoc 裡通常比 Swagger 更易讀。連結用普通 Markdown 連結即可。
 
-::: tip
-Console 落盤（`openapi()` / `pnpm aomex openapi`）同樣接收 `docs`，欄位與這裡一致，只是結果寫成檔案。
-:::
+Console 落盤同樣接收 `docs`，欄位與這裡一致，只是結果寫成檔案。見 [生成OpenAPI](/zh-TW/openapi/) 的 Console 落盤一節。
 
-## 在路由裡寫
+生成後開啟文件 UI：頁面頂部應出現「鑑權」「約定」這些說明。只改了指令碼、沒有重新生成、文件 UI 又在讀舊的 `openapi.json` 時，頁面不會變。
 
-單條 operation 的長說明寫在方法級 `docs.description`；`summary` 給列表用的短句。Router 級也可寫 `deprecated` 等，與方法級淺合併。整檔案準備下線時，在 `new Router` 上標一次即可讓該檔案裡所有 operation 在 UI 裡顯示刪除線：
+## 在路由裡寫單條介面的長說明
+
+單條介面的長說明寫在方法級 `docs.description`。`summary` 給列表用的短句。Router 級可以寫 `deprecated` 等，與方法級淺合併。
+
+整個檔案準備下線時，在 `new Router` 上標一次，該檔案裡的介面會在文件 UI 裡顯示刪除線：
 
 ```typescript
+// src/routers/legacy.router.ts
+import { Router } from '@aomex/web';
+
 export const router = new Router({
   prefix: '/legacy',
   docs: {
     tags: ['Legacy'],
-    deprecated: true,
+    deprecated: true, // [!code highlight]
   },
 });
 
 router.get('/ping', {
-  docs: { summary: '旧版心跳（请改用 /v2/ping）' },
+  docs: { summary: '舊版心跳（請改用 /v2/ping）' },
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
 });
 ```
 
+給使用者詳情寫一段說明，並宣告成功 / 失敗出口：
+
 ```typescript
-import { response, Router } from '@aomex/web';
+// src/routers/user.router.ts
+import { params, response, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
 
 export const router = new Router({
@@ -85,58 +100,64 @@ export const router = new Router({
   docs: { tags: ['User'] },
 });
 
-router.get('/:id', { // [!code focus:22]
+router.get('/:id', { // [!code focus:27]
   docs: {
-    summary: '用户详情',
+    summary: '使用者詳情',
     description: `
-按主键取用户。
+按主鍵取使用者。
 
-- 存在 → **200** + 用户对象
-- 不存在 → **404**（见全局错误格式）
+- 存在 → **200** + 使用者物件
+- 不存在 → **404**（見全域性錯誤格式）
 
 \`\`\`
 GET /users/42
 \`\`\`
-`, // [!code highlight]
+`,
   },
   mount: [
+    params({ id: rule.int() }),
     response({
       statusCode: 200,
-      description: '找到用户；body 为资料字段',
+      description: '找到使用者；body 為資料欄位',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: '用户不存在' }),
+    response({ statusCode: 404, description: '使用者不存在' }),
   ],
   action: async (ctx) => {
-    // …
+    ctx.send({ id: ctx.params.id, name: 'Ada' });
   },
 });
 ```
 
-`response({ description })`、以及驗證器上的 `rule.*.docs({ description })`，同樣可以寫短 Markdown（引數說明裡少用複雜表格，側欄空間有限）。
+重新生成並重新整理文件 UI，點開「使用者詳情」，應看到上面的列表和示例請求。`summary` 裡塞換行時，側欄標題會擠成一團。
+
+## 給引數和響應寫短說明
+
+`response({ description })`、以及驗證器上的 `.docs({ description })`，同樣可以寫短 Markdown。引數說明裡少用複雜表格，側欄空間有限。
 
 ```typescript
+import { query } from '@aomex/web';
+import { rule } from '@aomex/common';
+
 query({
   page: rule.int().min(1).default(1).docs({
-    description: '页码，从 **1** 起', // [!code highlight]
+    description: '頁碼，從 **1** 起', // [!code highlight]
   }),
-}),
+});
 ```
 
-## 寫的時候注意
+把這段掛到列表路由上，生成後在文件 UI 的引數欄應看到「從 **1** 起」。
 
-| 場景 | 建議 |
+## 寫在哪裡
+
+| 場景 | 寫哪裡 |
 | --- | --- |
-| 側欄標題 | 用 `summary`，別塞換行 |
-| 操作說明 / 示例請求 | `docs.description` |
-| 全站約定 | `generateOpenapi` → `docs.info.description` |
+| 側欄標題 | `docs.summary`，不要塞換行 |
+| 單條介面的操作說明、示例請求 | 方法級 `docs.description` |
+| 全站約定 | `generateOpenapi` / `openapi()` 的 `docs.info.description` |
 | 分組導讀 | `docs.tags[].description` |
-| 程式碼圍欄 | 模板字串裡寫 \`\`\`；別和外層 TypeScript fence 打架時可改用縮排程式碼塊 |
+| 程式碼圍欄 | 模板字串裡寫 \`\`\`；若和外層 TypeScript 程式碼塊打架，可改用縮排程式碼塊 |
 
-改完文案後重新 `generateOpenapi` 或重新整理動態 Swagger / Redoc，才能看到渲染結果。靜態 `openapi.json` 模式還要再跑一遍 [生成OpenAPI](/zh-TW/openapi/)。
+改完文案後，重新 `generateOpenapi` 或 `pnpm aomex openapi`，再重新整理文件 UI。靜態 `openapi.json` 模式必須重新落盤，頁面才會更新。
 
-## 下一步
-
-- [Tags 分組](/zh-TW/openapi/tags)：名字從哪來、怎麼覆蓋
-- [生成OpenAPI](/zh-TW/openapi/)：掃路由與傳入 `app`
-- [Swagger UI](/zh-TW/openapi/swagger-ui) · [Redoc UI](/zh-TW/openapi/redoc-ui)：預覽 Markdown 效果
+預覽 Markdown 效果時，開啟 [Swagger UI](/zh-TW/openapi/swagger-ui) · [Redoc UI](/zh-TW/openapi/redoc-ui) · [Scalar UI](/zh-TW/openapi/scalar-ui)。

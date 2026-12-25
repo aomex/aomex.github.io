@@ -4,17 +4,31 @@ outline: deep
 
 # 一次性驗證碼挑戰
 
-註冊、找回密碼、換綁手機這類流程要發簡訊 / 郵件驗證碼：先登記挑戰，再簽發明文碼發出去，最後校驗並消費。`@aomex/otp-challenge` 只管**挑戰態**（快取裡的登記、冷卻、錯誤次數、HMAC），**不負責**發信——郵件 / 簡訊由你自己接。
+註冊、找回密碼、換綁手機時，你通常要發一條簡訊或郵件驗證碼：先在服務端登記這次挑戰，再生成驗證碼發出去，最後讓使用者填回來核對。核對成功後，這條驗證碼就不能再用。
+
+`@aomex/otp-challenge` 只管挑戰狀態：登記、冷卻、錯誤次數、以及快取裡儲存的校驗材料。它不負責發信——郵件和簡訊通道由你自己接。資料落在共享的 [`Caching`](/zh-TW/core/cache) 上。快取裡不存驗證碼明文，只存用伺服器金鑰算出來的校驗值；明文驗證碼只在簽發成功時返回一次，給你拿去發信。
+
+組合根裡還沒有 `cache` 時，先按 [快取](/zh-TW/core/cache) 建好。生產多用 Redis，這樣多臺機器共享冷卻和「一條驗證碼只能用一次」。準備一個伺服器側金鑰，下文叫 **pepper**。放到環境變數裡，例如 `.env` 的 `OTP_PEPPER`。不要寫進倉庫，也不要用 `123456` 這種好猜的值。客戶端 IP 來自 `ctx.request.ip`，先配好 [proxyIP](/zh-TW/web/#proxyip)。時長可寫 `'10 minutes'`、`'90s'` 或毫秒數，見 [快取：時長 DurationInput](/zh-TW/core/cache#時長-durationinput)。HTTP 服務還沒跑起來時，先看 [Web 應用入口](/zh-TW/web/)。
+
+## 裝包
+
+在專案根目錄執行：
 
 ```bash
 pnpm add @aomex/otp-challenge
 ```
 
-依賴一份共享的 [`Caching`](/zh-TW/core/cache)（生產多用 Redis），以及伺服器側的 **pepper**（HMAC 金鑰）：快取裡只存碼的雜湊，明文碼只在 `issue` 成功時返回一次。
+若還沒有快取包：
 
-## 組合根建一份例項
+```bash
+pnpm add @aomex/cache
+```
 
-在服務層（或 `src/services`）建立一次，全站共用。先能跑的最小配置只要 **`store` + `pepper`**；其餘選項有預設值，下面一節再逐項配。
+## 在服務層建一份例項
+
+在 `src/services/otp.service.ts` 建立一次，全站共用。最小配置只要 **`store` + `pepper`**。其餘選項有預設值，後面再逐項改。
+
+`payload` 必須帶 `action` 欄位，用來區分「註冊」還是「重置密碼」。校驗成功後，你會按傳入的 `action` 拿到收窄後的型別。
 
 ```typescript
 // src/services/otp.service.ts
@@ -22,26 +36,27 @@ import { OtpChallenge } from '@aomex/otp-challenge';
 import { cache } from '@/services/cache.service';
 
 type OtpPayload =
-  { action: 'register' } | { action: 'reset-password'; userId: number };
+  | { action: 'register' }
+  | { action: 'reset-password'; userId: number };
 
-// [!code focus:4]
-export const otp = new OtpChallenge<OtpPayload>({
+export const otp = new OtpChallenge<OtpPayload>({ // [!code focus:4]
   store: cache,
   pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-`payload` 必須以 `action` 欄位區分場景；`verify` 時按傳入的 `expected.action` 收窄型別。
+本地啟動前，確認程序能讀到 `OTP_PEPPER`。腳手架常用 `--env-file-if-exists=.env`；若你直接跑 Node，先在當前 shell 裡匯出該變數。pepper 為空或純空白時，建立例項會拋錯，應用起不來。
 
-## 三步：create → issue → verify
+預設：挑戰存活 **10 分鐘**，同一郵箱 / 手機號兩次發碼至少間隔 **90 秒**，單次挑戰最多填錯 **5** 次，驗證碼 **6** 位數字。
 
-1. **`create`**：登記挑戰（此時還沒有可用碼，`status: 'pending'`），得到 `challengeId`
-2. **`issue`**：佔住該 destination 的冷卻，生成數字碼並寫入雜湊；成功才返回明文 `code`（只此刻有）
-3. **`verify`**：比對碼與 `expected`，成功則消費挑戰（鍵刪除）
+## 三步走通：create → issue → verify
 
-發註冊碼：
+`create` 登記挑戰。這時還沒有可用驗證碼，得到 `challengeId`。`issue` 為這個投遞目標占住冷卻，生成數字碼。成功才返回明文 `code`（只在這一次拿得到）。`verify` 核對驗證碼和場景。成功後這條挑戰被消費掉，不能再用第二次。
+
+先做「傳送註冊驗證碼」。新建 `src/routers/auth.router.ts`。`sendMail` 換成你自己的發信函式：
 
 ```typescript
+// src/routers/auth.router.ts
 import { body, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { otp } from '@/services/otp.service';
@@ -56,26 +71,27 @@ router.post('/auth/register/send-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:18]
-    const { challengeId } = await otp.create({
-      destination: ctx.body.email,
+    const email = ctx.body.email.trim().toLowerCase();
+    const { challengeId } = await otp.create({ // [!code focus:16]
+      destination: email,
       ip: ctx.request.ip,
       payload: { action: 'register' },
     });
 
     const issued = await otp.issue(challengeId);
     if (!issued.ok) {
-      // cooling_down / challenge_not_found：对外统一「稍后重试」，倒计时用 issued.cooldown
-      ctx.throw(429, { code: 'OTP_COOLDOWN', message: '请稍后再试' });
+      // cooling_down / challenge_not_found：對外統一「稍後重試」
+      // 倒計時用 issued.cooldown（毫秒）
+      return ctx.throw(429, { code: 'OTP_COOLDOWN', message: '請稍後再試' });
     }
 
-    await sendMail(ctx.body.email, issued.code); // 明文码勿写进日志
+    await sendMail(email, issued.code); // 明文驗證碼不要寫進日誌
     ctx.send({ challengeId, cooldown: issued.cooldown });
   },
 });
 ```
 
-校驗：
+再做「提交驗證碼」：
 
 ```typescript
 router.post('/auth/register/verify-code', {
@@ -86,34 +102,99 @@ router.post('/auth/register/verify-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:12]
-    const result = await otp.verify(ctx.body.challengeId, {
+    const result = await otp.verify(ctx.body.challengeId, { // [!code focus:16]
       code: ctx.body.code,
       expected: {
         action: 'register',
-        ip: ctx.request.ip, // 登记时绑了 IP，这里必须相同
+        ip: ctx.request.ip, // 登記時綁了 IP，這裡必須相同
       },
     });
 
     if (!result.ok) {
-      // reason 供日志 / 分支；对外别枚举，防探测
-      ctx.throw(400, { code: 'OTP_INVALID', message: '验证码无效' });
+      // reason 留給日誌和分支；對外不要逐條返回，避免被試探
+      return ctx.throw(400, { code: 'OTP_INVALID', message: '驗證碼無效' });
     }
 
-    // result.payload.action 已收窄为 'register'
+    // 這時 result.payload.action 的型別已是 'register'
     await registerUser(result.destination);
     ctx.send({ ok: true });
   },
 });
 ```
 
-無瀏覽器 IP 的場景（佇列、CLI）在 `create` 時顯式傳 `ip: null`；那時 `verify` 的 `expected` **不要**帶 `ip`，否則會 `ip_mismatch`。
+把 `registerUser` 換成你的註冊邏輯。本地若還沒接郵件，可以暫時把驗證碼打到僅自己能看的開發日誌裡，不要把明文碼返回給瀏覽器。
 
-`verify` 第二個引數：`code` 是使用者輸入的明文碼（字串）；`expected.action` 必填；`expected.destination` / `expected.ip` 可選——傳了須與 `create` 登記一致（destination 同一套規範化）。省略 destination 時跳過比對，成功結果裡仍有 `result.destination`。
+建議這樣驗收：
 
-## 不想發信時的假成功：touchCooldown
+1. `POST /auth/register/send-code` 成功時，JSON 裡有 `challengeId` 和 `cooldown`（預設大約 `90000` 毫秒）
+2. 90 秒內對同一郵箱再發一次，應 **429**
+3. 用錯誤驗證碼提交，應 **400**
+4. 用正確驗證碼提交，應成功；同一 `challengeId` 再提交一次，應失敗（已經用過）
+5. 超過預設 10 分鐘再提交，也應失敗
 
-風控判定「今天額度用完」或測試環境跳過真實簡訊時，仍應對該 destination 寫入冷卻，避免被刷。用 **`touchCooldown`**：與 `issue` 一樣用 `setIfNotExists` 佔冷卻，**不會**簽發碼，也不會把失敗次數清掉。已在冷卻中則保持原剩餘時間，不會被反覆呼叫續期。
+`issue` 失敗時：`reason` 為 `'cooling_down'` 表示還在冷卻；`'challenge_not_found'` 表示挑戰不存在或已過期。兩種失敗都帶 `cooldown` 毫秒數，方便前端做倒計時。
+
+沒有瀏覽器 IP 的場景（佇列、命令列）在 `create` 時顯式傳 `ip: null`。這時 `verify` 的 `expected` 不要帶 `ip`，否則會失敗。
+
+`verify` 的第二個引數：
+
+| 欄位 | 必填 | 做什麼 |
+| --- | --- | --- |
+| `code` | 是 | 使用者輸入的明文驗證碼，用字串 |
+| `expected.action` | 是 | 必須和 `create` 時 `payload.action` 一致 |
+| `expected.destination` | 否 | 傳入時必須和登記的投遞目標一致（同一套規範化） |
+| `expected.ip` | 否 | 登記了 IP 時必須傳入相同值；漏傳也失敗 |
+
+省略 `destination` 時不做投遞目標比對，但成功結果裡仍有 `result.destination`。
+
+## view
+
+只讀檢視某條挑戰。不簽發、不校驗、不消費。返回值不含驗證碼，也不含快取裡的校驗材料。挑戰不存在或已過期時返回 `null`。
+
+```typescript
+router.get('/auth/otp/:challengeId', {
+  action: async (ctx) => {
+    const view = await otp.view(ctx.params.challengeId); // [!code highlight]
+    if (!view) {
+      return ctx.throw(404, '挑戰不存在或已過期');
+    }
+    ctx.send({
+      status: view.status,
+      destination: view.destination,
+      action: view.payload.action,
+    });
+  },
+});
+```
+
+`status` 為 `'pending'` 表示已經 `create`、還沒成功 `issue`；`'issued'` 表示已經簽發過可用驗證碼。生產環境不要把這個只讀介面公開給匿名使用者，否則別人可以拿 `challengeId` 探測投遞目標。排障時也可以在服務端直接調 `view`，不必做成公開路由。
+
+## isCoolingDown 與 cooldownRemaining
+
+查詢某個投遞目標是否還在發碼冷卻中，以及還剩多少毫秒。未在冷卻中時，剩餘時間為 `0`。
+
+```typescript
+const cooling = await otp.isCoolingDown(email);
+const remainMs = await otp.cooldownRemaining(email);
+ctx.send({ cooling, remainMs });
+```
+
+發碼成功後立刻查詢，`cooling` 應為 `true`，`remainMs` 應接近 `otp.cooldown`。
+
+## cooldown 與 ttl
+
+例項上的 `otp.cooldown`、`otp.ttl` 是解析後的毫秒數。你傳入 `'90s'` 時，這裡讀到的是 `90000`。假髮送、前端倒計時可以直接用這兩個數字。
+
+```typescript
+ctx.send({
+  cooldown: otp.cooldown,
+  ttl: otp.ttl,
+});
+```
+
+## touchCooldown
+
+不簽發驗證碼，只給這個投遞目標寫入冷卻。風控判定「今天不能再發」、或測試環境跳過真實簡訊時使用，避免介面被刷。已經在冷卻中再呼叫，不會把冷卻時間重新加長，只返回當前剩餘毫秒。
 
 ```typescript
 if (skipSend) {
@@ -123,55 +204,49 @@ if (skipSend) {
 }
 ```
 
-查詢冷卻：`isCoolingDown(destination)` / `cooldownRemaining(destination)`；例項上的 `otp.cooldown` / `otp.ttl` 是預設毫秒值，方便假成功響應對齊倒計時。
+假成功路徑如果既不 `issue` 也不 `touchCooldown`，攻擊者可以不停打發送介面。`touchCooldown` 不會清掉已有的填錯次數。
 
-`view(challengeId)` 只讀挑戰檢視（不含雜湊；不存在或已過期為 `null`）——不簽發、不校驗、不消費。`delete(challengeId)` 刪挑戰與失敗計數，**不**動 destination 冷卻。
+## delete
 
-## 構造引數：逐項怎麼配
-
-### store（必填）
-
-**是幹什麼的：** 挑戰、失敗次數、destination 冷卻都落在這份 [`Caching`](/zh-TW/core/cache) 上。多程序 / 多副本必須共享同一套後端（常見 Redis），否則冷卻與「一碼一用」只在本機生效。
-
-**怎麼寫：** 組合根先 `new Caching(adapter)`，再傳給 `store`——和 Session / Abuse 用**同一例項**，別另起一份 memory。
+刪掉這條挑戰和它的填錯計數。不會解除該投遞目標的冷卻。使用者取消流程、或你確認這條挑戰作廢時呼叫。
 
 ```typescript
-import { Caching } from '@aomex/cache';
-import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
-import { OtpChallenge } from '@aomex/otp-challenge';
-
-const cache = new Caching(new CacheRedisAdapter({/* … */}));
-
-export const otp = new OtpChallenge({
-  store: cache, // [!code highlight]
-  pepper: process.env['OTP_PEPPER']!,
-});
+await otp.delete(challengeId);
+const view = await otp.view(challengeId);
+// view 應為 null；同一郵箱若剛發過碼，仍可能處於冷卻中
 ```
 
-本地單測可用 memory；生產漏換成 Redis、卻按「全叢集冷卻」預期排障，會以為限流壞了。
+## store
 
-### pepper（必填）
-
-**是幹什麼的：** 伺服器側 HMAC 金鑰。快取裡存的是碼的雜湊，不是明文。即便 Redis 洩露，只要 pepper 沒丟，攻擊者也很難離線窮舉短驗證碼。
-
-**怎麼寫：** 從環境變數或金鑰管理注入（`process.env` 用下標）。空串 / 純空白會在構造時拋錯。`issue` **始終**用當前 `pepper` 寫新雜湊。
+挑戰、填錯次數、發碼冷卻都存在這份 [`Caching`](/zh-TW/core/cache) 上。傳入組合根那份 `cache`。多程序必須共享同一後端，否則 A 機器發的碼 B 機器驗不過，冷卻也只在本機生效。
 
 ```typescript
 export const otp = new OtpChallenge({
   store: cache,
-  pepper: process.env['OTP_PEPPER']!, // [!code highlight]
+  pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-::: warning
-禁止把 pepper 寫死在倉庫或用可猜的弱值。輪換時不要直接改掉唯一一把鑰而不配 `previousPeppers`，否則過渡期內已發出、尚未驗證的碼會全部驗不過。
-:::
+本地單測可以用 memory。生產仍用 memory、卻按「全叢集冷卻」去排障，會以為限流壞了。
 
-### previousPeppers
+## pepper
 
-**是幹什麼的：** pepper 輪換時的**過渡期舊鑰列表**。僅 `verify` 會按「當前 pepper → 舊鑰」順序嘗試；`issue` 仍只寫當前鑰。條目不能為空或純空白；與當前 `pepper` 相同的項會被忽略。比對會跑完全部鑰再返回，降低「第幾把鑰命中」的計時差異。
+伺服器側金鑰。快取洩露但 pepper 沒洩露時，攻擊者很難離線窮舉短驗證碼。從環境變數或金鑰管理注入。`issue` 始終用當前這把 pepper 寫入新的校驗值。
 
-**什麼時候用：** 你更換了 `OTP_PEPPER`，但線上還有未過期挑戰是用舊鑰簽發的。過渡期結束後可從列表拿掉舊鑰。
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+});
+```
+
+不要把 pepper 寫死在倉庫裡。輪換金鑰時，不要只改這一把、卻不配下面的 `previousPeppers`，否則已經發出、使用者還沒填的驗證碼會全部失敗。
+
+## previousPeppers
+
+輪換 pepper 時的舊金鑰列表。只有 `verify` 會按「當前 pepper → 舊鑰」去試；`issue` 仍然只用當前鑰。不傳時，只能用當前 pepper 校驗。
+
+你已經更換了 `OTP_PEPPER`，但線上還有未過期、用舊鑰簽發的挑戰時，把舊鑰放進列表。過渡期結束後，從列表裡拿掉。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -181,13 +256,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-不配則只有當前鑰能驗過——金鑰一換，舊挑戰立刻全部失敗。
+列表裡的每一項都不能是空串或純空白。與當前 `pepper` 相同的項會被忽略。不配舊鑰就直接換新鑰，舊挑戰會立刻全部驗不過。
 
-### ttl
+## ttl
 
-**是幹什麼的：** 挑戰在快取裡能活多久（登記後到自動消失）。預設 **`10 minutes`**，可寫毫秒或 `'10m'` / `'15 minutes'` 這類 [`DurationInput`](/zh-TW/core/cache#時長-durationinput)。必須大於 0，否則構造拋錯。
+挑戰在快取裡能活多久。到期後 `view` 為 `null`，`verify` 失敗。預設 `'10 minutes'`（例項上的 `otp.ttl` 為 `600000`）。必須是正數時長。
 
-**什麼時候改：** 簡訊延遲大、使用者填碼慢 → 略加大（如 `'15 minutes'`）；安全要求更緊、碼應儘快作廢 → 略減小。例項上的 `otp.ttl` 是解析後的毫秒數。
+簡訊延遲大、使用者填碼慢，可略加大到 `'15 minutes'`；希望驗證碼儘快作廢，可略減小。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -197,13 +272,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-單次 `create` 還可以傳自己的 `ttl`，隻影響這一次挑戰，見下文 [create 入參](#create-入參)。
+單次 `create` 還可以傳入自己的 `ttl`，隻影響這一條挑戰，見後文。
 
-### cooldown
+## cooldown
 
-**是幹什麼的：** 同一 `destination`（郵箱 / 手機號）兩次**發碼**之間的最短間隔。`issue` 與 `touchCooldown` 都用 `setIfNotExists` 佔冷卻鍵——**佔住後不可續期**，已在冷卻中再調只會讀到剩餘時間。預設 **`90s`**，必須大於 0。
+同一個投遞目標兩次發碼之間的最短間隔。`issue` 和 `touchCooldown` 都會佔用這段冷卻，佔住之後不能靠再次呼叫續期。預設 `'90s'`（`otp.cooldown` 為 `90000`）。必須是正數時長。
 
-**什麼時候改：** 運營商限流嚴、怕刷信 → 加大（如 `'2 minutes'`）；產品要「60 秒可重發」→ 寫成 `'60s'`，並與前端倒計時用 `issued.cooldown` / `otp.cooldown` 對齊。
+運營商限流嚴、怕刷信，可加大到 `'2 minutes'`；產品要求 60 秒可重發，寫成 `'60s'`，並讓前端倒計時跟 `issued.cooldown` 對齊。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -213,13 +288,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-冷卻按 destination 計，**不是**按 `challengeId`。使用者狂點「重新發送」會拿到 `cooling_down`；假髮送路徑務必走 `touchCooldown`，否則額度耗盡時仍可能被刷真實簡訊通道。
+冷卻按投遞目標計算。使用者連點「重新發送」會得到冷卻失敗。
 
-### maxAttempts
+## maxAttempts
 
-**是幹什麼的：** **單次挑戰**允許的錯誤校驗次數上限（按 `challengeId` 計數，不是按 destination）。預設 **`5`**，須為正整數。佔座在雜湊比對**之前**完成：超額請求直接 `too_many_attempts`，不再耗比對算力。成功 `issue` 會清掉該挑戰的失敗計數（便於冷卻結束後重籤）。
+這一條挑戰允許填錯多少次。按 `challengeId` 計數。預設 `5`，必須是正整數。
 
-**什麼時候改：** 6 位碼暴力空間仍不小，預設 5 通常夠用；若 `codeLength` 降到 4，應**收緊**次數或配合更短 `ttl`。
+6 位碼配 5 次通常夠用。若把位數降到 4，應同時收緊次數，或縮短 `ttl`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -230,11 +305,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-次數用盡後該挑戰再驗只會 `too_many_attempts`；使用者要重來須重新 `create` + `issue`（並受 cooldown 約束）。別把 maxAttempts 理解成「每個手機號每天總共幾次」——日額度要你自己在業務層做。
+次數用盡後，再提交只會失敗。使用者要重來，需要重新 `create` + `issue`，並且仍受冷卻限制。成功的 `issue` 會清掉該挑戰上已有的填錯次數，方便冷卻結束後重發。不要把 `maxAttempts` 理解成「每個手機號每天總共幾次」——日額度請用 [時段業務額度](/zh-TW/web/security/quota)。
 
-### codeLength
+## codeLength
 
-**是幹什麼的：** 數字驗證碼位數。預設 **`6`**，允許範圍 **4～12**（整數）。預設不帶前導零（首位 1～9，均勻取自 `10^(n-1) … 10^n - 1`），避免 JSON / 數字校驗把 `000042` 收成 `42`。若必須固定含前導零的 n 位串，再開下面的 `leadingZero`。
+數字驗證碼有幾位。預設 `6`。允許範圍是 **4～12** 的整數，超出範圍建立時拋錯。
+
+預設不帶前導零（首位是 1～9），避免有人把驗證碼當數字處理時，把 `000042` 收成 `42`。若產品要求固定 n 位、允許前導零，再開啟下面的 `leadingZero`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -244,11 +321,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-位數越短越要配更嚴的 `maxAttempts` / `cooldown` / `ttl`。超出 4～12 會在構造時拋錯。
+位數越短，越要配合更嚴的 `maxAttempts`、`cooldown` 和 `ttl`。
 
-### leadingZero
+## leadingZero
 
-**是幹什麼的：** 是否允許前導零。預設 **`false`**：碼恆為 n 位且首位非 0。設為 **`true`** 時均勻取自 `0 … 10^n - 1` 再左補零（如 `000042`）——路由上請用 `rule.string()` 收碼，別用 number，也別 `Number(code)`。
+是否允許驗證碼以 `0` 開頭。預設 `false`。這時 6 位碼不會出現 `000042` 這種形態。
+
+設為 `true` 後，可能得到帶前導零的碼。路由上請用 `rule.string()` 接收，不要用 number，也不要 `Number(code)`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -259,11 +338,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-多數簡訊 / 郵件場景保持預設即可；只有產品強制「始終顯示 n 位、含前導零」時再開啟。
+多數簡訊 / 郵件場景保持預設即可。
 
-### keyPrefix
+## keyPrefix
 
-**是幹什麼的：** 快取鍵的字首片段，預設 **`otp-challenge`**。內部會再拼 `challenge` / `attempts` / `cooldown` 等段。同一 `Caching` 上若跑多套互不相關的驗證碼業務（或擔心與其它模組鍵衝突），換成自己的字首。
+快取裡用來區分不同驗證碼業務的字首。預設 `otp-challenge`。
+
+同一份 `Caching` 上要跑兩套互不相關的驗證碼業務（例如登入驗證碼和支付驗證碼）時，各用各的字首：
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -273,55 +354,62 @@ export const otp = new OtpChallenge({
 });
 ```
 
-改字首等於換了一套鍵空間：舊字首下未過期的挑戰不會被新例項讀到。上線改名要當遷移做，或等舊 TTL 自然掉光。
+改字首等於換了一套資料：舊字首下尚未過期的挑戰，新例項讀不到。上線改名要當遷移做，或等舊挑戰自然過期。
 
 ## create 入參
 
-`create` 登記一條尚未簽發的挑戰（`pending`），返回 `{ challengeId }`。
+`create` 登記一條尚未簽發的挑戰，返回 `{ challengeId }`。
 
 ### destination
 
-投遞目標（郵箱 / 手機號等），由**你**先規範化再傳入（大小寫、區號、去空格）。空串會拋錯。冷卻鍵按 destination 的雜湊計——同一邏輯目標請始終傳同一規範化字串，否則冷卻形同虛設。`verify` 時可再傳 `expected.destination` 做二次確認；不一致則 `destination_mismatch`，省略則跳過比對。
+投遞目標（郵箱、手機號等）。由你先規範化再傳入：郵箱轉小寫、去掉空格，手機號統一區號。空串或純空白會拋錯。冷卻按投遞目標計算——同一個邏輯目標必須始終傳同一串規範化結果，否則冷卻形同虛設。
 
 ### payload
 
-業務載荷，**必須**帶可判別的 `action`（建議用字面量聯合）。`verify` 時傳入 `expected.action`，成功結果裡的 `payload` 會按該 action 收窄。別把密碼等敏感欄位塞進 payload——它會進快取。
+業務載荷，必須帶可判別的 `action`。不要把密碼等敏感欄位放進 payload，它會進入快取。校驗成功後，用 `result.payload` 取回你登記時寫入的資料。
 
 ### ip
 
-客戶端 IP 繫結。有瀏覽器請求時傳 `ctx.request.ip`（先配好 [`proxyIP`](/zh-TW/web/#proxyip)）；佇列 / CLI 等無 IP 場景顯式傳 **`null`**。登記了 IP 後，`verify` 的 `expected.ip` 必須相同（漏傳也失敗）；登記為 `null` 時若仍傳 `expected.ip` 會 `ip_mismatch`。
+有瀏覽器請求時傳 `ctx.request.ip`。佇列、命令列等沒有 IP 的場景顯式傳 `null`。登記了 IP 之後，`verify` 必須帶相同的 `expected.ip`。
 
-### ttl（可選，覆蓋例項預設）
+### ttl
 
-只拉長 / 縮短**這一次**挑戰的存活，不影響例項預設，也不影響 cooldown。
+可選。只改變這一條挑戰的存活時間，不影響例項預設值，也不影響冷卻。
 
 ```typescript
 const { challengeId } = await otp.create({
-  // [!code focus:8]
   destination: email,
   ip: ctx.request.ip,
   payload: { action: 'reset-password', userId },
-  ttl: '20 minutes', // 本次更久；省略则用构造时的 ttl
+  ttl: '20 minutes', // [!code highlight]
 });
 ```
 
-## verify 的 reason（對內用）
+省略 `ttl` 時，使用構造時的例項預設值。
 
-失敗結果是 `{ ok: false, reason }`。**別把 reason 原樣返回給終端使用者**（反列舉時對外統一成驗證失敗即可）：
+## verify 失敗原因（只給服務端看）
 
-| reason                                                     | 含義                                                                 |
-| ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| `challenge_not_found`                                      | 不存在、已過期，或成功後已被消費                                     |
-| `code_not_issued`                                          | 還在 `pending`（create 後尚未成功 issue；或只 touchCooldown 假成功） |
-| `invalid`                                                  | 碼錯，且尚未達 `maxAttempts`                                         |
-| `action_mismatch` / `destination_mismatch` / `ip_mismatch` | 與登記不一致                                                         |
-| `too_many_attempts`                                        | 錯誤次數已滿（佔座在雜湊比對前完成，超額不再耗比對算力）             |
+失敗時返回 `{ ok: false, reason }`。不要把 `reason` 原樣返回給終端使用者；對外統一成「驗證碼無效」即可。
 
-未簽發前即使 action / IP 不對，也先返回 `code_not_issued`，避免用 reason 探測挑戰內容。
+| reason | 含義 |
+| --- | --- |
+| `challenge_not_found` | 不存在、已過期，或成功後已被消費 |
+| `code_not_issued` | 還在等待簽發：只 `create` 了，或只做了 `touchCooldown` 假成功 |
+| `invalid` | 驗證碼不對，且尚未達到 `maxAttempts` |
+| `action_mismatch` | 場景和登記時不一致 |
+| `destination_mismatch` | 傳入了 `expected.destination`，但和登記不一致 |
+| `ip_mismatch` | IP 繫結未通過 |
+| `too_many_attempts` | 這條挑戰的填錯次數已滿 |
 
-## 下一步
+挑戰尚未簽發時，即使 `action` 或 IP 不對，也會先返回 `code_not_issued`，避免別人靠不同的失敗原因去探測挑戰內容。
 
-- 共享快取：[快取](/zh-TW/core/cache)（`setIfNotExists` / `setIfExists`）
-- 登入會話：[Session 策略](/zh-TW/web/auth/auth-session-strategy)
-- 統一鑑權入口：[Auth](/zh-TW/web/auth/)
-- 錯誤信封：[錯誤格式](/zh-TW/web/errors)
+服務端日誌可以記錄 `reason`，方便你區分「使用者填錯」和「挑戰過期」：
+
+```typescript
+if (!result.ok) {
+  logger.info({ reason: result.reason }, 'otp verify failed');
+  return ctx.throw(400, { code: 'OTP_INVALID', message: '驗證碼無效' });
+}
+```
+
+每天傳送上限見 [時段業務額度](/zh-TW/web/security/quota)。登入會話見 [Session 策略](/zh-TW/web/auth/auth-session-strategy)。真實 IP 見 [proxyIP](/zh-TW/web/#proxyip)。

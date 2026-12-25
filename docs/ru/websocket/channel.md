@@ -4,28 +4,70 @@ outline: deep
 
 # Маршрутизация событий Channel
 
-В Web интерфейсы различают по «пути»; в WebSocket — по «имени события». В `src/channels` вы раскладываете файлы по бизнесу, каждый экспортирует `Channel`, регистрирует обработчик через `channel.on('имя-события', { ... })`, а на входе приложения одним вызовом вешает `channels('./src/channels')` — та же привычка, что `routers('./src/routers')`.
+Web различает интерфейсы по пути, например `GET /users`. После подключения WebSocket обе стороны всё время говорят по одному соединению, поэтому **имя события** решает, что должна сделать эта сообщение: `ping`, `chat.send`.
 
-Сразу разведите термин: **Channel — это не комната**. Channel только группирует код в файле; «лобби / номер заказа» — это `join` / `room(...).send`. В одном файле Channel можно обрабатывать несколько событий и входить в несколько комнат.
+**Channel** — файл с этими обработчиками. В `src/channels` вы делите файлы по бизнесу, каждый файл экспортирует один `Channel` и регистрирует обработчик через `channel.on('имя-события', { ... })`. В конце на `WebsocketApp` всё вешается одним `channels('./src/channels')` — привычка та же, что у `routers('./src/routers')` в Web.
 
-## Как клиент шлёт и как сервер принимает
+Channel только складывает код в один файл. **Комната** вроде лобби или номера заказа появляется позже через `join` и `room(...).send`. Один файл Channel вполне может обрабатывать несколько событий и входить в несколько комнат.
 
-Для стандартного WebSocket (`WsTransport`) одна рамка — JSON:
+Если realtime-канал ещё не повешен на HTTP, сначала закончите [вход WebSocket-приложения](/ru/websocket/). Там установка пакетов, `src/ws.ts` и `attach` во входе HTTP. Ниже ещё раз дан минимальный рабочий вход, чтобы можно было сверить.
+
+## Как клиент отправляет и как сервер принимает
+
+При стандартном WebSocket каждый кадр из браузера — JSON:
 
 ```json
 { "event": "chat.send", "data": { "roomId": "lobby", "text": "hi" } }
 ```
 
-`event` должен **буква в букву** совпадать со строкой в `channel.on`; `data` — полезная нагрузка, её валидирует `payload()` на следующей странице. Если транспорт Socket.IO, в браузере это `socket.emit('chat.send', { ... })`, имя события по-прежнему соответствует `channel.on`.
+`event` должен совпадать со строкой в `channel.on` символ в символ. `data` — полезная нагрузка этого сообщения. Для настоящего интерфейса проверяйте через [payload](/ru/websocket/payload), не угадывайте типы полей в обработчике.
 
-## Первый Channel, который отвечает pong
+Если транспорт сменить на Socket.IO, на стороне браузера будет `socket.emit('chat.send', { ... })`, имя события по-прежнему соответствует `channel.on`. См. [транспорт](/ru/websocket/transport).
 
-Начните с `ping`, затем «войти в комнату» и «отправить чат» — после сохранения переподключитесь и проверьте:
+Имя события не может быть пустой строкой и не может содержать невидимые пустые символы, иначе при регистрации будет исключение. В стандартном WebSocket имя события не длиннее 128 символов. Если имя слишком длинное или кадр не является корректным JSON, соединение обрывается.
+
+## Если вход ещё не повешен, сначала дополните эти два файла
+
+`src/ws.ts`:
 
 ```typescript
-// src/channels/chat.channel.ts
-import { Channel, payload } from '@aomex/websocket';
-import { rule } from '@aomex/common';
+// src/ws.ts
+import { WebsocketApp, channels } from '@aomex/websocket';
+import { WsTransport } from '@aomex/websocket-ws-transport';
+import { logger } from '@/services/logger.service';
+
+export const ws = new WebsocketApp({
+  logger,
+  language: { mode: 'fixed', language: 'ru-RU' },
+  path: '/ws',
+  transport: new WsTransport(),
+  mount: [channels('./src/channels')], // [!code highlight]
+});
+```
+
+В `src/web.ts` attach выполняется до `listen`:
+
+```typescript
+const server = app.http({});
+ws.attach(app, server);
+server.listen(3000);
+```
+
+`channels('./src/channels')` сканирует `.ts` / `.js` в этом каталоге и собирает только экземпляры `Channel`. Поэтому каждый файл должен писать `export const channel = new Channel()`. Если файлы не найдены, какое бы событие вы ни отправили, обработчика не будет.
+
+В юнит-тесте или если сканировать каталог не хочется, можно передать экземпляры напрямую:
+
+```typescript
+mount: [channels([chatChannel, pingChannel])],
+```
+
+## Сначала ping / pong
+
+Создайте `src/channels/ping.channel.ts`:
+
+```typescript
+// src/channels/ping.channel.ts
+import { Channel } from '@aomex/websocket';
 
 export const channel = new Channel();
 
@@ -34,12 +76,46 @@ channel.on('ping', {
     await ctx.send('pong', { at: Date.now() });
   },
 });
+```
 
-channel.on('room.join', { // [!code focus:7]
+После запуска HTTP-входа в консоли браузера выполните:
+
+```typescript
+const socket = new WebSocket('ws://localhost:3000/ws');
+socket.onopen = () => {
+  socket.send(JSON.stringify({ event: 'ping', data: {} }));
+};
+socket.onmessage = (ev) => {
+  console.log(JSON.parse(String(ev.data)));
+};
+```
+
+Если получилось, вы увидите `{ event: 'pong', data: { at: ... } }`.
+
+Одно и то же имя события нельзя зарегистрировать дважды: ни в одном файле, ни в двух файлах Channel. При загрузке будет исключение, чтобы не казалось, что оба обработчика повешены, а на деле работает только один.
+
+Если имя события от клиента не взял ни один Channel, оно уходит наружу. По умолчанию тихо отбрасывается. На стыковке в `src/ws.ts` можно написать `unknownEvent: 'error'`, фреймворк отправит `event: 'error'`.
+
+## Войти в комнату и отправить сообщение чата
+
+Комната (room) — список соединений. Вы вызываете `ctx.client.join('lobby')`, и это соединение входит в комнату `lobby`. Затем `ctx.room('lobby').send(...)` отправит сообщение людям в этой комнате.
+
+Создайте `src/channels/chat.channel.ts`. Входящие поля сначала объявите через `payload()`, тогда у `ctx.payload` появятся типы, а при отсутствии поля бизнес не запустится. Подробности — на странице [входящий payload](/ru/websocket/payload).
+
+```typescript
+// src/channels/chat.channel.ts
+import { Channel, payload } from '@aomex/websocket';
+import { rule } from '@aomex/common';
+
+export const channel = new Channel();
+
+channel.on('room.join', { // [!code focus:9]
   mount: [payload({ roomId: rule.string() })],
   action: async (ctx) => {
     await ctx.client.join(ctx.payload.roomId);
-    await ctx.room(ctx.payload.roomId).send('room.joined', { id: ctx.client.id });
+    await ctx.room(ctx.payload.roomId).send('room.joined', {
+      id: ctx.client.id,
+    });
   },
 });
 
@@ -47,7 +123,7 @@ channel.on('chat.send', {
   mount: [
     payload({
       roomId: rule.string(),
-      text: rule.string().max(2000),
+      text: rule.string().length({ max: 2000 }),
     }),
   ],
   action: async (ctx) => {
@@ -60,51 +136,54 @@ channel.on('chat.send', {
 });
 ```
 
-Если на входе уже висит `channels('./src/channels')`, в браузере так:
+Сохраните и перезапустите (или дождитесь горячей перезагрузки). Откройте в браузере **две** вкладки и в каждой вставьте скрипт ниже. После входа второй вкладки первая должна увидеть в консоли `room.joined`.
 
 ```typescript
 const socket = new WebSocket('ws://localhost:3000/ws');
 socket.onopen = () => {
-  socket.send(JSON.stringify({ event: 'ping', data: {} }));
-  socket.send(
-    JSON.stringify({ event: 'room.join', data: { roomId: 'lobby' } }),
-  );
+  socket.send(JSON.stringify({ event: 'room.join', data: { roomId: 'lobby' } }));
 };
 socket.onmessage = (ev) => {
   console.log(JSON.parse(String(ev.data)));
 };
 ```
 
-В тестах или без сканирования каталога можно передать экземпляры напрямую:
+Затем в одной из вкладок отправьте сообщение:
 
 ```typescript
-mount: [channels([chatChannel, orderChannel])],
+socket.send(
+  JSON.stringify({
+    event: 'chat.send',
+    data: { roomId: 'lobby', text: 'hello' },
+  }),
+);
 ```
 
-::: warning
-Одно и то же имя события нельзя зарегистрировать дважды — ни в одном файле, ни между файлами. При загрузке сразу будет ошибка, чтобы не казалось, что «оба handler висят», а реально работает один.
-:::
+Другая вкладка, уже вошедшая в `lobby`, увидит `chat.message`. Сторона, которая отправила сообщение, из-за `{ except: ctx.client }` не получит только что отправленное сообщение снова.
 
-Если имя события от клиента никто не заявил, вызов уйдёт наружу через `next()`; по умолчанию его тихо отбрасывают. На входе можно поставить `unknownEvent: 'error'` — при стыковке так нагляднее.
+Если открыта только одна вкладка и при этом стоит `except`, в вашей консоли может не появиться ни одного нового сообщения. Это ожидаемо. Если хотите видеть эхо у себя, сначала уберите `except`.
 
-## ctx внутри action
+Если сделать `room('lobby').send` и забыть `join`, комната пустая, никто не получит сообщение. При установке соединения фреймворк автоматически добавляет клиента только в комнату с именем `client.id`, в `lobby` сам не заходит.
 
-Думайте о ctx как о «рабочем столе этой входящей рамки». Сразу после соединения фреймворк уже ввёл его в комнату с именем `client.id`, поэтому снаружи можно делать point-to-point через `ws.room(какой-то-id).send(...)`. При обрыве клиент сам покидает все комнаты — руками чистить обычно не нужно.
+## Что умеет ctx в обработчике
 
-Частые приёмы:
+Думайте о `ctx` как о рабочем столе этого входящего сообщения. При обрыве фреймворк сам выведет соединение из всех комнат, свою очистку обычно писать не нужно.
 
-| Что нужно | Как писать |
+| Что нужно сделать | Как писать |
 | --- | --- |
-| Имя события | `ctx.event` |
-| Сырой data (ещё без валидации) | `ctx.rawPayload` |
-| Данные после валидации | `ctx.payload` (сначала повесьте `payload()`) |
-| Ответ только этому соединению | `ctx.send(...)` или `ctx.client.send(...)` |
-| Войти / выйти из комнаты | `ctx.client.join(name)` / `leave(name)` |
-| Пуш в комнату | `ctx.room(name).send(...)` (по умолчанию **включая себя**) |
-| Пуш всем онлайн | `ctx.all.send(...)` |
-| Закрыть текущее соединение | `ctx.client.close(code, reason)` |
+| Посмотреть имя события | `ctx.event` |
+| Посмотреть сырой data (ещё без проверки) | `ctx.rawPayload` |
+| Посмотреть данные после проверки | `ctx.payload` (сначала нужно повесить `payload()`) |
+| Ответить только этому соединению | `await ctx.send(...)` или `await ctx.client.send(...)` |
+| Войти / выйти из комнаты | `await ctx.client.join(name)` / `await ctx.client.leave(name)` |
+| Посмотреть, в каких комнатах вы уже есть | `await ctx.client.getRooms()` |
+| Отправить в комнату | `await ctx.room(name).send(...)` (по умолчанию включая себя) |
+| Отправить всем онлайн | `await ctx.all.send(...)` |
+| Выкинуть текущее соединение | `await ctx.client.close(code, reason)` |
+| Прочитать Cookie / IP рукопожатия | `ctx.client.request.cookies`, `ctx.client.request.ip` |
+| Писать лог | `ctx.logger` (тот экземпляр, который передали при создании `WebsocketApp`) |
 
-Broadcast в комнату по умолчанию доходит и до вас. В чате, чтобы не получать своё же сообщение, добавьте `{ except: ctx.client }`:
+Рассылка в комнату по умолчанию отправляет и себе. В чате, если не хотите получать своё только что отправленное сообщение, добавьте `{ except: ctx.client }`:
 
 ```typescript
 await ctx.room('lobby').send(
@@ -114,9 +193,23 @@ await ctx.room('lobby').send(
 );
 ```
 
-## Немного бизнес-данных на соединении
+`except` можно передать и строкой id. Точка-точка: `await ctx.room(client.id собеседника).send(...)`.
 
-`ctx.client.data` — обычный объект, живущий с этим соединением: после логина положите `userId`, следующие события читают его напрямую. Тип по умолчанию — `Record<string, unknown>`; при необходимости расширьте модуль:
+При кике код закрытия вы договариваете с фронтендом. Стандартный WebSocket умеет передать code / reason в браузер:
+
+```typescript
+channel.on('session.kick', {
+  action: async (ctx) => {
+    await ctx.client.close(4000, 'kicked');
+  },
+});
+```
+
+## Записать немного бизнес-данных на соединении
+
+`ctx.client.data` — обычный объект, который живёт вместе с этим соединением. После успешного логина положите туда `userId`, следующие события читают его напрямую. После обрыва соединения эти данные пропадают, не считайте их базой.
+
+Тип по умолчанию довольно широкий. Если нужны подсказки редактора, расширьте модуль в проекте, например создайте `src/types/websocket.d.ts`:
 
 ```typescript
 channel.on('auth.ok', {
@@ -138,9 +231,13 @@ declare module '@aomex/websocket' {
 }
 ```
 
-## Общий mount на весь файл
+Сообщения одного соединения обрабатываются по порядку, чтобы два сообщения одновременно не меняли `client.data` и не входили/выходили из комнаты. Разные соединения по-прежнему параллельны.
 
-Всем событиям Channel нужна авторизация? Задайте `new Channel({ mount })` — меньше копипасты в каждом `on`. У события свой `mount` всё равно может добавить `payload()` и т.п. только для этой ветки.
+## Общий mount на весь Channel
+
+Все события в файле должны сначала проверить логин? Пишите это в `new Channel({ mount })` — удобнее, чем копировать в каждый `on`. Свой `mount` у события по-прежнему может повесить `payload()`, это действует только на это событие. Порядок: сначала mount Channel, потом mount этого события, и только потом `action`.
+
+Имя `requireLogin` ниже только для примера. Вам нужно самим написать WebSocket-middleware: если логина нет, вызвать `ctx.client.send('error', ...)` и остановить дальнейший ход. Как писать middleware — на странице [middleware](/ru/core/middleware).
 
 ```typescript
 export const channel = new Channel({
@@ -148,7 +245,7 @@ export const channel = new Channel({
 });
 
 channel.on('chat.send', {
-  mount: [payload({ text: rule.string().max(2000) })],
+  mount: [payload({ text: rule.string().length({ max: 2000 }) })],
   action: async (ctx) => {
     await ctx.room('lobby').send('chat.message', {
       from: ctx.client.id,
@@ -158,19 +255,15 @@ channel.on('chat.send', {
 });
 ```
 
-Временно отключить отладочное событие — `disabled`; в production оно просто не регистрируется:
+Чтобы временно выключить отладочное событие, используйте `disabled`. При `true` это событие вообще не регистрируется. Если клиент в проде снова отправит это имя, оно обработается как неизвестное:
 
 ```typescript
 channel.on('debug.dump', {
-  disabled: process.env.NODE_ENV === 'production',
+  disabled: process.env.NODE_ENV === 'production', // [!code highlight]
   action: async (ctx) => {
     await ctx.send('debug.dump', ctx.client.data);
   },
 });
 ```
 
-## Дальше
-
-- [Входящий payload](/ru/websocket/payload) — больше не делайте `as` на data вручную
-- [Исходящий emit](/ru/websocket/emit) — сузить типы `send` и попасть в AsyncAPI
-- [Точка входа](/ru/websocket/) — пуш в комнаты из HTTP-маршрута
+Как проверять входящие поля и как объявлять исходящие события — дальше на страницах [входящий payload](/ru/websocket/payload) и [исходящий emit](/ru/websocket/emit).

@@ -4,24 +4,27 @@ outline: deep
 
 # rule.enum()
 
-把欄位限制在 **有限取值集合**：status、sort、role（寫進 OpenAPI enum）。
+排序方向、訂單狀態、成員角色，取值只有幾種。`rule.enum()` 把欄位限制在有限集合裡。過關後型別收成聯合字面量（例如 `'asc' | 'desc'`），OpenAPI 裡會寫成 `enum`。
 
-通用鏈見 [通用鏈式](../chain)，下文只寫**本規則專屬**方法。
+不在集合裡的值，掛到 [查詢字串](/zh-TW/web/query) 後通常 **422**。只能等於某一個值時，用 [literal](./literal)。可選 / 預設值見 [通用鏈式](../chain)。
+
+列表排序寫在 `src/schemas/list-query.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
 export const listQuery = schema({
-  sort: rule.enum(['asc', 'desc']).default('desc'), // [!code highlight]
+  sort: rule.enum(['asc', 'desc']).default('desc'),
 });
-// ?sort=asc → 'asc'；非法值 → 失败
 ```
 
-- 陣列入參推斷為聯合字面量（如 `'asc' | 'desc'`）。
-- pick / omit 得到新列舉驗證器，常保留 optional / default。
-- pick / omit 結果為空，或 default 不在集合內，配置期會拋錯。
+- `?sort=asc` → `'asc'`
+- 省略 `sort` → `'desc'`
+- `?sort=hot` → 422
 
-業務裡已經有 TypeScript `enum`（或 `as const` 列舉物件）時，可以直接傳給 `rule.enum`，不必再手抄一份陣列：
+## 直接傳入 TypeScript enum
+
+業務裡已經有 `enum` 時，不必再手抄一份陣列。可以寫在 `src/schemas/color.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -34,37 +37,39 @@ enum Color {
 export const patchBody = schema({
   color: rule.enum(Color), // [!code highlight]
 });
-// { color: 'red' } → Color.Red；'green' → 失败
 ```
 
-通過後的型別是列舉成員（`Color`），不是裸的 `'red' | 'blue'`——`ctx.body.color` 可以直接和 `Color.Red` 比較。數字 enum 同理，推斷為 `Status`：
+- `{ color: 'red' }` → 通過，型別是 `Color`，可以和 `Color.Red` 比較
+- `{ color: 'green' }` → 422
+
+數字 enum 同理：
 
 ```typescript
 import { rule } from '@aomex/common';
 
-enum Status {
+enum Status { // [!code focus:6]
   Off = 0,
   On = 1,
 }
 
-rule.enum(Status); // → Status
+rule.enum(Status);
 ```
 
-沒有 `enum` 關鍵字、只有常量物件時，加 `as const` 再傳入即可，推斷為取值聯合：
+沒有 `enum` 關鍵字、只有常量物件時，加上 `as const`：
 
 ```typescript
 import { rule } from '@aomex/common';
 
 const Role = { Admin: 'admin', User: 'user' } as const;
 
-rule.enum(Role); // → 'admin' | 'user'
+rule.enum(Role);
 ```
 
-物件的值只能是 string / number；布林值請用陣列寫法 `rule.enum([true, false])`。
+這時型別是 `'admin' | 'user'`。物件的值只能是 string 或 number；布林列舉寫成 `rule.enum([true, false])`。
 
-### pick(...values | values[])
+## pick(...values 或 values[])
 
-**什麼時候用：** 全量狀態給管理端；使用者釋出介面只允許 draft → published。
+只**保留**列出的取值，得到新的列舉規則。`optional` / `nullable` / `default` 會跟著留下來。管理端能看到全部狀態、使用者釋出介面只允許 `draft` 和 `published` 時用它。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -74,11 +79,13 @@ status.pick('draft', 'published');
 status.pick(['draft', 'published']);
 ```
 
-傳了 TS enum 時，pick / omit 用成員本身即可：`rule.enum(Color).pick(Color.Red, Color.Blue)`。
+傳入 TS enum 時，用成員本身：`rule.enum(Color).pick(Color.Red, Color.Blue)`。
 
-### omit(...values | values[])
+`pick` 之後若集合變空，配置階段會拋錯。若原來有 `default('archived')`，`pick` 掉 `archived` 後預設值不在集合裡，同樣會在配置階段拋錯。
 
-**什麼時候用：** 建立時不能選 archived；篩選下拉去掉內部態。
+## omit(...values 或 values[])
+
+**去掉**列出的取值，得到新的列舉規則。建立時不能選 `archived`、篩選下拉去掉內部狀態時用它。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -86,17 +93,17 @@ import { rule } from '@aomex/common';
 rule.enum(['draft', 'published', 'archived']).omit('archived');
 ```
 
-改 default 後記得仍落在 pick/omit 後的集合裡。
+去掉之後，`'archived'` 會 422。同樣要保證 `default` 仍落在新集合裡。
 
-### strict(is?: boolean)
+## strict(is?: boolean)
 
-**什麼時候用：** 數字列舉且 body 已是 number；query 字串常保持預設。
+預設情況下，query 裡的 `'1'` 可以收成數字列舉 `1`，`'true'` 可以收成布林 `true`。開啟 strict 後，不再做這種轉換。JSON body 裡數字列舉已經是 number 時可以開；query 字串通常保持預設。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.enum([0, 1, 2]).strict();
-// '1' → 失败；1 → 通过
 ```
 
-通用鏈見 [通用鏈式](../chain)；[literal](./literal)、[oneOf](./one-of)、[string](./string)。
+- `1` → 通過
+- `'1'` → 422

@@ -4,24 +4,11 @@ outline: deep
 
 # 从 Koa 迁移
 
-Koa 的洋葱中间件和 `ctx` 与 aomex 最接近：你已经习惯 `await next()`。迁过来时重点不是「再学一套 ctx」，而是——
+[Koa](https://koajs.com/) 用洋葱中间件和 `ctx` 处理 HTTP。你如果已经习惯 `await next()`，中间件这一层会觉得眼熟。迁到 aomex 时，响应改成 `ctx.send`。校验放进路由的 mount。往 ctx 挂字段时写上泛型。路由用 `routers('./src/routers')` 按文件挂上，代替手写 `app.use(router.routes())` 清单。
 
-- 响应用 `ctx.send`，不要再 `ctx.body = …`
-- 校验进路由 mount，不要在 action 里 `Number(ctx.query.page)`
-- 往 ctx 挂字段时写上 `middleware.web<{ … }>` 泛型，类型才会流向 action
-- 用 `routers('./src/routers')` 按文件挂路由，代替手写 `app.use(router.routes())` 清单
+先按 [快速安装](/zh/starting/installation) 建好 aomex 项目，确认首页是 `Hello World`，Docker 保持运行。再打开原来的 Koa 项目，先挑一条不用登录的 GET。脚手架已写好 `src/web.ts` 的 logger、language、proxyIP，先不要删。整仓顺序见 [迁移指南总览](/zh/migrate/)。
 
-共性心智见 [迁移指南总览](/zh/migrate/)。若还没有 aomex 项目，先走 [快速安装](/zh/starting/installation)。
-
-## 这一页带你做什么
-
-1. 把 `new Koa()` 换成带必填项的 `WebApp`
-2. 把 `@koa/router` 迁成 aomex `Router` + 目录扫描
-3. 对照中间件挂载层级与 Props 类型
-4. 用 `query` / `body` / `params` 换掉手写 parse
-5. 对齐 `ctx.throw` / 响应写法，并处理全局错误信封
-
-## 应用入口
+## 应用入口对上 WebApp
 
 Koa：
 
@@ -35,33 +22,33 @@ app.use(bodyParser());
 app.listen(3000);
 ```
 
-aomex：
+aomex 脚手架生成的 `src/web.ts` 已经包含下面这些必填项。迁的时候先确认 `mount` 末尾有 `routers('./src/routers')`：
 
 ```typescript
+// 仅作对照。日常请改脚手架生成的 src/web.ts。
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:5]
-  logger,
+  logger, // [!code focus:5]
   language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' }, // 本地；生产常用 mode: 'specify'
+  proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
 
 app.listen(3000);
 ```
 
-| Koa                           | aomex                                 | 说明                                                                         |
-| ----------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- |
-| `app.proxy = true`            | `proxyIP`                             | `detect` 方便本地；生产按反代层数用 `specify` + `header` + `hops`            |
-| `koa-bodyparser` / `koa-body` | 路由 [body()](/zh/web/body)           | 按接口声明；整站上限 `body.payload.maxSize`                                  |
-| `app.on('error', …)`          | `app.on('error')` + 默认打到 `logger` | 改对外错误 JSON 用 [formatError](/zh/web/errors)，别只在 error 事件里改 body |
-| 自管 SIGTERM                  | 应用关停链路                          | 见 [Web 应用入口](/zh/web/)                                                  |
+| Koa | aomex | 说明 |
+| --- | --- | --- |
+| `app.proxy = true` | `proxyIP` | `detect` 方便本地。生产按反向代理层数用 `specify`，并写明 `header` 和 `hops` |
+| `koa-bodyparser` / `koa-body` | 路由上的 [body()](/zh/web/body) | 按接口声明。整站上限用 `body.payload.maxSize` |
+| `app.on('error', …)` | 默认把未处理错误打到 `logger` | 改对外错误 JSON 用 [formatError](/zh/web/errors)，不要只在 error 事件里改响应体 |
+| 自己处理 SIGTERM | 应用关停链路 | 见 [Web 应用入口](/zh/web/) |
 
-`language` 管的是校验失败等**框架文案**，不是业务 i18n——业务词条见 [业务国际化](/zh/advanced/i18n)。
+`language` 管校验失败等框架提示，业务多语言见 [业务国际化](/zh/advanced/i18n)。`pnpm start` 后首页仍是 `Hello World`，说明入口还能起来。
 
-## 路由注册
+## `@koa/router` 收成 Router 文件
 
 `@koa/router`：
 
@@ -81,7 +68,9 @@ router.get('/:id', async (ctx) => {
 app.use(router.routes()).use(router.allowedMethods());
 ```
 
-aomex——每个文件导出一个 `Router`，响应必须 `ctx.send`：
+aomex 里每个文件导出一个 `Router`，响应必须 `ctx.send`。路径参数要先用 `params()` 检查。
+
+新建 `src/routers/user.router.ts`：
 
 ```typescript
 // src/routers/user.router.ts
@@ -96,8 +85,7 @@ router.get('/', {
   },
 });
 
-router.get('/:id', {
-  // [!code focus:8]
+router.get('/:id', { // [!code focus:6]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -105,47 +93,57 @@ router.get('/:id', {
 });
 ```
 
-挂到应用：
+确认 `src/web.ts` 里已有：
 
 ```typescript
 mount: [routers('./src/routers')],
 ```
 
-| `@koa/router`                                     | aomex                                    |
-| ------------------------------------------------- | ---------------------------------------- |
-| `prefix` 选项                                     | `Router({ prefix })`                     |
-| `router.use(middleware)`                          | `Router({ mount: [...] })`               |
-| 单条 `router.get(path, mw1, mw2, handler)`        | 对象形式：`mount: [mw1, mw2]` + `action` |
-| `allowedMethods()`                                | 未允许的方法由框架处理；不必单独挂一层   |
-| 多路由 `app.use(a.routes()); app.use(b.routes())` | 目录扫描，或 `routers([a, b])`           |
+自测：
 
-细则见 [接口路由](/zh/web/router)。
+```bash
+curl -i http://localhost:3000/users
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/abc
+```
 
-## 中间件：很像，类型要声明
+前两条应是 200 JSON；`/users/abc` 应是 422。
 
-签名仍是 `(ctx, next)`，记得 `await next()`。和 Koa 最大的工程差异是：**Props 泛型**——只赋值不写泛型，运行时有字段，TypeScript 当它不存在。
+| `@koa/router` | aomex |
+| --- | --- |
+| `prefix` 选项 | `Router({ prefix })` |
+| `router.use(middleware)` | `Router({ mount: [...] })` |
+| 单条 `router.get(path, mw1, mw2, handler)` | 对象形式：`mount: [mw1, mw2]` + `action` |
+| `allowedMethods()` | 不允许的方法由框架处理，不必再挂一层 |
+| 多份 `app.use(a.routes())` | 目录扫描，或测试时 `routers([a, b])` |
+
+只写 `ctx.body = …` 在 aomex 不会按 Koa 的习惯把响应发出去。一律改成 `ctx.send` / `ctx.throw` / `ctx.redirect`。细则见 [接口路由](/zh/web/router)。
+
+## 中间件签名像，类型要声明
+
+签名仍是 `(ctx, next)`，记得 `await next()`。和 Koa 最大的差别是：只给 ctx 赋值、不写泛型时，运行时有这个字段，TypeScript 仍当它不存在。
+
+新建 `src/middleware/request-id.md.ts`：
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
 
-挂载层级与 Koa 对照：
-
-| Koa                             | aomex                           |
-| ------------------------------- | ------------------------------- |
-| `app.use(...)`                  | `WebApp.mount`                  |
-| `router.use(...)`               | `Router({ mount: [...] })`      |
+| Koa | aomex |
+| --- | --- |
+| `app.use(...)` | `WebApp` 的 `mount` |
+| `router.use(...)` | `Router({ mount: [...] })` |
 | `router.get(path, mw, handler)` | 该路由对象的 `mount` + `action` |
 
-全站示例：
+打开 `src/web.ts`，在 `routers('./src/routers')` 前面加上 `withRequestId`，并补上 import。不要删掉脚手架已有项。最小对照：
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
@@ -158,21 +156,18 @@ const app = new WebApp({
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:4]
-    cors(),
+    cors(), // [!code focus:4]
     withRequestId,
     routers('./src/routers'),
   ],
 });
 ```
 
-全局 mount 往 ctx 挂了字段时，还要在入口写 `declare module '@aomex/web'`，全站类型才能看见——见 [Web 应用入口](/zh/web/) 的提示。中间件专页：[中间件](/zh/core/middleware)。
+全站 mount 往 ctx 挂了字段时，`src/web.ts` 里要保留 `declare module '@aomex/web'`。见 [Web 应用入口](/zh/web/)。中间件专页：[中间件](/zh/core/middleware)。
 
-::: tip
-若你已有「只读 header、写 log、不赋 `ctx.body`」的 Koa 中间件，迁逻辑时往往只改：读字段名（`ctx.request.headers`）+ 导出为 `middleware.web`。真正费事的是把散落在 action 里的校验收进 `rule`。
-:::
+如果你已有「只读 header、写日志、不改响应体」的 Koa 中间件，迁的时候通常改两处：读字段改成 `ctx.request.headers`，并导出为 aomex 中间件。真正费事的是把散落在 action 里的校验收进 `rule`。Koa 中间件不能原样塞进 aomex 的 `mount`。官方 CORS、压缩、Helmet、限流请用对应 `@aomex/*` 包。
 
-## 输入校验：别再在 action 里 parse
+## 参数不要再在 action 里解析
 
 Koa 里常见：
 
@@ -192,16 +187,14 @@ router.post('/', async (ctx) => {
 });
 ```
 
-改成 mount 上的验证器：
+改成 mount 上的验证器。把 `src/routers/user.router.ts` 里的列表和创建改成：
 
 ```typescript
+// 把这些 import 补进 src/routers/user.router.ts
 import { rule } from '@aomex/common';
-import { body, query, Router } from '@aomex/web';
+import { body, params, query, Router } from '@aomex/web';
 
-export const router = new Router({ prefix: '/users' });
-
-// [!code focus:12]
-router.get('/', {
+router.get('/', { // [!code focus:12]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -226,36 +219,41 @@ router.post('/', {
 });
 ```
 
-这时 `ctx.query.page` 是 number；`default(1)` 让缺省时类型上仍是必填 number。没挂 `query()` 时只有较宽的 `ctx.request.query`，别当可信输入。
+自测：
 
-| 需求        | 文档                            |
-| ----------- | ------------------------------- |
-| 查询串      | [查询字符串](/zh/web/query)     |
-| JSON / 表单 | [请求实体](/zh/web/body)        |
-| `:id`       | [路径参数](/zh/web/params)      |
-| 上传        | [文件上传](/zh/web/attach)      |
-| 复用字段表  | [schema](/zh/validators/schema) |
+```bash
+curl -i "http://localhost:3000/users?page=2"
+curl -i "http://localhost:3000/users?page=0"
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+```
 
-## 响应与错误
+`default(1)` 让没传 page 时类型上仍是必填的 number。没挂 `query()` 时只有较宽的 `ctx.request.query`，不要当可信输入。`page=0` 应得到 422。查询串见 [查询字符串](/zh/web/query)，JSON / 表单见 [请求实体](/zh/web/body)，`:id` 见 [路径参数](/zh/web/params)，上传见 [文件上传](/zh/web/attach)，复用字段表见 [schema](/zh/validators/schema)。
 
-| Koa                                 | aomex                                       |
-| ----------------------------------- | ------------------------------------------- |
-| `ctx.body = data`                   | `ctx.send(data)`                            |
-| `ctx.status = 201; ctx.body = data` | `ctx.send(201, data)`                       |
-| `ctx.status = 204`                  | `ctx.send(204)`                             |
-| `ctx.throw(404, 'msg')`             | `ctx.throw(404, 'msg')`（保持）             |
-| `ctx.redirect('/x')`                | `ctx.redirect('/x')`                        |
-| `ctx.set('X-Foo', '1')`             | 按响应 API / 中间件设置头（以类型提示为准） |
-| `app.on('error')` 里拼 JSON         | 优先 [formatError](/zh/web/errors)          |
+## 响应和错误怎么对
+
+| Koa | aomex |
+| --- | --- |
+| `ctx.body = data` | `ctx.send(data)` |
+| `ctx.status = 201; ctx.body = data` | `ctx.send(201, data)` |
+| `ctx.status = 204` | `ctx.send(204)` |
+| `ctx.throw(404, 'msg')` | `ctx.throw(404, 'msg')`（保持） |
+| `ctx.redirect('/x')` | `ctx.redirect('/x')` |
+| `ctx.set('X-Foo', '1')` | 用 `ctx.response.setHeader(...)`（以编辑器类型提示为准） |
+| `app.on('error')` 里拼 JSON | 优先 [formatError](/zh/web/errors) |
+
+把按 id 取用户写成可粘贴版本。将下面内容合并进 `src/routers/user.router.ts`，替换原来的 `GET /:id`：
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-const router = new Router({ prefix: '/users' });
-
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
@@ -267,15 +265,23 @@ router.get('/:id', {
 });
 ```
 
-::: warning
-只写 `ctx.body = …` 在 aomex **不会**按你在 Koa 里的习惯出站。统一改成 `ctx.send` / `ctx.throw` / `ctx.redirect`，类型与 OpenAPI 才能跟上。
-:::
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-成功体形状要进文档时用 [response()](/zh/web/response)；整站套 `{ code, data }` 用 [envelope](/zh/web/envelope)。
+应分别得到 200、404 和 422。成功体形状要进文档时用 [response()](/zh/web/response)。整站套一层 `{ code, data }` 用 [envelope](/zh/web/envelope)。
 
-## 状态与会话、鉴权
+## 登录改挂 `@aomex/auth`
 
-Koa 里 `koa-session`、自研 JWT 中间件，对到 [`@aomex/auth`](/zh/web/auth/)（Bearer / Session / JWT / API Key），不要继续 `app.use` 一套手写验 token：
+Koa 里的 `koa-session`、自研 JWT 中间件，对到 [`@aomex/auth`](/zh/web/auth/)（Bearer / Session / JWT / API Key）。脚手架默认会勾上 Bearer。创建时选了「无」的话：
+
+```bash
+pnpm add @aomex/auth
+```
+
+为了立刻验证，下面先认开发令牌 `dev-token`。接上用户表后再改 `onLoaded`。
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -286,8 +292,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
@@ -295,44 +303,65 @@ export const auth = new Auth({
 ```
 
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
+});
+
+router.get('/stats', {
+  action: async (ctx) => {
+    ctx.send({ user: ctx.auth.bearer.data });
+  },
 });
 ```
 
-CORS、压缩、Helmet、限流等用对应 `@aomex/*` 包，挂法与 Koa `app.use(cors())` 类似，但实例来自 aomex 包而不是随意 `npm` 的 Koa 中间件。
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## 服务层
+应分别得到 401 和 200。策略细节见 [身份认证](/zh/web/auth/)。
 
-Koa 项目常把数据访问直接写在路由文件或 `ctx.state`。迁到 aomex 后，建议收进 `Service` + `combineServices`，让 Console / Cron 也能 `await services.user.find`：
+## 查库收进服务层
+
+Koa 项目常把数据访问直接写在路由文件或 `ctx.state` 里。迁到 aomex 后，建议收进 Service，再用 `combineServices` 登记，这样 Console / Cron 也能调用同一套方法。
+
+先放一个不连数据库的示例，方便你跑通。新建 `src/services/user.service.ts`：
 
 ```typescript
-import { Router } from '@aomex/web';
+// src/services/user.service.ts
+import { Service } from '@aomex/common';
+
+export default class UserService extends Service {
+  async findAll() {
+    return [{ id: 1, name: 'Ada' }];
+  }
+}
+```
+
+打开 `src/services/index.ts`，在已有的 `combineServices({ ... })` 里增加一行（保留原来的键，不要删 `passport` 等）：
+
+```typescript
+user: () => import('./user.service.js'),
+```
+
+然后改路由：
+
+```typescript
+// src/routers/user.router.ts 的 GET /
 import { services } from '@/services';
 
-export const router = new Router({ prefix: '/users' });
-
 router.get('/', {
-  action: async (ctx) => {
-    // [!code focus:3]
+  action: async (ctx) => { // [!code focus:4]
     const items = await services.user.findAll();
     ctx.send(items);
   },
 });
 ```
 
-见 [服务层](/zh/core/service)。
-
-## 接下来
-
-1. [Web 应用入口](/zh/web/) — logger / language / proxyIP / 关停
-2. [接口路由](/zh/web/router) — 方法级与路由级 mount
-3. [验证器](/zh/validators/) — 替代手写 parse
-4. [中间件](/zh/core/middleware) — Props、skip、dependsOn
-5. [服务层](/zh/core/service) — 与 Web / Console 共用
-6. [迁移指南总览](/zh/migrate/)
+浏览器再打开 `/users`，应看到用户数组。见 [服务层](/zh/core/service)。自己 `new UserService()` 而不登记的话，关停时框架管不到这份实例。正式代码里的懒加载工厂保持 `() => import('./user.service.js')` 这种写法。其它框架的对照见 [迁移指南总览](/zh/migrate/)。

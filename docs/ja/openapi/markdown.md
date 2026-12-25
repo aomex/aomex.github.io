@@ -2,15 +2,21 @@
 outline: deep
 ---
 
-# Markdown 文案
+# Markdown 記述
 
-OpenAPI の多くの **description** フィールドは **CommonMark** でレンダリングされます（Swagger UI / Redoc とも）。aomex は独自構文を増やしません——文字列に Markdown を書き、Document に入れたあとドキュメントサイトが表示します。
+OpenAPI の多くの **description** フィールドは [CommonMark](https://spec.commonmark.org/) として描画されます。Swagger UI、Redoc、Scalar はどれもこれらの説明を解析します。aomex は別の文法を発明しません。文字列の中に Markdown を書き、契約へ生成したあと、ドキュメントページが表示します。
 
-向いている内容：API の背景、認証の説明、ページングの約束、エラーコード表。`summary` は**一行の短いタイトル**のままがよい——サイドバーと一覧は主にこれを見ます。
+書くのに向くもの：インターフェースの背景、認証の説明、ページングの約束、エラーの説明。`summary` は**一行の短いタイトル**のままにします——サイドバーと一覧は主にこれを見ます。
 
-## generateOpenapi で書く
+サイト全体の説明は `docs.info.description`、グループの説明は `docs.tags[].description`、1件のインターフェースはメソッド級の `docs.description` に書きます。変えたらもう一度生成し、ドキュメント UI を開くと、タイトルとリストが描画されているはずです。生成手順は [OpenAPI を生成](/ja/openapi/) を見てください。生成時は本番と同じ `app` を渡し、`mount` を手書きしないでください。グループ名の出所は [Tags によるグループ分け](/ja/openapi/tags) です。描画の効果を見るため、すでに1つのドキュメント UI を開けるとよいです。選び方は [ドキュメント UI の選び方](/ja/openapi/choose-ui) を見てください。
 
-サイト全体の説明は `docs.info.description`；グループ説明は `docs.tags[].description`（ルートの tag 名と対応。 [Tags グループ分け](/ja/openapi/tags) 参照）。
+本文に `` `Bearer <token>` `` のような山括弧が出るとき、**ドキュメントサイト自身の Markdown** ではバッククォートに包む必要があります。OpenAPI の description 文字列に書くときは、普通のテキストとして書けば足ります。
+
+## generateOpenapi でサイト全体の説明を書く
+
+サイト全体の説明は `docs.info.description` に置きます。グループの説明は `docs.tags[].description` に置き、名前はルート上の tag と一致させます。
+
+生成スクリプトを新規作成するか変えます（同じ `docs` を Console の `openapi()` に渡しても構いません）：
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
@@ -19,65 +25,74 @@ import { app } from '@/web';
 await generateOpenapi({
   routers: './src/routers',
   app,
-  docs: { // [!code focus:18]
+  docs: {
     openapi: '3.2.1',
-    info: {
+    info: { // [!code focus:18]
       title: 'My API',
       version: '1.0.0',
       description: `
-面向内部服务的 HTTP API。
+内部サービス向けの HTTP API。
 
-## 鉴权
+## 認証
 
-除标注为公开的接口外，请带 \`Authorization: Bearer <token>\`。
+公開と明記したインターフェース以外は、\`Authorization: Bearer <token>\` を付けてください。
 
-## 约定
+## 約束
 
-| 项 | 说明 |
+| 項目 | 説明 |
 | --- | --- |
-| 分页 | \`page\` 从 **1** 起 |
-| 时间 | ISO-8601，UTC |
-`, // [!code highlight]
+| ページング | \`page\` は **1** から |
+| 時刻 | ISO-8601、UTC |
+`,
     },
     tags: [
       {
         name: 'User',
-        description: '用户域。\n\n详见 [用户模型](https://wiki.example.com/user)。',
+        description:
+          'ユーザードメイン。\n\n詳しくは [ユーザーモデル](https://wiki.example.com/user)。',
       },
     ],
   },
 });
 ```
 
-テンプレート文字列の改行は Document に入ります。表・見出し・太字・行内コードは Redoc のほうが Swagger より読みやすいことが多いです。リンクは普通の Markdown リンクで構いません。
+テンプレート文字列の改行は契約に入ります。表、見出し、太字、インラインコードは、Redoc では Swagger より読みやすいことが多いです。リンクは普通の Markdown リンクで足ります。
 
-::: tip
-Console 落盤（`openapi()` / `pnpm aomex openapi`）も同じ `docs` フィールドを受け取り、違いは結果をファイルに書くことだけです。
-:::
+Console の書き出しも `docs` を受け、フィールドはここと同じで、結果をファイルに書くだけです。[OpenAPI を生成](/ja/openapi/) の Console 書き出しの節を見てください。
 
-## ルートで書く
+生成したあとドキュメント UI を開くと、ページ先頭に「認証」「約束」これらの説明が出るはずです。スクリプトだけ変え、もう一度生成せず、ドキュメント UI が古い `openapi.json` を読んでいると、ページは変わりません。
 
-単一 operation の長い説明はメソッド級 `docs.description`；一覧用の短句は `summary`。Router 級でも `deprecated` などが書け、メソッド級と浅いマージです。ファイルごと廃止するときは `new Router` に一度付ければ、そのファイルの全 operation が UI で取り消し線になります：
+## ルートで1件インターフェースの長い説明を書く
+
+1件インターフェースの長い説明は、メソッド級の `docs.description` に書きます。`summary` は一覧用の短い文です。Router 級には `deprecated` などを書け、メソッド級と浅くマージされます。
+
+ファイル全体を下げたいときは、`new Router` 上で一度印を付けます。そのファイルのインターフェースはドキュメント UI で取り消し線になります：
 
 ```typescript
+// src/routers/legacy.router.ts
+import { Router } from '@aomex/web';
+
 export const router = new Router({
   prefix: '/legacy',
   docs: {
     tags: ['Legacy'],
-    deprecated: true,
+    deprecated: true, // [!code highlight]
   },
 });
 
 router.get('/ping', {
-  docs: { summary: '旧版心跳（请改用 /v2/ping）' },
+  docs: { summary: '旧版のハートビート（/v2/ping を使ってください）' },
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
 });
 ```
 
+ユーザー詳細に一段の説明を書き、成功 / 失敗の出口を宣言する：
+
 ```typescript
-import { response, Router } from '@aomex/web';
+// src/routers/user.router.ts
+import { params, response, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
 
 export const router = new Router({
@@ -85,58 +100,64 @@ export const router = new Router({
   docs: { tags: ['User'] },
 });
 
-router.get('/:id', { // [!code focus:22]
+router.get('/:id', { // [!code focus:27]
   docs: {
-    summary: '用户详情',
+    summary: 'ユーザー詳細',
     description: `
-按主键取用户。
+主キーでユーザーを取る。
 
-- 存在 → **200** + 用户对象
-- 不存在 → **404**（见全局错误格式）
+- 存在する → **200** + ユーザーオブジェクト
+- 存在しない → **404**（グローバルのエラー形式を参照）
 
 \`\`\`
 GET /users/42
 \`\`\`
-`, // [!code highlight]
+`,
   },
   mount: [
+    params({ id: rule.int() }),
     response({
       statusCode: 200,
-      description: '找到用户；body 为资料字段',
+      description: 'ユーザーが見つかった。body はプロフィールのフィールド',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: '用户不存在' }),
+    response({ statusCode: 404, description: 'ユーザーが存在しない' }),
   ],
   action: async (ctx) => {
-    // …
+    ctx.send({ id: ctx.params.id, name: 'Ada' });
   },
 });
 ```
 
-`response({ description })` や検証子の `rule.*.docs({ description })` にも短い Markdown が書けます（パラメータ説明に複雑な表は避け、サイドバー幅に注意）。
+もう一度生成してドキュメント UI を再読み込みし、「ユーザー詳細」を開くと、上のリストと例のリクエストが見えるはずです。`summary` に改行を入れると、サイドバーのタイトルが団子になります。
+
+## パラメータと応答に短い説明を書く
+
+`response({ description })`、および検証器上の `.docs({ description })` にも、短い Markdown を書けます。パラメータ説明では複雑な表を控え、サイドバーの余白は限られています。
 
 ```typescript
+import { query } from '@aomex/web';
+import { rule } from '@aomex/common';
+
 query({
   page: rule.int().min(1).default(1).docs({
-    description: '页码，从 **1** 起', // [!code highlight]
+    description: 'ページ番号。**1** から', // [!code highlight]
   }),
-}),
+});
 ```
 
-## 書くときの注意
+この塊を一覧ルートに掛け、生成したあとドキュメント UI のパラメータ欄に「**1** から」が見えるはずです。
 
-| 場面 | 推奨 |
+## どこに書くか
+
+| 場面 | どこに書くか |
 | --- | --- |
-| サイドバータイトル | `summary` を使い、改行を入れない |
-| 操作説明 / サンプルリクエスト | `docs.description` |
-| サイト全体の約束 | `generateOpenapi` → `docs.info.description` |
+| サイドバーのタイトル | `docs.summary`。改行を入れない |
+| 1件インターフェースの操作説明、例のリクエスト | メソッド級の `docs.description` |
+| サイト全体の約束 | `generateOpenapi` / `openapi()` の `docs.info.description` |
 | グループの導入 | `docs.tags[].description` |
-| コードフェンス | テンプレート文字列内に \`\`\`；外側 TS fence と衝突するならインデントコードブロック |
+| コードフェンス | テンプレート文字列の中に \`\`\` を書く。外側の TypeScript コードブロックとぶつかるなら、インデント付きコードブロックに替える |
 
-文案を変えたら `generateOpenapi` を再実行するか、動的 Swagger / Redoc を再読込しないとレンダ結果は変わりません。静的 `openapi.json` 運用では [OpenAPI の生成](/ja/openapi/) もう一度走らせてください。
+文言を変えたら、もう一度 `generateOpenapi` するか `pnpm aomex openapi` し、ドキュメント UI を再読み込みします。静的な `openapi.json` モードでは、もう一度書き出さないとページは更新されません。
 
-## 次のステップ
-
-- [Tags グループ分け](/ja/openapi/tags)：名前の出所と上書き
-- [OpenAPI の生成](/ja/openapi/)：ルートスキャンと `app`
-- [Swagger UI](/ja/openapi/swagger-ui) · [Redoc UI](/ja/openapi/redoc-ui)：Markdown のプレビュー
+Markdown の効果を見るときは、[Swagger UI](/ja/openapi/swagger-ui) · [Redoc UI](/ja/openapi/redoc-ui) · [Scalar UI](/ja/openapi/scalar-ui) を開きます。

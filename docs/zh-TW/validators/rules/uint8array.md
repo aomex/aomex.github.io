@@ -4,35 +4,38 @@ outline: deep
 
 # rule.uint8array()
 
-校驗 **Uint8Array** 位元組：瀏覽器 / 通用執行時裡的原始位元組、簽名、密文。Buffer 是 Uint8Array 的子類，也會被接受。
+通用執行時裡的原始位元組、簽名、密文，更常見的型別是 `Uint8Array`，不綁死 Node 的 `Buffer`。`rule.uint8array()` 過關後得到 `Uint8Array`。`Buffer` 是 `Uint8Array` 的子類，也會被接受。
 
-通用鏈見 [通用鏈式](../chain)，下文只寫**本規則專屬**方法。
+預設只接受真正的 `Uint8Array`（含 Buffer）。JSON body 傳不了二進位制，對外介面幾乎都要配合 `parseFrom()`，先收 hex / base64 字串。解不出編碼時，掛到 [請求實體](/zh-TW/web/body) 後通常 **422**。
+
+只要 Node.js 的 `Buffer`、不要普通 `Uint8Array` 時，用 [buffer](./buffer)。只檢查 hex 形態、不轉位元組時，用 [hash](./hash) 或 [string](./string)。可選 / 預設值見 [通用鏈式](../chain)。
+
+把這段貼進 `src/schemas/attestation.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const attestationSchema = schema({
-  signature: rule.uint8array().parseFrom('base64').required(), // [!code highlight]
+export const attestationBody = schema({
+  signature: rule.uint8array().parseFrom('base64'),
 });
-// 'SGVsbG8=' → Uint8Array
 ```
 
-- 預設只收真 Uint8Array（含 Buffer）；未開 parseFrom 時 JSON 字串不會自動轉。
-- parseFrom('hex', 'base64') 後欄位推斷仍為 Uint8Array。
-- 只要 Node.js Buffer、不要普通 Uint8Array 時，用 [rule.buffer()](./buffer)。
-- 瀏覽器 JSON body 不能直接傳二進位制——對外幾乎都走字串 + parseFrom。
+- `{ signature: 'SGVsbG8=' }` → `Uint8Array`
+- 沒開 `parseFrom` 時，同樣的字串 → 422
 
-### parseFrom(...encodings: 'hex' | 'base64')
+## parseFrom(...encodings)
 
-**什麼時候用：** REST JSON 傳 hex 簽名、base64 圖片位元組；可列多種按實現嘗試。
+嘗試從字串還原成 `Uint8Array`。可以寫 `'hex'`、`'base64'`，也可以兩種都寫。REST JSON 傳十六進位制簽名、base64 圖片位元組時用它。hex 允許 `0x` 字首，長度必須是偶數。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.uint8array().parseFrom('base64').required();
+rule.uint8array().parseFrom('base64');
 rule.uint8array().parseFrom('hex', 'base64');
 ```
 
-只驗「像 hex 的字串」不轉位元組時用 [string](./string) + match 或定長 [hash](./hash)。
+- `'48656c6c6f'` 在 `parseFrom('hex')` 下 → `Uint8Array`
+- 奇數長度 hex → 422
+- 已經是 `Uint8Array` 或 `Buffer` 的值直接通過
 
-通用鏈見 [通用鏈式](../chain)；[buffer](./buffer)、[file](./file)、[hash](./hash)、[string](./string)。
+相近：[buffer](./buffer)、[file](./file)、[hash](./hash)、[string](./string)。

@@ -4,31 +4,48 @@ outline: deep
 
 # rule.ip()
 
-**IP リテラル**を検証する：ホワイトリストの clientIp、VPN 対向、リゾルバアドレス（v4 / v6 はファクトリで選択）。
+許可リストのクライアントアドレス、VPN の対向、リゾルバのアドレスが欲しいのは IP の**リテラル**であり、ホスト名ではありません。`rule.ip()` はファクトリでバージョンを選びます。`'v4'`、`'v6'`、または両方です。通過後の型は `string` です。このルールは `example.com` のような名前を解決しません。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+形式が違う、またはバージョンが合わないと、[リクエストボディ](/ja/web/body) に載せたあとふつう **422** です。任意 / 既定値は [共通チェーン](../chain)。CIDR の網判定は action に置き、専用ライブラリを使います。
+
+この断片を `src/schemas/allowlist.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const allowlistSchema = schema({
-  peer: rule.ip('v4').required(), // [!code highlight]
+export const allowlistBody = schema({
+  peer: rule.ip('v4'),
 });
-// '203.0.113.10' → 通过；'2001:db8::1' 在只 v4 时 → 失败
 ```
 
-- 成功後の型推論は string。
-- **バージョンはファクトリのみ** rule.ip('v4' | 'v6' | [...])；.v6() チェーンはない。
+- `{ peer: '203.0.113.10' }` → 通過
+- `{ peer: '2001:db8::1' }`（v4 に限定したとき）または `'example.com'` → 422
 
-### match(pattern: RegExp)
+## ファクトリ引数：バージョン
 
-**いつ使うか：** IP が合法なあと、明らかな非公網レンジを弾く（複雑な CIDR は action で専用ライブラリを推奨）。
+バージョンはファクトリでだけ選びます。`.v6()` のようなチェーンメソッドはありません。
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule.ip('v4');
+rule.ip('v6');
+rule.ip(['v4', 'v6']);
+```
+
+両方を許すときは、v4 と v6 のリテラルがどちらも通ります。
+
+## match(pattern: RegExp)
+
+IP がすでに合法なあと、正規表現をもう一層かけます。分かりやすい社内プレフィックス（たとえば `10.` 始まり）だけ通すときに使えます。完全な CIDR は action に置いてください。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.ip('v4').match(/^10\./);
-// '10.0.0.1' → 通过；'203.0.113.1' → 失败
 ```
 
-共通チェーンは [共通チェーン](../chain)；[string](./string)、[url](./url)、[hash](./hash)。
+- `'10.0.0.1'` → 通過
+- `'203.0.113.1'` → IP としては合法だが match が失敗 → 422
+
+近いもの：[string](./string)、[url](./url)。

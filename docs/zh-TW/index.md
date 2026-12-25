@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Aomex
   text: 型別安全的 Node.js 框架
-  tagline: 同一套中介軟體，同時寫 Web 與 Console。路由引數、請求體、上下文到業務程式碼——型別可推導、可跳轉、可補全。
+  tagline: Web 介面和 Console 指令共用同一套中介軟體。查詢串、請求體、路徑引數先按規則檢查，再進業務程式碼，編輯器能推導型別、能跳轉、能補全。
   actions:
     - theme: brand
       text: 開始使用
@@ -15,15 +15,15 @@ hero:
 
 features:
   - title: TypeScript 貫穿
-    details: 不是「寫完再補型別」，而是從中介軟體掛載那一刻起，ctx 上多出來的欄位就會自動流向 action。
-  - title: 一套中介軟體，兩個舞臺
-    details: Web HTTP 與 Console 指令共用洋蔥模型與組合方式。業務邏輯寫一次，掛哪兒都行。
-  - title: 輸入先驗，再談業務
-    details: 驗證器覆蓋字串到 ULID、檔案到 Decimal。過關的資料才進入你的程式碼，型別也隨之收窄。
-  - title: 服務層懶載入
-    details: combineServices 用動態 import + Proxy：按需初始化，方法一律 Promise，建立時登記關停。
-  - title: 開箱生態
-    details: 鑑權、快取、日誌出口、限流、壓縮、CORS、Cron、OpenAPI / Swagger / Redoc——按需安裝即可。
-  - title: Node ≥ 24
-    details: 緊跟執行時能力：內建壓縮演算法、更穩的檔案與網路 API，少揹負一層歷史包袱。
+    details: 中介軟體掛到路由上之後，往 ctx 上掛的欄位會出現在後面的 action 裡。編輯器能補全，也能跳到宣告處。
+  - title: 一套中介軟體，兩處用
+    details: HTTP 介面和終端指令用同一種掛載方式。查庫、快取寫一次，Web 和 Console 都能調。
+  - title: 輸入先驗，再進業務
+    details: 查詢串、請求體、路徑引數先過規則。沒過關的請求進不了你的程式碼，型別也會收成宣告過的形狀。
+  - title: 業務服務按需載入
+    details: 用 combineServices 登記服務。第一次呼叫時再建立，關停時統一釋放。兩邊都用同一套名字呼叫。
+  - title: 用到再裝
+    details: 登入、快取、日誌、限流、跨域、定時任務、介面文件都在獨立的 @aomex/* 包裡。專案用到哪個再裝哪個。
+  - title: Node ≥ 26.13
+    details: 腳手架和框架都要求 Node.js 26.13.0 或更高。裝好 Node 後，點「開始使用」用腳手架拉起第一個專案。
 ---

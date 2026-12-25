@@ -4,93 +4,132 @@ outline: deep
 
 # 約束響應
 
-路由 action 裡寫出響應，靠 `ctx.send` / `ctx.throw` / `ctx.redirect`。再在 mount 裡掛 response()，宣告「可能返回哪些狀態碼、成功體長什麼樣」——不改變怎麼發資料，但會收窄這三個方法的型別，並寫進 OpenAPI。聲明瞭 200 卻 send(201)，編譯器會紅——這是刻意的。
+介面處理完之後，要把結果寫回給客戶端。成功用 `ctx.send`，業務拒絕用 `ctx.throw`，跳轉用 `ctx.redirect`，下載檔案用 `ctx.download`。
 
-## 怎麼寫出響應
+若還要在 TypeScript 和 OpenAPI 裡寫清「這條介面可能返回哪些狀態碼、成功時 body 長什麼樣」，再在路由 mount 裡掛 `response()`。它**不會**在執行時再檢查一遍你 send 出去的內容，但會收窄上述方法的型別，並寫進介面文件。聲明瞭只能 200，action 裡卻 `send(201, ...)`，編譯器會報錯——這是有意的。
 
-省略狀態碼時，`ctx.send` 預設 **200**；201、204 等要顯式寫第一位引數。業務拒絕走 `ctx.throw`（只用 **4xx / 5xx**），別 `throw new Error`——公開的 4xx 不會當 5xx 刷髒日誌。`if (!user) { … }` 之後還要用 `user` 時寫 `return ctx.throw(...)`，型別才能收窄；只 throw 不 return，後面仍可能被當成空值。跳轉用 `ctx.redirect`：永久 **301**，臨時常用 **302**（省略狀態碼時預設 302）。
+服務還沒起來、或還沒有路由時，先看 [Web 應用入口](/zh-TW/web/) 和 [介面路由](/zh-TW/web/router)。`response()` 從 `@aomex/web` 匯入；成功體的欄位規則用 `@aomex/common` 的 `rule`。入參校驗見 [查詢字串](/zh-TW/web/query)、[路徑引數](/zh-TW/web/params)、[請求實體](/zh-TW/web/body)。錯誤 JSON 要不要統一成 `{ code, message }`，見 [錯誤格式](/zh-TW/web/errors)。全站再包一層外殼見 [響應體套殼](/zh-TW/web/envelope)。
 
-```typescript
-router.get('/ping', {
-  action: async (ctx) => {
-    ctx.send('plain text'); // [!code highlight]
-  },
-});
-```
+不掛 `response()` 也可以 `ctx.send`。上線前建議把成功狀態和常見的 404 / 422 補上，否則 OpenAPI 和型別裡的響應是空的。
 
-```typescript
-router.post('/users', {
-  action: async (ctx) => {
-    const user = await createUser(ctx.body);
-    ctx.send(201, { id: user.id }); // [!code highlight]
-  },
-});
-```
+## 先把結果寫回去
+
+省略狀態碼時，`ctx.send` 預設 **200**。201、204 等要顯式寫在第一個引數。
+
+業務拒絕走 `ctx.throw`，狀態碼只能是 **4xx / 5xx**。不要用 `throw new Error(...)` 代替：那樣更容易被當成未處理的伺服器錯誤。`if (!user)` 之後還要用 `user` 時，寫 `return ctx.throw(...)`，後面的型別才能當成「使用者一定存在」。
+
+跳轉用 `ctx.redirect`。永久跳轉用 **301**，臨時跳轉常用 **302**（只傳目標地址、不寫狀態碼時，預設 302）。
+
+先把下面幾條都登記到 `src/routers/demo.router.ts`，用來對照不同狀態碼怎麼發。為了先跑通，demo 裡用了記憶體資料。
 
 ```typescript
-router.delete('/sessions/current', {
-  action: async (ctx) => {
-    await revokeSession(ctx);
-    ctx.send(204); // [!code highlight]
-  },
-});
-```
-
-```typescript
+// src/routers/demo.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
-const router = new Router();
+export const router = new Router();
 
-router.get('/users/:id', {
-  // [!code focus:12]
+router.get('/ping', {
+  action: async (ctx) => {
+    ctx.send('plain text');
+  },
+});
+
+router.post('/users', {
+  action: async (ctx) => {
+    ctx.send(201, { id: 1 });
+  },
+});
+
+router.delete('/sessions/current', {
+  action: async (ctx) => {
+    ctx.send(204);
+  },
+});
+
+router.get('/users/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
-    const user = await findUser(ctx.params.id);
-    if (!user) {
-      return ctx.throw(404); // [!code highlight]
+    const id = ctx.params.id;
+    if (id !== 1) {
+      return ctx.throw(404);
     }
-    if (!canView(ctx, user)) {
-      return ctx.throw(403, { code: 'FORBIDDEN' });
-    }
-    ctx.send(user);
+    ctx.send({ id, name: 'Ada' });
   },
 });
-```
 
-```typescript
 router.get('/old-profile', {
   action: async (ctx) => {
-    ctx.redirect(301, '/profile'); // [!code highlight]
+    ctx.redirect(301, '/profile');
   },
 });
 ```
 
-| 狀態碼        | 常見做法是怎麼發                              |
-| ------------- | --------------------------------------------- |
-| `200`         | `send(body)` 或 `send(200, body)`             |
-| 其它 2xx      | `send(status, body)`                          |
-| 204 等無 body | `send(status)`                                |
-| 3xx           | `redirect(status, url)`（省略狀態碼預設 302） |
-| 4xx / 5xx     | `throw(status, …)`                            |
+啟動後：
 
-`ctx.download(path)` 把檔案流寫給客戶端，流結束後 Promise 才會 settled，適合「下完就刪」的臨時檔案。持續推送見 [SSE](/zh-TW/web/sse)。
+```bash
+curl -i http://localhost:3000/ping
+curl -i -X POST http://localhost:3000/users
+curl -i -X DELETE http://localhost:3000/sessions/current
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/2
+curl -i http://localhost:3000/old-profile
+```
 
-## 用 response() 收窄型別
+對照：`/ping` 是 200 純文本；POST `/users` 是 **201**；DELETE 是 **204** 且沒有 JSON；`/users/1` 是 200；`/users/2` 是 **404**；`/old-profile` 是 **301**，並帶 `Location`。
 
-缺資源用 throw(404)，成功用 send——別混成 send(404)。response() 約束的是編譯期和文件，**不會**在執行時再驗一遍 send 的 body。
+| 你要的結果 | 怎麼寫 |
+| --- | --- |
+| 200 + body | `ctx.send(body)` 或 `ctx.send(200, body)` |
+| 其它 2xx | `ctx.send(狀態碼, body)` |
+| 204 等沒有 body | `ctx.send(狀態碼)` |
+| 3xx 跳轉 | `ctx.redirect(狀態碼, 地址)`；省略狀態碼時預設 302 |
+| 4xx / 5xx | `ctx.throw(狀態碼, …)` |
+
+缺資源用 `throw(404)`，成功用 `send`。不要寫成 `send(404, ...)` 來表示失敗——掛了 `response()` 之後，404 應對應 `throw`。
+
+`ctx.throw` 還可以帶文案或業務碼，細節見 [錯誤格式](/zh-TW/web/errors)。例如 `ctx.throw(403, { code: 'FORBIDDEN' })`。
+
+## 把磁碟檔案交給客戶端
+
+`ctx.download(檔案路徑)` 把磁碟上的檔案流式寫給客戶端。預設按附件下載（`Content-Disposition: attachment`）。第二個引數傳 `'inline'` 時，瀏覽器會嘗試直接開啟，而不是彈出下載。
+
+返回的 Promise 要等傳輸結束（發完或連線關掉）才會完成，適合「下完再刪臨時檔案」。
+
+把下面這條追加到 `src/routers/demo.router.ts`：
 
 ```typescript
+router.get('/reports/today', {
+  action: async (ctx) => {
+    await ctx.download('./data/today.csv');
+  },
+});
+```
+
+先在專案裡放好 `./data/today.csv`，否則客戶端會看到錯誤響應。
+
+```bash
+curl -i http://localhost:3000/reports/today
+```
+
+應看到附件下載頭。檔案不存在時不會得到那份 CSV。持續推送事件流見 [服務端推送 SSE](/zh-TW/web/sse)，不要用 download 去推 SSE。
+
+## 給 /me 宣告 200 和 404
+
+下面這條 `/me`：找到使用者就 200 返回 `{ id, name }`，否則 404。把兩份 `response()` 都掛上。
+
+```typescript
+// src/routers/me.router.ts
 import { rule } from '@aomex/common';
 import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-// [!code focus:20]
-router.get('/me', {
+let loggedIn = true;
+
+router.get('/me', { // [!code focus:18]
   mount: [
     response({
-      // [!code highlight]
       statusCode: 200,
       content: {
         id: rule.int(),
@@ -100,50 +139,107 @@ router.get('/me', {
     response({ statusCode: 404 }),
   ],
   action: async (ctx) => {
-    const user = await currentUser(ctx);
-    if (!user) {
+    if (!loggedIn) {
       return ctx.throw(404, 'not found');
     }
-    ctx.send({ id: user.id, name: user.name });
+    ctx.send({ id: 1, name: 'Ada' });
   },
 });
 ```
 
-掛了 200 的 content 後，ctx.send({ id, name }) 必須與驗證器推斷一致。聲明瞭 `response({ statusCode: 404 })` 後，ctx.throw(404, …) 才「合法出口」。**201**、其它非 200 的 2xx 要在 send 裡**顯式寫狀態碼**；**204** 用 ctx.send(204)，不要再塞 {}。**3xx** 走 ctx.redirect(status, url)。可以多次掛 response()，分別寫成功態和錯誤態。
+啟動後訪問 `/me`，應 200 並看到 `{ "id": 1, "name": "Ada" }`。把檔案裡的 `loggedIn` 改成 `false` 再請求，應 **404**。
 
-## 建立資源 201
+掛了 200 的 `content` 之後，`ctx.send({ id, name })` 必須和宣告一致：少欄位、多欄位、型別不對，編輯器會報錯。聲明瞭 `response({ statusCode: 404 })` 之後，`ctx.throw(404, …)` 才是這條路由型別上允許的失敗出口。
 
-REST 裡「新建成功」常用 **201**，body 裡帶新資源的 id 等欄位。在 mount 裡宣告 `response({ statusCode: 201, content: ... })`，action 裡用 `ctx.send(201, body)`，型別和 OpenAPI 才會把 201 當成合法出口。
+可以在同一條路由上多次掛 `response()`，分別寫成功和失敗。同一種狀態碼不要掛兩次。
+
+**201** 以及其它不是 200 的成功狀態，必須在 `send` 裡寫出狀態碼。**204** 用 `ctx.send(204)`，不要再塞 `{}`。**3xx** 用 `ctx.redirect`。
+
+## response() 上還能寫哪些說明
+
+`statusCode` 必填。其餘都可選，按需要加：
+
+| 選項 | 做什麼 | 什麼時候寫 |
+| --- | --- | --- |
+| `content` | 成功時 body 的形狀 | 要收窄 `ctx.send`、並寫進 OpenAPI |
+| `contentType` | 文件裡的媒體型別，如 `'application/json'`、`'pdf'`、`'sse'` | 不是預設推斷出的 JSON / 文本時；SSE 必須寫 |
+| `description` | 這一狀態在文件裡的說明文字 | 給對接的人看 |
+| `example` | 文件裡的示例值 | 希望 Swagger 裡直接看到樣例 |
+| `headers` | 響應頭的形狀（每個頭一份 rule） | 要在文件裡宣告自定義響應頭 |
+| `skipEnvelope` | 全站套殼時，**僅這一狀態碼**原樣寫出 | 下載 CSV、PDF 等，見下文 |
+
+`contentType` 不寫時：物件或陣列按 JSON，普通字串按文本。完整可寫的簡寫包括 `'json'`、`'csv'`、`'pdf'` 等，以型別提示為準。
+
+帶說明和示例的寫法：
 
 ```typescript
-import { body } from '@aomex/web';
+response({
+  statusCode: 200,
+  content: { id: rule.int(), name: rule.string() },
+  description: '當前登入使用者',
+  example: { id: 1, name: 'Ada' },
+  headers: {
+    'X-Request-Id': rule.string(),
+  },
+}),
+```
 
-router.post('/users', {
-  // [!code focus:15]
+這些欄位主要進入 OpenAPI，不改變你在 action 裡怎麼 `send`。真正要寫出 `X-Request-Id` 這個頭，仍需在中介軟體或 action 裡設定響應頭。
+
+## 建立資源時宣告 201
+
+新建成功常用 **201**，body 裡帶新資源的 id。mount 裡宣告 `statusCode: 201`，action 裡必須 `ctx.send(201, body)`。
+
+新建 `src/routers/user.router.ts`：
+
+```typescript
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { body, response, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.post('/users', { // [!code focus:15]
   mount: [
     body({
       name: rule.string().trim().length({ min: 1 }),
     }),
     response({
-      // [!code highlight]
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
     response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
-    const user = await createUser(ctx.body);
-    ctx.send(201, { id: user.id, name: user.name });
+    ctx.send(201, { id: 1, name: ctx.body.name });
   },
 });
 ```
 
-## 刪除成功 204
+```bash
+curl -i -X POST http://localhost:3000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ada"}'
 
-刪除成功且**不需要返回 JSON** 時用 **204 No Content**。宣告 `response({ statusCode: 204 })` 後，`ctx.send(204)` 才是收窄後的正確寫法；別在 204 裡再塞 `{}`。
+curl -i -X POST http://localhost:3000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":""}'
+```
+
+第一條成功是 201。第二條 `name` 為空，**422**。若聲明瞭 201，卻寫成 `ctx.send({ id, name })`（預設 200），型別檢查會失敗。
+
+## 刪除成功用 204
+
+刪除成功且不必返回 JSON 時用 **204**。宣告 `response({ statusCode: 204 })` 之後，正確寫法是 `ctx.send(204)`。
+
+新建或改 `src/routers/user.router.ts`：
 
 ```typescript
-import { params } from '@aomex/web';
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { params, response, Router } from '@aomex/web';
+
+export const router = new Router();
 
 router.delete('/users/:id', {
   mount: [
@@ -152,8 +248,7 @@ router.delete('/users/:id', {
     response({ statusCode: 404 }),
   ],
   action: async (ctx) => {
-    const ok = await deleteUser(ctx.params.id);
-    if (!ok) {
+    if (ctx.params.id !== 1) {
       return ctx.throw(404);
     }
     ctx.send(204);
@@ -161,11 +256,27 @@ router.delete('/users/:id', {
 });
 ```
 
-## 重定向 3xx
+```bash
+curl -i -X DELETE http://localhost:3000/users/1
+curl -i -X DELETE http://localhost:3000/users/99
+```
 
-短鏈、登入後跳轉、舊 URL 遷到新域名時走 **3xx**，業務裡用 `ctx.redirect(status, url)` 而不是手寫 Location。在 mount 裡掛上對應 `response({ statusCode: 302 })`（或其它 3xx），型別裡才會把 redirect 算進合法出口。可寫狀態碼是 **300 / 301 / 302 / 303 / 307 / 308**（不含已廢棄的 305）。
+第一條 **204** 且沒有 JSON。第二條 **404**。不要在 204 裡再 `send` 一個 `{}`。
+
+## 短鏈和舊地址用 3xx
+
+短鏈、登入後跳轉、舊地址遷到新地址時用 3xx。業務裡寫 `ctx.redirect`，不要自己拼 `Location` 頭。mount 裡掛上對應的 `response({ statusCode: 302 })`（或其它 3xx），型別裡才會把 redirect 算進允許的出口。
+
+可寫的狀態碼是 **300 / 301 / 302 / 303 / 307 / 308**。
+
+新建 `src/routers/go.router.ts`：
 
 ```typescript
+// src/routers/go.router.ts
+import { response, Router } from '@aomex/web';
+
+export const router = new Router();
+
 router.get('/go', {
   mount: [
     response({ statusCode: 302 }), // [!code highlight]
@@ -176,22 +287,32 @@ router.get('/go', {
 });
 ```
 
-## 分頁列表信封
+```bash
+curl -i http://localhost:3000/go
+```
 
-列表介面常在 200 裡返回 `{ total, items }` 這類固定信封，而不是裸陣列。用 `response({ statusCode: 200, content: { total, items: rule.array(...) } })` 和 [query()](/zh-TW/web/query) 對齊分頁入參，前端和 OpenAPI 都能看到同一形狀。
+應看到 302 和指向 `https://example.com` 的 `Location`。
+
+## 列表返回 `{ total, items }`
+
+列表常常返回 `{ total, items }`，而不是光禿禿的陣列。用 `response()` 宣告這個形狀，並和 [query()](/zh-TW/web/query) 的分頁入參對齊，前端和 OpenAPI 看到的是同一份結構。
+
+把 `src/routers/user.router.ts` 的列表改成：
 
 ```typescript
-import { query } from '@aomex/web';
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { query, response, Router } from '@aomex/web';
 
-router.get('/users', {
-  // [!code focus:22]
+export const router = new Router();
+
+router.get('/users', { // [!code focus:25]
   mount: [
     query({
       page: rule.int().min(1).default(1),
       size: rule.int().min(1).max(50).default(20),
     }),
     response({
-      // [!code highlight]
       statusCode: 200,
       content: {
         total: rule.int(),
@@ -204,19 +325,32 @@ router.get('/users', {
   ],
   action: async (ctx) => {
     const { page, size } = ctx.query;
-    const { total, items } = await listUsers({ page, size });
-    ctx.send({ total, items });
+    ctx.send({
+      total: 1,
+      items: [{ id: page, name: `page-${size}` }],
+    });
   },
 });
 ```
 
-錯誤狀態要進 OpenAPI，須在這裡顯式宣告。只掛校驗類 422、不寫欄位形狀時，正文常跟全域性 formatError 對齊（formatError 本身不寫文件槽，由本條 `response()` 借用；僅 **4xx / 5xx** 會借；成功碼不寫 content 時不會掛上錯誤信封）：
+```bash
+curl 'http://localhost:3000/users?page=2&size=10'
+curl -i 'http://localhost:3000/users?page=0'
+```
+
+第一條應 200，body 含 `total` 和 `items`。第二條 `page=0` 應 **422**。
+
+錯誤狀態要出現在 OpenAPI 裡，必須在這裡顯式宣告。只寫狀態碼、不寫 `content` 時：
 
 ```typescript
 response({ statusCode: 422 }),
 ```
 
-SSE 出口用 `contentType: 'sse'`（或 `text/event-stream`），`content` 寫成**事件名 → data 規則**，會收窄 `ctx.sse().send`；細節與完整 demo 見 [服務端推送 SSE](/zh-TW/web/sse)。
+若全域性掛了 [formatError](/zh-TW/web/errors)，**4xx / 5xx** 且沒寫 `content` 的宣告，會借用 formatError 的錯誤形狀。成功狀態碼不會去借錯誤信封。formatError 自己不會往文件裡新增錯誤狀態——路由不寫 `response({ statusCode: 422 })`，生成的文件裡就不會憑空出現 422。
+
+## 推送介面宣告事件表
+
+推送介面把 `contentType` 寫成 `'sse'` 或 `'text/event-stream'`。`content` 寫成「事件名 → 這條事件 data 的規則」，會收窄 `ctx.sse().send`。只能搭配 `statusCode: 200`。完整 demo 見 [服務端推送 SSE](/zh-TW/web/sse)。
 
 ```typescript
 response({
@@ -229,35 +363,39 @@ response({
 }),
 ```
 
-## 跳過響應套殼
+## 全站套殼時，某一狀態仍要原樣返回
 
-全站配了 [envelope](/zh-TW/web/envelope) 時，某個狀態碼仍要**裸寫出**，在對應 `response()` 上加 `skipEnvelope: true`。隻影響本條的 `statusCode`；同路由其它狀態碼照常套殼。執行時與 OpenAPI 一起登記。
+全站配了 [envelope](/zh-TW/web/envelope) 時，某個狀態仍要**不套外殼**（例如直接返回 PDF），在對應的 `response()` 上加 `skipEnvelope: true`。隻影響這一條聲明裡的 `statusCode`；同一路由的其它狀態仍套殼。執行時和 OpenAPI 會一起按這個登記。
+
+新建 `src/routers/report.router.ts`：
 
 ```typescript
-router.get('/report.pdf', {
-  // [!code focus:12]
+// src/routers/report.router.ts
+import { rule } from '@aomex/common';
+import { response, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/report.pdf', { // [!code focus:14]
   mount: [
     response({
       statusCode: 200,
       contentType: 'application/pdf',
       content: rule.string(),
-      skipEnvelope: true, // [!code highlight]
+      skipEnvelope: true,
     }),
     response({ statusCode: 404 }),
   ],
   action: async (ctx) => {
-    ctx.send(await loadPdf());
+    await ctx.download('./data/report.pdf', 'inline');
   },
 });
 ```
 
-文件頁、裸 OpenAPI JSON 這類基礎設施出口，也可在 action 裡設 `ctx.response.skipEnvelope = true`（無條件跳過本次）。業務路由優先用上面的選項，避免文件漏記。
+先在專案裡放好 `./data/report.pdf`。
 
-不掛 response() 也能 ctx.send；上線前補上成功態和常見的 422/404，避免 OpenAPI 和型別裡響應是空洞。宣告 200 卻在 action 裡 `send(201)` 會直接型別報錯——改狀態碼或改 response() 宣告。
+文件頁、直接返回 OpenAPI JSON 這類基礎設施響應，也可以在 action 裡寫 `ctx.response.skipEnvelope = true`，本次響應全部不套殼。業務路由優先用上面的 `skipEnvelope` 選項，這樣文件能登記到對應狀態。
 
-## 下一步
+聲明瞭 200，action 裡卻 `send(201)`，型別會報錯：要麼改 send 的狀態碼，要麼改 `response()` 的宣告。`response()` 不在執行時核對 body，所以 action 裡仍要自己保證查出的資料和宣告一致。
 
-- [錯誤格式](/zh-TW/web/errors)（4xx/5xx JSON 與 response 配合）
-- [響應體套殼](/zh-TW/web/envelope)（外層固定 200、body 統一外殼；`skipEnvelope`）
-- [請求實體](/zh-TW/web/body) / [查詢引數](/zh-TW/web/query)（入參側對稱寫法）
-- [OpenAPI 文件生成](/zh-TW/openapi/)
+失敗時客戶端拿到的 JSON 形狀，見 [錯誤格式](/zh-TW/web/errors)。

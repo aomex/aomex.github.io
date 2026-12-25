@@ -4,55 +4,56 @@ outline: deep
 
 # 共通チェーン
 
-任意の rule.xxx() に**共通チェーン**を載せる：「渡されたか」「null を許すか」「デフォルト値」「strict」「カスタム断言」「変換」「ドキュメントの書き方」を扱う。trim や min のような**専用**メソッドとは直交する。専用は [バリデーター一覧](./builtins) の各ページを参照。
+`rule.int()`、`rule.string()` は「この値が何型か」を決めます。共通チェーンは別の問いを扱います。省略できるか、`null` になれるか、送られなかったときに既定値を入れるか、より厳しくするか、独自の検査を足すか、別の形へ書き換えるか、OpenAPI に説明をどう書くか。
+
+専用メソッド（たとえば文字列の `trim()`、整数の `min()`）はその型自身の制約です。[バリデータ一覧](./builtins) の各専ページを見てください。このページでは、ほぼすべてのファクトリに掛けられる共通チェーンを扱います。初めて `rule.string()` を書くなら [バリデータ](./) を見てください。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
 export const listQuery = schema({
-  page: rule.int().min(1).default(1),
+  page: rule.int().min(1).default(1), // [!code highlight]
   q: rule.string().trim().optional(),
 });
-
-// GET ?page=2&q=ada  → { page: 2, q: 'Ada' }（若你还链了 transform）
-// GET 省略 page     → { page: 1, q: undefined }
 ```
 
-ページングのデフォルト + 任意の検索語は、プロジェクトで最初によく組む組み合わせ。
+一覧 API でいちばんよくある組み合わせです。`page` が送られなければ `1` に落ち、`q` は省略できます。
 
-- optional() のあと、フィールド推論はだいたい T | undefined；default(...) のあとはだいたい「必ず値があり」、クライアントが渡さなくてもデフォルトに落ちる。
-- nullable() は null を別枠で許す；「渡されていない」とは別。PATCH でフィールドを空にするときの型は null であって undefined ではない。
-- strict() 有効時、文字列 '18' は `rule.int()` を通りにくい；query はほぼ文字列なので、通常 **query に strict は付けない**。
-- refine(fn) は現在値が検証を通ったあとに断言を足す。**推論型は変えない**。optional() / nullable() のあとに書くと、空値も断言に入る。
-- transform(fn) の戻り型がフィールド型を置き換える——`rule.string().transform(...)` のあとは transform の戻り値型であり string ではない。連続した transform は呼び出し順に実行される。
-- docs(...) は**実行時型を変えず**、OpenAPI メタデータだけに効く。
+チェーンでよく出る結果は、先に覚えておくと楽です。
 
-一部の組み合わせクラスや file は default / strict が無いことがある。専ページに従う。
+- `optional()` のあと、推論型はよく `T | undefined` になる
+- `default(...)` のあと、フィールドは型のうえではだいたい「必ず値がある」
+- `nullable()` は JSON の `null` を許し、「送っていない」とは別物
+- `refine()` は検査を足すだけで、推論型は変わらない
+- `transform()` の戻り値がフィールド型を置き換える
+- `docs()` は OpenAPI だけに効き、実行時の検証は変えない
 
-各メソッドに「いつ使うか」とコピー可能な demo あり；チェーン順は型制約 → default / optional → refine / transform → docs が無難。optional / nullable を refine の前に書くか後に書くかで、空値が今回の断言に入るかが決まる。
+どのファクトリもチェーンを全部出すわけではありません。たとえば `rule.file()` には `default()` / `nullable()` / `refine()` がありません。`rule.oneOf()` / `rule.anyOf()` / `rule.allOf()` には `default()` がありません。`rule.stream()` には `default()` がありません。エディタの補完を基準にしてください。
 
-### optional()
+チェーンのよくある順序は、先に型と専用制約、次に `default` / `optional` / `nullable`、そのあと `refine` / `transform`、最後に `docs` です。`optional` / `nullable` を `refine` の前に書くか後ろに書くかで、空値がその表明に入るかどうかが変わります。
 
-フィールドは渡さなくてよい。undefined とデフォルトの空文字 '' はだいたい「空」扱い——optional を付けると通過し、値は undefined。
+## optional()
 
-**いつ使うか：** 一覧フィルタ、PATCH の部分更新、Console の任意フラグ。
+フィールドを省略できます。既定では、`undefined`、空文字 `''`、および `nullable()` を開いていないときの `null` は、「有効な値が来ていない」とみなされます。`optional()` を開いていれば通り、結果は `undefined` です。
+
+一覧の絞り込み、PATCH で一部フィールドだけ変える、Console の任意オプションで、このチェーンがよく使われます。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-// GET /users?q=ada —— q 可以完全不出现
+// GET /users?q=ada —— q はまったく現れなくてもよい
 rule.string().trim().optional();
 ```
 
-すでに [default(...)](#default値-値) があるなら optional() は通常不要——default があれば足りる。空文字も値として扱うなら [allowEmptyString()](./rules/string)。
+すでに `default(...)` を書いているなら、ふつうは重ねて `optional()` を書く必要はありません。既定値がある時点で、フィールドは省略できます。文字列で「空文字も値ありとみなしたい」ときは [allowEmptyString()](./rules/string) を使います。
 
-[oneOf](./rules/one-of) / [anyOf](./rules/any-of) / [allOf](./rules/all-of) に optional を付けると、`''` と（組み合わせ自身が nullable でないときの）`null` は先に子ルールへ渡る。子ルールが受ければその値を残し、すべての子ルールがその値を未入力とみなしたときだけ undefined になる。たとえば `rule.oneOf([rule.literal(''), rule.int()]).optional()` に `''` を渡すと、undefined ではなく `''` のまま。子ルールがその値を有値とみなしたうえで組み合わせ自体が失敗したとき（oneOf が複数ヒット）は、失敗をそのまま返し、欠落としては飲み込まない。
+[oneOf](./rules/one-of) / [anyOf](./rules/any-of) / [allOf](./rules/all-of) で `optional()` を開くと、`''` と（コンビネータ自身が `nullable` でないときの）`null` は先に子ルールへ渡ります。子ルールが受け入れれば元の値を残し、すべての子ルールがその値を未入力とみなしたときだけ `undefined` に収まります。たとえば `rule.oneOf([rule.literal(''), rule.int()]).optional()` に `''` を渡すと、結果はまだ `''` です。子ルールがその値を有効と見ているのに組み合わせ自体が失敗するとき（`oneOf` が複数ヒットしたとき）は、失敗がそのまま返り、省略には収まりません。
 
-### required()
+必須であるべき登録メールを `optional()` にすると、クライアントが忘れても通り、業務側でもう一度判断が要ります。
 
-optional() の逆：再び必須にする。
+## required()
 
-**いつ使うか：** 下書き schema を partial() したあと、本提出で締める。
+`optional()` の逆で、再び必須に戻します。下書き schema を先に `partial()` し、正式提出で締め直すときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -61,32 +62,43 @@ const title = rule.string().optional();
 title.required();
 ```
 
-すでに default(...) があるとき required() を呼んでも**通常は**デフォルトは消えない——欠落時は引き続きデフォルト。
+フィールドに既に `default(...)` があるとき、`required()` を呼んでも既定値はふつう消えません。省略時は引き続き既定値が使われます。
 
-### nullable()
+PATCH の下書きを正式提出のルールとしてそのまま使うと、フィールドを忘れても DB に入ります。正式提出の前に、必要なフィールドへ `required()` を呼びます。
 
-JSON の null を許し、「渡されていない」とは分ける。
+## nullable()
 
-**いつ使うか：** PATCH で「null を渡してクリア、渡さなければ変更なし」。
+JSON の `null` を許し、「送っていない」と分けます。`nullable()` を開くと `null` は合法な値です。開いていないと、`null` はよく「空」とみなされます。
+
+PATCH で「`null` はクリア、送らないは変更しない」とするときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.string().nullable().optional();
-// null → 清空；没传 → undefined，业务里跳过该字段
+```
+
+このとき三つの入力の結果は次のとおりです。
+
+- `'Ada'` を送る → `'Ada'`
+- `null` を送る → `null`（業務側では「クリア」として扱う）
+- 送らない → `undefined`（業務側ではそのフィールドをスキップする）
+
+`nullable()` だけ開き `optional()` を開かないときは、フィールドは必須のままで、値が `null` でもよいだけです。
+
+```typescript
+import { rule } from '@aomex/common';
 
 rule.int().nullable();
 ```
 
-nullable を付けていないとき null は「空」扱いになることがある。型ヒントに従う。
+`optional()` だけ開き `nullable()` を開かないと、クライアントが `null` を送ると通らない、または「未送信」に収まり、フィールドのクリアが失敗しがちです。
 
-PATCH でフィールドをクリアするには nullable() で null；「変更しない」は渡さない → undefined——optional() だけで二者を区別できないことに注意。
+## default(値 | () => 値)
 
-### default(値 | () => 値)
+未送信、または値が空のとき既定値を使い、フィールドを必須ではなくします。既定値が入ったあとも、現在のルールで検査され、後ろの `refine()` も通ります。
 
-渡さないか空のとき直接デフォルトを使い、フィールドは非必須に；デフォルト値自体は**通常、型検証をもう一度通さない**。
-
-**いつ使うか：** ページング、ソート、新規リソースの初期状態。
+ページング、並び順、新規リソースの初期状態でよく使います。既定値は関数にもでき、検証のその場で呼ばれるので「現在時刻」に向きます。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -98,70 +110,95 @@ rule.date().default(() => {
 });
 ```
 
-デフォルトは関数にでき、検証時に呼ぶ——「現在時刻」や設定読み込み向き。ログでは「クライアント未送信」がデフォルト値として見える。トラブルシュート時に注意。組み合わせの default も先に子ルールを見る。子ルールが受けた `''` / `null` は残り、デフォルトでは上書きされない。default で埋めた値も、後ろの [refine](#refinecheck-message) を通る。
+ページングを `rule.int().min(1).default(1)` と書くと、クライアントは `page` を省略でき、`ctx.query.page` はそれでも `number` です。ログでは「クライアントが送っていない」が既定値として見えるので、切り分けのときに覚えておきます。
 
-### strict(is?: boolean)
+既定値がフィールドと合わない型だと（たとえば strict モードの `rule.int().default('1')`）、省略したリクエストが失敗します。既定値は、そのフィールドが検証を通ったあとの型で書くのが安全です。
 
-より硬い型契約：よくある効果は寛容な変換の削減（文字列が密かに数値になる、など）。
+## strict(is?: boolean)
 
-**いつ使うか：** JSON body の契約が硬い；**query / フォーム**はほぼ文字列なので、通常は付けない。
+より硬い型契約を開きます。よくある効果は、ゆるい変換を減らすことです。たとえば文字列 `'18'` が黙って数値に変わらなくなります。引数なしは既定で開きます。`strict(false)` を渡すと閉じられます。
+
+JSON body の契約が硬く、クライアントに数値文字列ではなく数値を送ってほしいときに使います。query / フォームはほぼ全部文字列なので、`strict()` を開かないのがよくあるやり方です。
+
+`strict()` が出るファクトリは、`rule.int()` / `rule.number()`、`rule.bigint()`、`rule.decimal()`、`rule.enum()`、`rule.object()` です。`rule.string()` などにはこのチェーンはありません。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.int().strict();
-// '18' → 失败
+```
+
+このとき `'18'` を渡すと失敗し、`18` を渡したときだけ通ります。
+
+オブジェクトで `strict()` を開くと、主に JSON 文字列をオブジェクトへパースしなくなります（オブジェクト自身のパースオプションを別に開いている場合を除く。[object](./rules/object) を見てください）。
+
+```typescript
+import { rule } from '@aomex/common';
 
 rule.object({ id: rule.int() }).strict();
 ```
 
-strict(false) でオフ可能；全ファクトリにこのチェーンがあるわけではない（例：多くの boolean では strict に頼らない）。
+列挙で `strict()` を開く：列挙に数値や真偽値があるとき、文字列形式を先に変換してから比べることはしません。詳細は [enum](./rules/enum) を見てください。
 
-::: warning
-query / フォームはほぼ文字列；query に strict() を付けるとページ全体 400 になりがち。
-:::
+query の `rule.int()` に `strict()` を掛けると、よくある結果はページ全体が 422 になることです。
 
-### refine(check, message?)
+## refine(check, message?)
 
-現在のルール（デフォルト含む）が通ったあと、カスタム断言を走らせる。`false` を返すと検証失敗。**推論型は変わらない**。第 2 引数は固定文字列か、現在値から文言を作る関数。省略時は「カスタム規則を満たしていません」。
+現在のルール（既定値を含む）が通ったあと、独自の表明をもう一度走らせます。コールバックが `true` を返せば通過、`false` なら失敗です。推論型は変わりません。第二引数は固定文字列でも、現在値から文言を作る関数でも構いません。省略するとフレームワーク既定の文言が使われ、言語はアプリの `language` に従います。
 
-**いつ使うか：** 組み込みチェーンでは書けない検査、業務不変条件（終了が開始より後、enum の部分集合）。権限・クォータは action / サービス層に残す。
+組み込みチェーンで表せない検査、たとえば「`id_` で始まること」、変換前後の業務不変条件はここに置きます。権限とクォータは引き続き action / サービス層です。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.string().refine((value) => {
   return value.length > 1;
-}, '短すぎます'); // [!code highlight]
-
-rule.string().optional().refine((value) => {
-  return value === undefined || value.startsWith('id_');
-});
+}, '短すぎます');
 ```
 
-Promise を返せる。手前の型ルールが失敗したら refine は実行されない。default で埋めた値も refine を通る。
+コールバックは `Promise` を返せます。前段の型ルールが失敗すると `refine` は実行されません。`default` が入れた値も `refine` を通る必要があります。
 
-`optional()` / `nullable()` の**あと**に書くと、空値（undefined / null）が断言に入る。**前**に書くと、後から足した空値層が空値を止め、この refine は見ない。組み合わせの子ルールが受けた値や変換後の値も断言に入る。
+`optional()` / `nullable()` の**あと**に書くと、空値（`undefined` / `null`）が表明に入ります。**前**に書くと、あとから足した空値層が空値を止め、この `refine` は空値を見ません。コンビネータの子ルールが受け入れた、または変換した値も表明に入ります。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-// optional が先：未送信のとき refine は undefined を見る
+// optional が先：未送信のとき refine は undefined を見る // [!code focus:12]
 rule.string().optional().refine((value) => {
-  return value === undefined || value.length > 0;
+  return value === undefined || value.startsWith('id_');
 });
 
-// refine が先：未送信は optional が止め、refine は走らない
-rule.string().refine((value) => {
-  return value.length > 0;
-}).optional();
+// refine が先：未送信のとき optional が止め、refine は走らない
+rule
+  .string()
+  .refine((value) => {
+    return value.length > 0;
+  })
+  .optional();
 ```
 
-### transform(fn)
+失敗文言を現在値から作る：
 
-検証（デフォルトと refine 含む）成功後、値を望む形にする；**推論型は戻り値に追随**。そのあとも `refine()` / `transform()` を続けられる。連続した変換は呼び出し順に実行され、後の変換は前の結果を見る。
+```typescript
+import { rule } from '@aomex/common';
 
-**いつ使うか：** query で CSV、大小文字正規化、入口で業務 enum に変換。
+rule.int().refine(
+  (value) => {
+    return value % 2 === 0;
+  },
+  (value) => {
+    return `${value} は偶数である必要があります`; // [!code highlight]
+  },
+);
+```
+
+`refine` の中で DB を調べたり認証したりすると、失敗経路と HTTP ステータスが普通の検証失敗と絡みます。形の検査はバリデータに、業務判断は action に残します。
+
+## transform(fn)
+
+検証（既定値と、その前に書いた `refine` を含む）が成功したあと、値を欲しい形に変えます。推論型は戻り値に従います。そのあとも `refine()` / `transform()` を続けられます。連続変換は呼び出し順に実行され、後の回は前の回の結果を見ます。コールバックは `Promise` を返せます。
+
+query でカンマ区切り文字列を受け取る、大文字小文字を揃える、入口で業務が必要とする形へ変える、といったときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -170,60 +207,127 @@ rule.string().transform((s) => {
   return s.split(',').map((x) => {
     return x.trim();
   });
-}); // [!code highlight]
-
-rule.string().optional().transform((s) => {
-  return s ?? '';
 });
-
-rule.string()
-  .transform((s) => {
-    return s.length;
-  })
-  .transform((n) => {
-    return `n=${n}`;
-  });
 ```
 
-`transform()` のあと型上に残るのは refine / transform / optional / nullable / required / docs だけ。元の `length()`、`default()` は出なくなる。変換前の値を断言するなら refine を transform の前に、変換結果を断言するなら後ろに書く。
+通過後の型は `string[]` で、もう `string` ではありません。
 
-Promise を返せる。transform 内で権限・クォータなどの業務判定はしない——失敗経路が不明瞭。action / サービス層に残す。transform 付き schema で引数なし [partial()](./schema#partial) が制限されることがある。partial はフィールド名指定のみに。
-
-### docs(schema, mode?)
-
-OpenAPI の description / example などを書き込む。**実行時には影響しない**。
-
-**いつ使うか：** フロント連携、ドキュメント生成で読みやすいフィールド説明が欲しいとき。
+任意フィールドを変換するときは `undefined` に注意します。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.string().docs({ description: '用户昵称', example: 'Ada' });
+rule.string().optional().transform((s) => {
+  return s ?? '';
+});
+```
+
+二回続けて変換する：
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule
+  .string()
+  .transform((s) => {
+    return s.length;
+  })
+  .transform((n) => { // [!code highlight]
+    return `n=${n}`;
+  });
+```
+
+`transform()` のあと、型のうえでは `refine` / `transform` / `optional` / `nullable` / `required` / `docs` だけが残ります。元の `length()`、`default()` は出てきません。変換前の値に表明するなら `refine` を `transform` の前に、変換結果に表明するなら後ろに書きます。
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule // [!code focus:11]
+  .string()
+  .refine((value) => {
+    return value.includes('@');
+  })
+  .transform((value) => {
+    return value.toLowerCase();
+  })
+  .refine((value) => {
+    return value.endsWith('.com');
+  });
+```
+
+`transform` の中で権限やクォータを判断すると、失敗が「形が違う」のか「業務が拒否した」のか見分けにくくなります。`transform` を持つフィールドも `schema.partial()` できます。[schema](./schema) を見てください。
+
+## docs(schema, mode?)
+
+説明を OpenAPI の `description` / `example` などのフィールドへ書きます。実行時の検証は変わりません。
+
+フロントとの連携やドキュメント生成で、読みやすいフィールド説明が必要なときに使います。
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule.string().docs({ description: 'ユーザーのニックネーム', example: 'Ada' });
+```
+
+二回目の呼び出しは既定で既存の説明とマージします。まるごと差し替えたいときは `'replace'` を渡します。
+
+```typescript
+import { rule } from '@aomex/common';
+
 rule.string().docs({ title: 'Name' }, 'replace');
 ```
 
-docs() は OpenAPI メタデータのみ。**実行時検証は変えない**。
-
 | 引数 | いつ使うか |
 | --- | --- |
-| `mode: 'merge'`（デフォルト） | 既存 docs に追記 |
-| `mode: 'replace'` | 丸ごと上書き |
+| `mode: 'merge'`（既定） | 既存の docs に足す、または同名キーを上書きする |
+| `mode: 'replace'` | 今回渡したオブジェクトへまるごと差し替える |
 
-### Validator.has(source, Type)
+`docs()` に書けるキーは `title`、`description`、`deprecated`、`example`、`externalDocs` です。
 
-静的メソッド：バリデーターまたはフィールド表がある検証器クラスを**ネスト含めて含むか**を調べる。
+`docs()` だけ変えて検証ルールを変えないと、ドキュメントは見やすくても実行時は元のルールでリクエストを止めます。ドキュメントとルールは一緒に変えます。
 
-**いつ使うか：** プラグイン、コード生成でたまに；業務 action ではほぼ不要。
+## Validator.has(source, Type)
+
+静的メソッド：あるバリデータ、またはフィールド表の中に、指定したバリデータクラスがネストして含まれているかを調べます。戻り値は `boolean` です。プラグインやコード生成でたまに使います。業務の action ではほとんど不要です。
 
 ```typescript
 import { Validator, rule, StringValidator } from '@aomex/common';
 
 Validator.has(rule.string(), StringValidator);
-Validator.has({ nest: { name: rule.string() } }, StringValidator);
+Validator.has({ name: rule.string(), age: rule.int() }, StringValidator);
 ```
 
-## 次のステップ
+一行目は単体のバリデータを検査します。二行目はフィールド表の各フィールドと、その中にネストした子ルールへ入ります。
 
-- [schema](./schema)（partial / pick / extend）
-- [バリデーター一覧](./builtins)（タスクから rule.xxx() を探す）
-- [クエリパラメータ](/ja/web/query) / [リクエストボディ](/ja/web/body)（チェーンルールをルートに載せる）
+## ルートに載せて一度試す
+
+ページングの既定値と任意の検索語を query に載せます。プロジェクトに `src/web.ts` と `routers('./src/routers')` があることを確認します。`src/routers/search.router.ts` を新規作成します。
+
+```typescript
+// src/routers/search.router.ts
+import { rule } from '@aomex/common';
+import { query, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/search', { // [!code focus:11]
+  mount: [
+    query({
+      page: rule.int().min(1).default(1),
+      q: rule.string().trim().optional(),
+    }),
+  ],
+  action: async (ctx) => {
+    ctx.send({ page: ctx.query.page, q: ctx.query.q });
+  },
+});
+```
+
+サービスを起動してリクエストします。
+
+```bash
+curl -s 'http://localhost:3000/search'
+curl -s 'http://localhost:3000/search?page=2&q=ada'
+```
+
+最初の結果では `page` が `1`、`q` は未指定です。二番目では `page` が `2`、`q` が `'ada'` のはずです。`page=0` は 422 になります。`partial` / `pick` / `extend` は [schema](./schema)。チェーンしたルールを body / query に載せる方法は [リクエストボディ](/ja/web/body) と [クエリパラメータ](/ja/web/query) を見てください。

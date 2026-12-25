@@ -4,28 +4,30 @@ outline: deep
 
 # rule.bigint()
 
-Validates **big integers** (`bigint`): wei on chain, Snowflake IDs, counts beyond safe integer range.
+On-chain wei, Snowflake IDs, and counts beyond `Number.MAX_SAFE_INTEGER` use JavaScript `bigint`. After `rule.bigint()` passes you get a bigint. HTTP JSON has no native bigint; clients commonly send a numeric **string**. By default `string` and `number` values inside the safe range are converted to bigint.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+Ordinary integers inside the safe range use [int](./int). Optional fields and defaults are on [Common chains](../chain). After mounting on [Request body](/en/web/body), a bad format or a value out of range usually returns **422**.
+
+Before you put a bigint in a JSON response, call `.toString()`, or `JSON.stringify` fails.
+
+Paste this into `src/schemas/ledger.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const ledgerSchema = schema({
-  amountWei: rule.bigint().min(0n), // [!code highlight]
+export const ledgerBody = schema({
+  amountWei: rule.bigint().min(0n),
 });
-// body: { amountWei: '9007199254740992' } → 9007199254740992n
 ```
 
-- Infers as `bigint` after validation.
-- HTTP JSON has no native `bigint`; bodies often use **string** digits—non-`strict` mode may coerce.
-- Call `.toString()` or a custom replacer before serializing responses.
+- `{ amountWei: '9007199254740992' }` → `9007199254740992n`
+- `{ amountWei: '-1' }` or `'1.5'` → 422
 
-Do not pass `bigint` straight into `JSON.stringify`—clients will break.
+Arguments to `min` / `max` must be bigint literals: write `0n`, not the number `0`.
 
-### min(value: bigint, inclusive?: boolean)
+## min(value: bigint, inclusive?: boolean)
 
-**When to use:** minimum deposit, cursor must be greater than the previous page ID (`inclusive: false` means strictly greater).
+Limit the minimum. The second argument defaults to `true`. `false` means the value must be strictly greater. Use it for a minimum deposit, or a cursor that must be greater than the previous page ID.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -34,9 +36,11 @@ rule.bigint().min(100n);
 rule.bigint().min(100n, false);
 ```
 
-### max(value: bigint, inclusive?: boolean)
+With `min(100n)`, `100n` passes. With `min(100n, false)`, `100n` → 422.
 
-**When to use:** per-tx caps, quota ceilings.
+## max(value: bigint, inclusive?: boolean)
+
+Limit the maximum. The second argument defaults to `true`. Use it for a per-transaction cap or a quota ceiling.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,15 +48,16 @@ import { rule } from '@aomex/common';
 rule.bigint().min(0n).max(10_000_000_000_000_000_000n);
 ```
 
-### strict(is?: boolean)
+Over the cap → 422.
 
-**When to use:** accept only real `bigint`, block edge cases like `'1e3'` strings.
+## strict(is?: boolean)
+
+When on, `string` / `number` are no longer converted to bigint; only a real bigint is accepted. You can turn it on when internals already pass bigint. Public HTTP usually keeps the default, or numeric strings in the body return 422.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.bigint().strict();
-// '123' → fail
 ```
 
-For shared chains see [Common chains](../chain); see also [int](./int), [decimal](./decimal), [hash](./hash).
+A real `123n` passes; `'123'` → 422.

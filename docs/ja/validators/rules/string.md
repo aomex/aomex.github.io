@@ -4,27 +4,30 @@ outline: deep
 
 # rule.string()
 
-**読み取り可能なテキスト**を検証・狭める：ニックネーム、タイトル、検索語、備考。
+ニックネーム、タイトル、検索語、メモは、どれもテキストです。`rule.string()` はこのフィールドが文字列であることを求め、通ったあとの型は `string` です。既定では空文字 `''` を「未送信」とみなします。フィールドが必須のとき、`''` を送ると失敗します。
 
-共通チェーン（optional / required / nullable / default / transform / docs など）は [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+schema（フィールド表）の書き方は [schema](../schema)。任意・既定値は [共通チェーン](../chain)。ルートに載せる方法は [リクエストボディ](/ja/web/body) または [クエリ文字列](/ja/web/query)。検証に失敗すると、ルートはふつう **422** を返します。
+
+この断片を `src/schemas/profile.schema.ts` に貼ります（ファイルがなければ新規作成）：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const nicknameSchema = schema({
+export const profileBody = schema({
   displayName: rule.string().trim().length({ min: 1, max: 32 }), // [!code highlight]
-  q: rule.string().trim().optional(),
+  bio: rule.string().trim().optional(),
 });
-// body: { displayName: '  Ada  ' } → displayName 为 'Ada'
 ```
 
-- 成功後のフィールド推論は string（transform 後は transform 戻り型。[共通チェーン](../chain) 参照）。
-- デフォルトで空文字 '' は「未送信」扱い；optional() と組むと undefined になりがち。
-- allowEmptyString() 後は '' が合法 string として残る。
+- `{ displayName: '  Ada  ' }` → `displayName` は `'Ada'`（先に両端の空白を消し、それから長さを測る）
+- `{ displayName: '' }`、または 32 文字を超える → 422
+- `bio` が未送信、または `''` → `undefined`（`optional()` が空文字を未送信とみなす）
 
-### trim(is?: boolean)
+メール、リンク、UUID は専用ファクトリを使います。ページ末尾を見てください。以下では string 自身のメソッドだけを扱います。
 
-**いつ使うか：** フォーム、貼り付け、IME の前後空白——trim しないと「見た目同じ」が DB と不一致。
+## trim(is?: boolean)
+
+両端の空白を消してから、後ろの長さや正規表現の検査をします。フォーム、貼り付け、入力方法では空白がよく付きます。trim しないと、`' Ada'` と `'Ada'` は見た目が同じでも、DB を引くときに一致しません。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -33,9 +36,13 @@ rule.string().trim();
 rule.string().trim().length({ min: 1, max: 32 });
 ```
 
-### length(n | { min?, max? })
+既定では空白を**消しません**。両端の空白を残したいときは呼ばなくて構いません。一度開いて、また閉じたいときは `trim(false)` と書きます。
 
-**いつ使うか：** 認証コード桁数、パスワード最小長、備考上限（JS 文字列 .length、UTF-16 コードユニット）。
+## length(n | { min?, max? })
+
+長さを制限します。`length(6)` はちょうど 6 文字、`length({ min: 8, max: 128 })` は最短 8、最長 128 です。長さは JavaScript の `.length` で数えます（UTF-16 コード単位）。
+
+認証コードの固定桁、パスワードの最短長、メモの上限に向きます。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,11 +51,11 @@ rule.string().length(6);
 rule.string().length({ min: 8, max: 128 });
 ```
 
-trim と組むと長さは **trim 後** で数える。
+`trim()` と一緒に使うときは、長さは **trim したあと** の文字列で数えます。短すぎ、または長すぎ → 422。
 
-### match(pattern: RegExp)
+## match(pattern: RegExp)
 
-**いつ使うか：** ユーザー名英数字下線のみ、固定招待コード形式。メール / URL / UUID は専用ファクトリ優先。
+文字列が指定した正規表現に合うことを求めます。ユーザー名を英字始まりだけにする、招待コードを固定形式にする、といったときに使えます。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -56,19 +63,26 @@ import { rule } from '@aomex/common';
 rule.string().trim().match(/^[a-z][a-z0-9_]{2,31}$/i);
 ```
 
-メール、URL、IP を match で代用しない——専用ファクトリの OpenAPI 意味が正確。
+- `'ada_01'` → 通過
+- `'Ada!'` → 422
 
-### allowEmptyString()
+「メールでなければならない」は [rule.email()](./email)、「リンクでなければならない」は [rule.url()](./url) を使います。自分で正規表現を組むと、OpenAPI の format がずれがちです。
 
-**いつ使うか：** 検索ボックス空でも q=、備考に空文字を明示保存、フロント制御コンポーネント value="" と揃える。
+## allowEmptyString()
+
+既定では `''` は未送信とみなされます。`allowEmptyString()` を開くと、空文字は合法な string になり、そのまま残ります。
+
+検索欄を空にして `q=` を送る、メモに空文字を明示的に残す、フロントの制御コンポーネントが `value=""` を送る、といったときはこの一段が要ります。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.string().allowEmptyString().default('');
-// '' → ''（通过）；未调用时 optional 下 '' 常当没传
 ```
 
-optional() と組みつつ '' を合法値にするなら allowEmptyString() を忘れない——さもないと空文字は「未送信」に見える。
+- `''` を渡す → `''`
+- `allowEmptyString()` を開かず `optional()` を開いていると、`''` はよく `undefined` になる
 
-共通チェーンは [共通チェーン](../chain)；専用形態は [email](./email)、[url](./url)、[uuid](./uuid)、[ip](./ip)、[hash](./hash)。
+フィールドを省略でき、かつ空文字を合法値にしたいときは、`allowEmptyString()` を呼ぶのを忘れないでください。
+
+専用の形：[email](./email) · [url](./url) · [uuid](./uuid) · [ulid](./ulid) · [ip](./ip) · [hash](./hash)。

@@ -4,20 +4,31 @@ outline: deep
 
 # レスポンスのエンベロープ
 
-成功・失敗を同じ JSON ラッパ（例：`{ success, data, statusCode }`）に揃え、外側の HTTP を **200** に固定し、実際の業務コードを body に載せたいとき、`WebApp.envelope` が flush 前に body とステータスを包む。
+チームによっては、**成功も失敗も同じ JSON の外側**（たとえば `{ success, data, statusCode }`）を使い、外側の HTTP ステータスコードを **200** に固定したいことがあります。本当の業務ステータスは body に書きます。フロントはこの一つの構造だけ解析すればよく、API ごとの HTTP コードで分岐する必要はありません。
 
-ルートではこれまで通り `ctx.send(201, …)` / `ctx.throw(400, …)`。ラッピングは書き出し段階で行われ、各 action で外殻を手書きする必要はない。
+`WebApp` の `envelope` オプションがこれをします。応答をクライアントに渡す前に、元の body とステータスコードを、あなたが宣言した構造で一層包みます。ルートでは普段どおり `ctx.send(201, …)` / `ctx.throw(400, …)` と書けばよく、各 action で外側を手書きする必要はありません。
+
+`envelope` を設定しないときは、HTTP ステータスコードはあなたが `send` / `throw` で書いたそのままで、body も包みません。サービスがまだ上がっていない、ルートでまだ `send` / `throw` を書いていないときは、先に [Web アプリのエントリ](/ja/web/) と [レスポンスの制約](/ja/web/response) を見てください。先に [エラー形式](/ja/web/errors) で `formatError` を載せておくと、失敗時の `data` がプレーンテキストではなく JSON になります。`envelope` は `@aomex/web` から import し、`WebApp` と同じ `src/web.ts` に書きます。OpenAPI を生成するときは、**envelope を設定した同じ** `app` を渡します。[OpenAPI を生成](/ja/openapi/) を見てください。
+
+## エントリで包みを開ける
+
+`src/web.ts` を開きます。`envelope.content` は、外側にどのキーがあるかを書きます。よくあるのは次の形です。`success` が成否、`statusCode` が元の HTTP コード、`data` が元の body です。
+
+同時に `formatError` を `routers` の前に載せます。
 
 ```typescript
+// src/web.ts
 import { rule } from '@aomex/common';
 import { envelope, formatError, routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
 
-new WebApp({
-  // services / logger / language / proxyIP —— [アプリ入口](/ja/web/) 参照
-  // [!code focus:7]
-  envelope: {
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  envelope: { // [!code focus:7]
     content: {
-      success: envelope.success, // [!code highlight]
+      success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
@@ -35,47 +46,124 @@ new WebApp({
     routers('./src/routers'),
   ],
 });
+
+app.listen(3000);
 ```
 
-設定後：
-
-- `ctx.send(201, { id: 1 })` → HTTP **200**、body は `{ success: true, statusCode: 201, data: { id: 1 } }` のような形
-- `ctx.throw(400, …)`（`formatError` と併用）→ HTTP **200**、`success: false`、`data` にエラー JSON。実際の **400** は `statusCode` スロット
-
-クライアントは body の成否を見る。**HTTP ステータスだけでは判断しない**（リダイレクト・ボディなし応答は後述）。
-
-## 組み込みスロット
-
-`content` は宣言ツリー。葉は組み込みスロットか `envelope.slot`、通常オブジェクトのネストも可。`rule.string()` を直置きしない——実行時の値の出所がない。
-
-| スロット              | 実行時の意味                                             |
-| --------------------- | -------------------------------------------------------- |
-| `envelope.success`    | 元ステータスが `< 400` か（業務上の成功）                |
-| `envelope.payload`    | ラップ前のレスポンス body（json / string / null）        |
-| `envelope.statusCode` | ラップ前の HTTP ステータス（書き出し後の外側は依然 200） |
-
-フィールド名を `data` / `result` / `payload` のどれにするかは任意。組み込みスロットをどのキーに掛けるかで決まる。
-
-## カスタムスロットとネスト
-
-バージョン・トレース ID など固定または派生値には `envelope.slot(schema, get)`：`schema` は OpenAPI 用。`get(vars, ctx)` の第一引数は `{ success, payload, statusCode }`、第二引数はリクエストコンテキスト（`WebContext` に `WebApp.Props` を足したもの。`onError` と同じ——pathname、headers、services など）。
-
-定数だけなら第二引数を省略できる：
+成功するルートと失敗するルートを二つ用意します（`src/routers/hello.router.ts` に書いて構いません）。
 
 ```typescript
+// src/routers/hello.router.ts
+import { Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.post('/users', {
+  action: async (ctx) => {
+    ctx.send(201, { id: 1 });
+  },
+});
+
+router.get('/users/0', {
+  action: async (ctx) => {
+    ctx.throw(400, 'invalid id');
+  },
+});
+```
+
+起動したあと:
+
+```bash
+curl -i -X POST http://localhost:3000/users
+curl -i http://localhost:3000/users/0
+```
+
+二回の応答の **HTTP ステータスはどちらも 200** です。一回目の body は次のような形です。
+
+```json
+{ "success": true, "statusCode": 201, "data": { "id": 1 } }
+```
+
+二回目は次のような形です。
+
+```json
+{
+  "success": false,
+  "statusCode": 400,
+  "data": { "code": "ERROR", "message": "invalid id" }
+}
+```
+
+クライアントは body の `success` / `statusCode` を見なければならず、**HTTP ステータスコードだけを見てはいけません**。リダイレクトと、body のない応答は例外です。以下の「どの応答がそのままか」を見てください。
+
+envelope だけ開けて formatError を載せないと、失敗時の `data` はプレーンテキストの文字列になりがちです。クライアントがまだ「HTTP が 200 以外なら失敗」として書いていると、業務上の失敗を成功とみなします。
+
+## content と description
+
+| オプション | 必須 | 何をするか |
+| --- | --- | --- |
+| `content` | はい | 外側 JSON の構造 |
+| `description` | いいえ | OpenAPI に書く、包んだあとの 200 応答の説明 |
+
+```typescript
+envelope: {
+  content: {
+    success: envelope.success,
+    statusCode: envelope.statusCode,
+    data: envelope.payload,
+  },
+  description: '共通の業務用の外側',
+},
+```
+
+`content` は普通のオブジェクトを入れ子にできます。各葉は、下の組み込みスロットか `envelope.slot(...)` だけです。`rule.string()` を直接書かないでください。その規則には「実行時にどこから値を取るか」がありません。
+
+## 三つの組み込みスロット
+
+| スロット | 実行時に入るもの |
+| --- | --- |
+| `envelope.success` | 元のステータスコードが 400 未満か。400 未満なら `true` |
+| `envelope.payload` | 包む前の応答 body（JSON オブジェクト、文字列、または空） |
+| `envelope.statusCode` | 包む前の HTTP ステータスコード。書き出したあと、外側はやはり 200 になる |
+
+外側のキー名はあなたが決めます。`data` ではなく `result` と呼びたいなら、`envelope.payload` を `result` に載せます。
+
+```typescript
+envelope: {
+  content: {
+    ok: envelope.success,
+    result: envelope.payload, // [!code highlight]
+  },
+},
+```
+
+## 外側にバージョン番号やいまのパスも付ける
+
+外側にバージョン番号やいまのパスのような値も付けたいときは、`envelope.slot(規則, 値を取る関数)` を使います。1 つ目の引数は OpenAPI 用で、2 つ目の引数は実際に応答を書くときに呼ばれます。
+
+値を取る関数の 1 つ目の引数は `{ success, payload, statusCode }`（上の三つの組み込みスロットと同じ）です。2 つ目の引数はいまのリクエストの ctx で、パスやリクエストヘッダなどを読めます。
+
+定数だけ欲しいときは、この二つの引数を使わなくて構いません。
+
+```typescript
+import { rule } from '@aomex/common';
+import { envelope } from '@aomex/web';
+
 envelope: {
   content: {
     meta: {
       ok: envelope.success,
       code: envelope.statusCode,
-      version: envelope.slot(rule.string(), () => '1.0'), // [!code highlight]
+      version: envelope.slot(rule.string(), () => { // [!code highlight]
+        return '1.0';
+      }),
     },
     result: envelope.payload,
   },
 },
 ```
 
-現在のリクエストから取るときは第二引数 `ctx` を使う：
+いまのリクエストから値を取るときは、2 つ目の引数 `ctx` を使います。
 
 ```typescript
 envelope: {
@@ -90,87 +178,87 @@ envelope: {
 },
 ```
 
-`get` の戻り値は `schema` の推論型に一致させる。閉じたオブジェクトに余分なフィールドがあると型エラーになる。
+値を取る関数の戻り値は、1 つ目の引数の規則に合っていなければなりません。フィールドを余分に返すと、型がエラーになります。
 
-## formatError・response() との関係
+任意の API にアクセスすると、body に `"path": "/users"` のようなフィールドが増えるはずです。
 
-- **[formatError](/ja/web/errors)**：`ctx.throw` を統一エラー JSON にまとめ、それが `envelope.payload` として外殻に入る。併用推奨。`formatError` なしでは既定のプレーンテキストエラーも payload に入り（JSON 文字列値になる）。
-- **[response()](/ja/web/response)**：依然として「実際の」ステータスで成功/失敗 body を宣言。ラップは action の send/throw を変えず、書き出し前の外殻だけ変える。OpenAPI では成否分支が 200 のラップ schema に収束（下記）。特定ステータスだけ**ラップしない**場合は `response({ skipEnvelope: true })`（次節）。
+## formatError、response() との組み合わせ
 
-業務コードは `send(201)`、`throw(404)` のまま。型とルート宣言を「常に 200」に書き換える必要はない。
+[formatError](/ja/web/errors) が先に `ctx.throw` を揃ったエラー JSON にし、それを `envelope.payload` として外側に入れます。一緒に設定することを勧めます。
 
-::: tip
-ラップ時、body が既に JSON 文字列で `Content-Type` が `application/json`（例：ミドルウェアで手動 `JSON.stringify`）のとき、フレームワークは先に `JSON.parse` してから `envelope.payload` に入れ、`data` がエスケープだらけのテキストになるのを防ぐ。
-:::
+[response()](/ja/web/response) は、**元の**ステータスコードのまま、成功 / 失敗の body の形を宣言します。包みは action での send / throw の書き方を変えず、最終的に書き出す外側だけを変えます。業務コードは続けて `send(201)`、`throw(404)` と書き、「いつも send 200」には変えないでください。
 
-## ラップしない場合
+いくつかのステータスは包まないときは、対応する `response({ skipEnvelope: true })` に登録します。以下の「書き出しの API は包まない」を見てください。
 
-次の応答は**そのまま**書き出し、外殻なし・200 への強制変換もなし：
+あるミドルウェアがすでに JSON を文字列にし、Content-Type が `application/json` なら、包むときに先にオブジェクトへ戻してから `data` に入れ、`data` がエスケープだらけの一塊のテキストにならないようにします。
 
-| 状況                                   | 理由                                                 |
-| -------------------------------------- | ---------------------------------------------------- |
-| **3xx** リダイレクト                   | Location などの意味を JSON 外殻にできない            |
-| **204 / 205 / 304** などコンテンツなし | body 自体がない                                      |
-| **SSE**（`text/event-stream`）         | ストリーミング。一式を JSON にバッファできない       |
-| **Buffer / Stream** 体                 | バイナリ・ストリームダウンロードに JSON ラップは不適 |
+## どの応答がそのままか
 
-通常の json / string / null（明示 send しない既定 404 含む）はラップ対象。
+次の応答は**そのまま書き出し**、外側を包まず、HTTP 200 にも変えません。
 
-[ETag](/ja/web/middleware/etag) 併用時：ラップで body が書き換わるとフレームワークは**元の ETag を削除**し、ラップ前の内容に対応したダイジェストが残らないようにする。
+| 状況 | なぜか |
+| --- | --- |
+| **3xx** のリダイレクト | `Location` ヘッダで飛ばす必要があり、JSON の外側にできない |
+| **204 / 205 / 304** など body のない状態 | そもそも body がない |
+| **SSE**（`text/event-stream`） | イベントは一本ずつ送るので、一つの JSON にはまとめられない |
+| ファイルストリーム、Buffer | ダウンロードやバイナリで、JSON に包むのに向かない |
 
-## ラップを明示的にスキップ
+普通の JSON、文字列、空の body（ルートにマッチしないときの既定の 404 を含む）は包みます。
 
-サイト全体で envelope を有効にしつつ、個別出口だけ**素の応答**（ダウンロード、レガシークライアント、HTML など）にする方法は二つ。
+同時に [ETag](/ja/web/middleware/etag) も載せていると、包みが body を書き換えたあと、元の ETag は外れます。検証値と包んだあとの内容が合わなくなるのを避けるためです。条件付きキャッシュが必要な API では、この点を確認するか、その出口では包みを飛ばしてください。
 
-**業務ルートは `response({ skipEnvelope: true })` を優先**：その `statusCode` だけスキップ。他は依然ラップ。ランタイムと OpenAPI が一致。
+## 書き出しの API は包まない
+
+サイト全体で envelope を開けたあと、個別の出口だけ元の応答が必要なとき（ダウンロード、古いクライアントとの互換、HTML のドキュメントページ）は、書き方が二つあります。
+
+**業務ルートでは `response({ skipEnvelope: true })` を優先します。** この宣言のそのステータスコードだけを飛ばし、ほかのステータスコードはまだ包みます。ドキュメントもこれに合わせて登録します。
 
 ```typescript
+// src/routers/export.router.ts
 import { rule } from '@aomex/common';
 import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-// [!code focus:14]
-router.get('/export.csv', {
+router.get('/export.csv', { // [!code focus:14]
   mount: [
     response({
       statusCode: 200,
       contentType: 'text/csv',
       content: rule.string(),
-      skipEnvelope: true, // [!code highlight]
+      skipEnvelope: true,
     }),
     response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
-    ctx.send(await buildCsv());
+    ctx.send('id,name\n1,Ada\n');
   },
 });
 ```
 
-上の例：成功 200 は素の CSV。検証失敗 422 はサイト全体の外殻（`formatError` 経由で payload）。
+上のルートでは、成功時は CSV テキストをそのまま返し、検証失敗で 422 に進んだときは、まだサイト全体の外側を包みます。
 
-同一路由に `response()` を複数掛け、それぞれ `skipEnvelope` を決められる——成功だけラップ、エラーは素、など。
+```bash
+curl -i http://localhost:3000/export.csv
+```
 
-**インフラ応答**（Swagger / Redoc ページ、素の OpenAPI JSON）は action で `ctx.response.skipEnvelope = true`：最終ステータスに関係なく今回の書き出しを無条件スキップ。業務 API は上記 `response({ skipEnvelope })` を優先し、ドキュメントにも載せやすい。
+成功時は CSV の本文が見え、`{ success, data }` の外側は見えないはずです。
+
+同じルートに `response()` を何度も載せ、それぞれ `skipEnvelope` するかを決められます。
+
+ドキュメントページや、OpenAPI JSON をそのまま返すときは、action の中で `ctx.response.skipEnvelope = true` と書けます。この一回の応答は、最終的なステータスコードに関係なく包みません。業務 API では `response({ skipEnvelope: true })` を優先してください。ドキュメントが具体的なステータスに対応できます。
 
 ```typescript
 action: async (ctx) => {
-  ctx.response.skipEnvelope = true; // [!code highlight]
-  ctx.send(rawOpenapiDocument);
+  ctx.response.skipEnvelope = true;
+  ctx.send({ openapi: '3.2.0' });
 },
 ```
 
-## OpenAPI
+## OpenAPI を生成するときは同じ app を渡す
 
-`generateOpenapi` / Console の `openapi()` に**envelope 設定済みの同じ `WebApp`（`app`）**を渡すと、生成器は `app` のラップ設定を読む。他の `response` / `formatError` 注入のあと、ドキュメントの 2xx と 4xx·5xx を **HTTP 200** のラップ schema に収める（成否はよく `oneOf`、`success` を `true` / `false` で固定）。**3xx、204 などコンテンツなし**と `response({ skipEnvelope: true })` で登録したステータスは**維持**——ランタイムのスキップ規則と一致。
+`generateOpenapi` や Console の `openapi()` を呼ぶときは、**すでに envelope を設定した同じ** `WebApp`（`app`）を渡します。生成結果では、元の 2xx と 4xx / 5xx が HTTP **200** の下の外側構造にまとまります（成功と失敗はよく二本に分かれ、`success` はそれぞれ `true` / `false`）。3xx、204 のように包まない状態と、`skipEnvelope: true` で登録した状態は、そのまま残ります。
 
-同一 operation に「skip の 200」とラップ対象の成否分支があると、その `200` の `application/json` で素 schema とラップ schema を `oneOf` に。他 media（`text/html` など）はそのまま。
+同じ API に「包みを飛ばす 200」と、包む必要のある成功 / 失敗が両方あると、ドキュメント上この 200 の JSON は二つの形を同時に並べます。`envelope.description` は、まとめたあとの 200 の説明に書かれます。
 
-`envelope.description` は収束後の `200` 応答の説明に載る。生成時はこの envelope を配した `app` を渡す——忘れると契約は「201 + 素 body」、本番は「200 + 外殻」のまま。詳細は [OpenAPI の生成](/ja/openapi/)。
-
-## 次のステップ
-
-- [エラー形式](/ja/web/errors)：`formatError` とラップの payload
-- [レスポンスの制約](/ja/web/response)：ルートで実ステータスと内側 content を宣言
-- [OpenAPI の生成](/ja/openapi/)：契約のスキャン方法
-- [Web アプリ入口](/ja/web/)：`WebApp` のその他必須項目
+この `app` を渡し忘れると、ドキュメントはまだ「201 + 元の body」と書かれ、本番では「200 + 外側」になり、連携でつまずきます。詳しくは [OpenAPI を生成](/ja/openapi/) を見てください。

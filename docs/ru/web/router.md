@@ -2,9 +2,21 @@
 outline: deep
 ---
 
-# HTTP-маршруты
+# Маршруты API
 
-В `src/routers` делите по доменам: имя файла — `*.router.ts` (как в скаффолде), в каждом файле экспортируйте `Router`, регистрируйте action через `get` / `post`; в `mount` `WebApp` — `routers('./src/routers')` одним вызовом.
+Какой кусок бизнеса выполнить, когда пришёл конкретный URL и HTTP-метод, решают маршруты. В `src/routers` файлы разносятся по предметным областям, имя файла — `*.router.ts`, каждый файл экспортирует один `Router`, интерфейсы регистрируются через `get` / `post`. В конце в `mount` у [входа Web-приложения](/ru/web/) пишете `routers('./src/routers')`: фреймворк сканирует этот каталог и вешает экспортированные Router.
+
+Если сервер ещё не поднят, сначала прогоните `src/web.ts` по странице [вход Web-приложения](/ru/web/). В `mount` входа должен быть `routers('./src/routers')`, иначе новые файлы маршрутов не загрузятся. `Router` и `routers` уже есть в `@aomex/web`, отдельный пакет не нужен. Demo на этой странице используют массив в памяти; запросы к базе кладите в [слой сервисов](/ru/core/service).
+
+## Написать /users и открыть
+
+Откройте `src/web.ts` и проверьте, что в `mount` есть эта строка (если нет — допишите):
+
+```typescript
+mount: [routers('./src/routers')],
+```
+
+Создайте `src/routers/user.router.ts`. Обязательно `export const router`, иначе сканер не узнает, что это маршрут.
 
 ```typescript
 // src/routers/user.router.ts
@@ -17,8 +29,7 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
-// [!code focus:5]
-router.get('/users', {
+router.get('/users', { // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -31,18 +42,18 @@ router.get('/users/count', {
 });
 ```
 
-Подключение к приложению:
+`action` — это «что делает этот интерфейс». `ctx.send` пишет JSON клиенту, HTTP по умолчанию **200**.
 
-```typescript
-import { routers, WebApp } from '@aomex/web';
+Проект из генератора запускайте через `pnpm start`; собранный с нуля можно через `node --import tsx/esm --watch src/web.ts`. Затем:
 
-new WebApp({
-  // logger, language, proxyIP …
-  mount: [routers('./src/routers')], // [!code highlight]
-});
+```bash
+curl http://localhost:3000/users
+curl http://localhost:3000/users/count
 ```
 
-Для тестов и флагов — конкретные экземпляры, без сканирования каталога:
+Должны соответственно увидеть массив пользователей и `{ "count": 2 }`. Если 404, сначала проверьте: имя файла `*.router.ts`, экспортирован ли `router`, есть ли во входе `routers('./src/routers')`, перезапущен ли процесс.
+
+Для тестов или feature flag можно не сканировать каталог, а отдать экземпляры Router прямо в `routers`:
 
 ```typescript
 import { router as userRouter } from '@/routers/user.router.js';
@@ -51,41 +62,64 @@ import { router as postRouter } from '@/routers/post.router.js';
 mount: [routers([userRouter, postRouter])],
 ```
 
-Если в `mount` одного маршрута есть `query()` / `body()` / `params()` / `response()`, типы в `ctx` в action сужаются. **Mount уровня метода** — только этот endpoint; **уровня Router** — `Router({ mount: [...] })` на все методы файла.
+Если в каталоге есть файлы, которые загружать не нужно, можно передать объект с `ignore`:
 
 ```typescript
-// [!code focus:12]
-router.get('/users', {
-  mount: [
-    middleware.web<{ tenant: string }>(async (ctx, next) => {
-      // [!code highlight]
-      ctx.tenant = ctx.request.headers['x-tenant'] as string;
-      await next();
-    }),
-  ],
-  action: (ctx) => {
-    ctx.tenant;
-  },
-});
+mount: [
+  routers({
+    pattern: ['./src/routers'],
+    ignore: ['**/*.test.ts'],
+  }),
+],
+```
 
-router.get('/users/:id', {
-  action: (ctx) => {
-    ctx.tenant; // в типах нет
+По умолчанию файлы, которые начинаются с `.`, не сканируются. Если такие файлы тоже нужно повесить, поставьте `dot` в `true`:
+
+```typescript
+mount: [
+  routers({
+    pattern: ['./src/routers'],
+    dot: true,
+  }),
+],
+```
+
+Если файл лежит вне `src/routers` или экспортированное имя не экземпляр `router`, сканер его пропустит, запрос даст 404.
+
+## Повесить проверку только на этот интерфейс
+
+**mount** — это «middleware, который должен отработать до входа в action». mount на отдельном маршруте влияет только на этот интерфейс. Например сначала превратить id из пути в число, потом искать пользователя. query / body / params / response вешаются сюда. После установки у ctx в action появляются соответствующие поля.
+
+```typescript
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { params, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/users/:id', { // [!code focus:6]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
   },
 });
 ```
 
-## prefix
+При запросе `/users/1` поле `ctx.params.id` уже number. `/users/ab` на этапе проверки даст **422**, в action запрос не войдёт. Подробности параметров пути — на странице [параметры пути](/ru/web/params).
 
-`Router({ prefix })` добавляет префикс **ко всем** путям файла — не пишите `/users` в каждом `router.get`. Смена `/v1` → `/v2` или разбиение URL — один параметр конструктора.
+Другой маршрут в том же файле, без этого mount, этих полей не увидит.
+
+## Добавить prefix всей группе путей
+
+`Router({ prefix })` добавляет фиксированный префикс ко **всем** путям этого файла, чтобы не писать `/users` в каждом `router.get`. Позже смена `/v1` на `/v2` — правка одного аргумента конструктора.
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
-// [!code focus:5]
 router.get('/', {
   action: async (ctx) => {
     ctx.send([]);
@@ -100,9 +134,11 @@ router.get('/:id', {
 });
 ```
 
-Итоговый путь = prefix + uri при регистрации (лишние слэши нормализуются). При 404 смотрите полный путь с prefix, не только `router.get('/:id')`.
+Итоговый путь = prefix + путь при регистрации (лишние слэши схлопываются в один). Два маршрута выше на деле `/users` и `/users/:id`. Если при отладке 404, не смотрите только на `router.get('/:id')`: сначала склейте prefix в полный путь и откройте его.
 
-Для группировки OpenAPI по домену и пометки устаревших endpoint пишите `docs` на **конструкторе Router** и на **отдельном маршруте** (tags / deprecated уровня Router сливаются в каждую operation):
+## Группировка для документации
+
+Когда OpenAPI группирует по предметной области или помечает интерфейс устаревшим, `docs` пишут соответственно на **конструкторе Router** и на **отдельном маршруте**. `tags` / `deprecated` на Router сливаются в каждый интерфейс этого файла.
 
 ```typescript
 export const router = new Router({
@@ -118,22 +154,23 @@ router.get('/legacy-list', {
 });
 ```
 
-`docs.summary` на одном маршруте перекрывает заголовок группы; подробнее — [теги](/ru/openapi/tags).
+`docs.summary` отдельного маршрута перекрывает заголовок группы по умолчанию. Если интерфейс не должен попадать в документацию, пишите `docs: { showInOpenapi: false }`. Группировка — на странице [Tags](/ru/openapi/tags); как сгенерировать всю документацию — на странице [генерация OpenAPI](/ru/openapi/).
 
-## mount уровня Router
+## Общий вход и пагинация для всей группы
 
-`Router({ mount: [...] })` вешает middleware на **все** методы файла: логин для группы, аудит, общие значения по умолчанию в query — удобнее, чем повтор в каждом `router.get`.
+`Router({ mount: [...] })` вешает middleware на **все методы этого файла**. Когда вся группа требует входа, аудита или общей пагинации по умолчанию, используйте это, не повторяйте запись в каждом `router.get`.
 
-Когда всему файлу нужны login, аудит или единая пагинация по умолчанию — один раз в `Router({ mount })`:
+Запрос сначала проходит mount уровня маршрутизатора, потом mount отдельного маршрута, и только потом входит в action.
 
 ```typescript
+// src/routers/admin.router.ts
 import { rule } from '@aomex/common';
 import { query, Router } from '@aomex/web';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   prefix: '/admin',
-  mount: [
-    // [!code focus:4]
+  mount: [ // [!code focus:7]
     auth.authenticate('bearer'),
     query({
       page: rule.int().min(1).default(1),
@@ -145,44 +182,50 @@ export const router = new Router({
 router.get('/users', {
   action: async (ctx) => {
     const { page, pageSize } = ctx.query;
-    ctx.send(await listUsers(page, pageSize));
+    ctx.send({ page, pageSize, items: [] });
   },
 });
 ```
 
-У каждого маршрута в этом файле в action будут `ctx.query.page` / `ctx.query.pageSize` (уже `number`); для другой пагинации на одном маршруте — mount уровня метода поверх или вместо.
+`auth` выше предполагает, что Bearer уже настроен по странице [аутентификация](/ru/web/auth/). Если входа ещё нет, сначала уберите строку `auth.authenticate('bearer')` и оставьте только `query(...)` — пагинацию всё равно можно проверить: откройте `/admin/users?page=2`, в ответе `page` будет `2`.
 
-Mount уровня Router действует на **все** методы файла. Публичные и защищённые endpoint не смешивайте в одном Router — вынесите публичное в другой файл или меняйте mount / skip на уровне метода.
+У action каждого маршрута этого файла будут `ctx.query.page` / `ctx.query.pageSize` (уже number). Если одному маршруту нужна другая пагинация, повесьте отдельный query в mount уровня метода.
 
-## mount метода, docs, disabled
+::: warning
+mount уровня маршрутизатора действует на **все** методы этого файла. Публичные интерфейсы и те, которым нужен вход, не складывайте в один Router: публичные вынесите в другой файл или перенесите на mount уровня метода.
+:::
 
-**Mount метода** — только этот маршрут: валидация (query / body / params / response), auth одного API. С mount Router — сначала Router, потом метод.
+## Выключить недоделанный интерфейс переменной окружения
 
-**disabled** — маршрут **не регистрируется** в runtime (нет match, нет action). Удобно выключить черновой API через env или флаг — безопаснее, чем отдавать 501 в проде.
+Когда **disabled** равен `true`, этот маршрут **не регистрируется** (не совпадает и в action не входит). Выключить недоделанный интерфейс переменной окружения надёжнее, чем оставлять в проде полупустую реализацию. По умолчанию `false`.
 
-**docs** — текст в OpenAPI (например `summary`). `Router({ docs: { tags } })` задаёт группу; docs маршрута перекрывает заголовок и описание; в контракт уходит вместе с [response()](/ru/web/response).
+**docs** пишет пояснение этого маршрута в OpenAPI, например `summary`.
+
+Вставьте весь блок ниже в `src/routers/user.router.ts`:
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
-// [!code focus:11]
-router.get('/users', {
-  disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
+export const router = new Router();
+
+router.get('/users', { // [!code focus:11]
+  disabled: process.env['FEATURE_USERS'] !== '1',
   mount: [
     query({ page: rule.int().min(1).default(1) }),
     response({ statusCode: 200, content: rule.array({ id: rule.int() }) }),
   ],
-  docs: { summary: 'Список пользователей' }, // [!code highlight]
+  docs: { summary: 'Список пользователей' },
   action: async (ctx) => {
     ctx.send([]);
   },
 });
 ```
 
-Метаданные OpenAPI — [генерация OpenAPI](/ru/openapi/) · [теги](/ru/openapi/tags).
+Поставьте переменную `FEATURE_USERS` в `1` и запустите — тогда `/users` существует; если не ставить или поставить другое значение, запрос даст 404. Как писать `response()` — на странице [ограничение ответа](/ru/web/response).
 
-Один path-параметр:
+Параметры пути можно повесить на тот же маршрут:
 
 ```typescript
 router.get('/users/:id', {
@@ -193,30 +236,30 @@ router.get('/users/:id', {
 });
 ```
 
-Без `params()` в `ctx.request.params` всё строки — легко перепутать `"1"` и `1`.
+Без params() значение в пути — строка, и `"1"` с `1` в бизнес-проверках легко перепутать.
 
-## HTTP-методы
+## HTTP-методы {#http-methods}
 
-Каждый `router.<method>(uri, { ... })` привязывает глагол HTTP; порядок регистрации на match не влияет, статические сегменты и литералы важнее `:param`.
+Каждый `router.<метод>(путь, { ... })` привязывает один HTTP-глагол. Порядок регистрации на совпадение не влияет; статический путь (например `/users/count`) по-прежнему выигрывает у пути с параметром вроде `/users/:id`.
 
-| Метод | Смысл |
+| Метод | Пояснение |
 | --- | --- |
-| `get` | `GET`; **HEAD** делит match с одноимённым `GET` |
-| `query` | HTTP **QUERY** ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): безопасный идемпотентный запрос с телом; обычное чтение оставляйте на `get` |
-| `post` / `put` / `patch` / `delete` | Соответствующие глаголы |
-| `all` | Все перечисленные выше |
-| `customize` | Свой массив глаголов |
+| `get` | `GET`. Когда браузер или клиент шлёт **HEAD**, используется тот же GET-маршрут |
+| `query` | HTTP **QUERY** ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): безопасный идемпотентный запрос с телом. Обычное чтение по-прежнему через `get` |
+| `post` / `put` / `patch` / `delete` | POST / PUT / PATCH / DELETE |
+| `all` | Все глаголы, которые поддерживает фреймворк |
+| `customize` | Сами перечисляете, какие глаголы принимать |
 
-Сложные фильтры в теле, но вызов должен оставаться «только чтение, можно повторить» — берите `router.query`, не пихайте всё в querystring GET и не маскируйте запрос под POST:
+Когда сложные фильтры кладут в тело, а запрос всё равно должен быть «только чтение, можно повторить», используйте `router.query`. Не запихивайте длинные условия в строку запроса GET и не выдавайте POST за запрос. Это не то же самое, что [строка запроса](/ru/web/query) в URL (middleware `query()`).
 
 ```typescript
+// src/routers/search.router.ts
 import { rule } from '@aomex/common';
 import { body, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.query('/search', {
-  // [!code focus:14]
+router.query('/search', { // [!code focus:12]
   mount: [
     body({
       keyword: rule.string(),
@@ -225,25 +268,35 @@ router.query('/search', {
   ],
   action: async (ctx) => {
     const { keyword, limit } = ctx.body;
-    ctx.send({ items: await search(keyword, limit) });
+    ctx.send({ keyword, limit, items: [] });
   },
 });
 ```
 
-У QUERY по RFC **обязателен `Content-Type`**, иначе фреймворк отдаёт **400**. С `body()` JSON / форма парсятся как обычно. Это не то же самое, что middleware [строки запроса](/ru/web/query) (`query()`).
+Запрос QUERY **обязан** нести `Content-Type`, иначе сразу **400**. Проверка:
 
-`customize` — несколько глаголов на один путь (GET проверка, POST callback). Отдельные `get` / `post` — два маршрута и лишняя поддержка. Webhook, health с probe:
+```bash
+curl -X QUERY http://localhost:3000/search \
+  -H 'Content-Type: application/json' \
+  -d '{"keyword":"ada"}'
+
+curl -i -X QUERY http://localhost:3000/search \
+  -d '{"keyword":"ada"}'
+```
+
+Первый должен дать 200, в JSON `keyword` равен `ada`, `limit` равен `10`. Второй без `Content-Type` должен дать **400**.
+
+`customize` позволяет одному пути принимать несколько глаголов (например GET для проверки, POST для квитанции). Если написать `get` и `post` отдельно, получатся два маршрута, поддерживать неудобно. Часто нужно для сторонних webhook и health check с пробой:
 
 ```typescript
 router.customize(['GET', 'POST'], '/webhook', {
-  // [!code highlight]
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
 });
 ```
 
-`all` принимает **все** поддерживаемые глаголы (`GET` / `HEAD` / `QUERY` / `POST` / `PUT` / `PATCH` / `DELETE`) — один mount / action на путь без регистрации по одному:
+`all` принимает все глаголы, которые поддерживает фреймворк (`GET` / `HEAD` / `QUERY` / `POST` / `PUT` / `PATCH` / `DELETE`). Если путь один и mount / action одни и те же, регистрировать по одному не нужно:
 
 ```typescript
 router.all('/health', {
@@ -253,15 +306,15 @@ router.all('/health', {
 });
 ```
 
-## Синтаксис пути (rou3)
+## Синтаксис пути (rou3) {#path-patterns-rou3}
 
-`uri` в `router.get` / `post` / … сопоставляется через **[rou3](https://www.npmjs.com/package/rou3)** (стиль URLPattern). На каждый день: **статические сегменты, `:name`, необязательный `?`, многосегментные `+` / `*`, regex внутри сегмента**. Неверный шаблон падает при **регистрации** с `rou3: …`, не на первом запросе.
+Пути у `router.get` / `post` и подобных методов сопоставляются по **[rou3](https://www.npmjs.com/package/rou3)**. На каждый день хватает: статический сегмент, заполнитель `:name`, необязательный `?`, `+` / `*` которые съедают несколько сегментов, и регулярка на одном сегменте. Если путь недопустим, ошибка будет **в момент регистрации маршрута** (сообщение начинается с `rou3:`), а не на первом запросе.
 
-Ключи именованных параметров — имена полей в `ctx.request.params` / `params()`. Вешайте [params()](/ru/web/params) для типа и диапазона; без него всё остаётся строками.
+Имя заполнителя — это имя поля в последующих `ctx.request.params` и [params()](/ru/web/params). params() вешают для проверки типа и диапазона; без него эти значения — строки.
 
-### Статические сегменты и именованные параметры
+### Статический путь и именованные параметры
 
-Сначала фиксируйте литералы, затем добавляйте `:name` там, где нужно значение. **Литеральные сегменты важнее параметров** — `/users/count` не съедается `/users/:id`; не рассчитывайте спасти ситуацию порядком регистрации.
+Сначала пишите статический путь, потом на сегменте, где нужно значение, добавьте `:name`. **Статический сегмент выигрывает у параметра**, поэтому `/users/count` не заберёт `/users/:id`.
 
 ```typescript
 router.get('/users', {
@@ -270,8 +323,7 @@ router.get('/users', {
   },
 });
 
-router.get('/users/:id', {
-  // [!code focus:7]
+router.get('/users/:id', { // [!code focus:6]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -279,11 +331,10 @@ router.get('/users/:id', {
 });
 ```
 
-Несколько плейсхолдеров на одном пути — ключи как в `params({ ... })`:
+В одном пути может быть несколько заполнителей, ключи должны совпадать с `params({ ... })`. Добавьте этот маршрут в файл (сначала допишите import `params`):
 
 ```typescript
 router.get('/users/:userId/posts/:postId', {
-  // [!code focus:6]
   mount: [
     params({
       userId: rule.int().min(1),
@@ -297,15 +348,21 @@ router.get('/users/:userId/posts/:postId', {
 });
 ```
 
-Хвостовой `/` в пути запроса обычно всё равно матчится (`/users/2/posts/5678/` эквивалентен пути без слэша). Значения параметров проходят `decodeURIComponent`; при ошибке декодирования остаётся исходная строка. Статика сравнивается с `URL.pathname` **буквально**: `/%61dmin` не равен `/admin`, `/a%2Fb` не считается `/a/b`.
+```bash
+curl http://localhost:3000/users/1/posts/9
+curl -i http://localhost:3000/users/ab/posts/9
+```
+
+В первом ответе оба поля — числа. Второй — **422**.
+
+Лишний `/` в конце пути обычно всё равно совпадает (`/users/2/posts/5678/` то же, что без конечного слэша). Значения параметров URL-декодируются; если декодирование не удалось, остаётся исходная строка. Статический сегмент сравнивается с путём в адресе **как есть**: `admin`, закодированный как `/%61dmin`, не совпадёт с `/admin`.
 
 ### Необязательный сегмент `:name?`
 
-Когда одному action нужны и деталь, и список — или «с id — один объект, без id — всё» — добавьте `?` после параметра:
+Когда «есть id — взять одного, нет — вывести всех», после параметра ставят `?`:
 
 ```typescript
 router.get('/users/:id?', {
-  // [!code focus:8]
   mount: [params({ id: rule.int().min(1).optional() })],
   action: async (ctx) => {
     if (ctx.params.id == null) {
@@ -317,19 +374,18 @@ router.get('/users/:id?', {
 });
 ```
 
-`/users` → нет `id`; `/users/42` → `id: '42'` (после валидации `number`); `/users/42/extra` → **404** (необязательный сегмент — только **этот один** фрагмент, хвост пути не поглощается).
+Замените `listUsers` / `findUser` своими функциями запроса. У `/users` нет `id`; у `/users/42` id есть; `/users/42/extra` даёт **404** (необязательность значит только «этого сегмента может не быть», хвост пути не съедается). Соответствующее поле в schema должно быть `.optional()`, иначе корректный запрос без этого сегмента на проверке станет 422.
 
-### Многосегментные шаблоны `:name+` / `:name*`
+### Многосегментный wildcard `:name+` / `:name*`
 
-Чтобы забрать «весь хвост пути» (ключ в object storage, вложенный путь к документу), используйте модификаторы — **предпочитайте именованную форму**, чтобы значение шло в `params()`:
+Когда нужно принять «весь хвост пути» (ключ объектного хранилища, вложенный путь документа), используйте эти формы, **предпочтительнее именованные**, чтобы их можно было отдать params():
 
-| Шаблон | Match | `ctx.request.params` |
-| --------------- | ---------------------------- | ------------------------- |
-| `/files/:path+` | Минимум один сегмент: `/files/a/b` | `{ path: 'a/b' }` |
-| `/files/:path*` | Ноль или больше: `/files`, `/files/a/b` | `{}` или `{ path: 'a/b' }` |
+| Запись | Совпадение | Совпавший параметр |
+| --- | --- | --- |
+| `/files/:path+` | Хотя бы один сегмент, например `/files/a/b` | `{ path: 'a/b' }` |
+| `/files/:path*` | Ноль или больше сегментов, например `/files`, `/files/a/b` | Ключа нет, или `{ path: 'a/b' }` |
 
 ```typescript
-// [!code focus:6]
 router.get('/files/:path+', {
   mount: [params({ path: rule.string() })],
   action: async (ctx) => {
@@ -338,17 +394,21 @@ router.get('/files/:path+', {
 });
 ```
 
-`/files` для `:path+` — **404**; чтобы совпадала «сама директория», берите `:path*` и поле в schema помечайте `optional()`.
+```bash
+curl http://localhost:3000/files/a/b
+curl -i http://localhost:3000/files
+```
 
-Анонимные `*` / `**` тоже матчат несколько сегментов, но ключи `"0"` / `"_"` не стыкуются с `params({ path: … })` — в прикладных маршрутах лучше `:name+` / `:name*`. Полный синтаксис: [документация rou3](https://www.npmjs.com/package/rou3).
+В первом ответе `path` равен `a/b`. `/files` для `:path+` даёт **404**. Если «сам каталог тоже должен попасть», смените на `:path*` и в schema пометьте поле `optional()`.
 
-### Regex внутри сегмента
+Одних `*` / `**` тоже хватит, чтобы совпало несколько сегментов, но имя параметра не сойдётся с `params({ path: ... })`. Для бизнес-маршрутов используйте `:name+` / `:name*`. Полный синтаксис — в [документации rou3](https://www.npmjs.com/package/rou3).
 
-Если сегмент должен быть только цифрами, с нужным расширением и т.д., пишите ограничение в скобках. В строках JavaScript обратный слэш **удваивайте**:
+### Регулярка на одном сегменте
+
+Если нужно, чтобы сегмент был только числом или с определённым расширением, ограничение пишут в скобках. В строке JavaScript обратный слэш нужно удвоить:
 
 ```typescript
 router.get('/users/:id(\\d+)', {
-  // [!code focus:5]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -356,45 +416,48 @@ router.get('/users/:id(\\d+)', {
 });
 ```
 
-`/users/12` матчится; `/users/ab` → **404** (до action не доходит, значит нет **422** от params). Regex решает только «подходит ли маршрут»; бизнес-правила (`min(1)`, форма UUID) — в `params()`.
+```bash
+curl http://localhost:3000/users/12
+curl -i http://localhost:3000/users/ab
+```
 
-В одном сегменте можно разнести несколько именованных параметров (имя файла и расширение) — **последний параметр съедает остаток** (включая `.` посередине):
+`/users/12` попадёт в этот маршрут; `/users/ab` даст **404** (маршрут вообще не совпал, до 422 от params дело не доходит). Регулярка решает только «совпадает ли этот маршрут»; бизнес-диапазоны вроде `min(1)` и UUID по-прежнему отдавайте params().
+
+В одном сегменте можно выделить несколько имён, например имя файла и расширение. **Последний параметр съедает остаток** (включая точку посередине):
 
 ```typescript
 router.get('/:file.:ext', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(ctx.request.params);
-    // /foo.json.html → { file: 'foo', ext: 'json.html' }
   },
 });
 ```
 
-`/foo` и `/foo.` не матчатся. При генерации OpenAPI `:id`, `:path+`, `:id(\\d+)` и подобное нормализуется в path-параметры `{id}` / `{path}`; см. [генерация OpenAPI](/ru/openapi/).
+При запросе `/foo.json.html` увидите `{ "file": "foo", "ext": "json.html" }`. `/foo`, `/foo.` не совпадут. При генерации OpenAPI `:id`, `:path+`, `:id(\\d+)` сворачиваются в параметры пути вида `{id}` / `{path}`, см. [генерация OpenAPI](/ru/openapi/).
 
-### Несколько путей — один action
+### Несколько путей с одной обработкой
 
-`uri` может быть **массивом строк**: алиасы, старый и новый URL делят один mount / action.
+Путь можно записать **массивом строк**: когда старый и новый URL живут вместе или есть алиасы, один и тот же mount / action вешается на несколько путей.
 
 ```typescript
 router.get(['/users', '/user'], {
-  // [!code highlight]
   action: async (ctx) => {
     ctx.send(users);
   },
 });
 ```
 
-Пустой массив `[]` ничего не регистрирует; при `disabled: true` вся группа не вешается.
+Пустой массив `[]` не регистрирует ни одного маршрута. При `disabled: true` вся группа не вешается.
 
-### Проверка при регистрации и отладка
+### Как искать 404 при отладке
 
-Недопустимые шаблоны вроде `/:` или незакрытых скобок в сегменте падают при создании маршрута (сообщения с префиксом `rou3:`). При 404 сначала соберите полный путь с `prefix`, проверьте, не перебил ли более конкретный литерал, и не дал ли анонимный `*` несовпадение ключей с `params()`.
+Недопустимые шаблоны вроде `/:` или незакрытых скобок в том же сегменте бросают ошибку при загрузке маршрутов на старте. Если запрос даёт 404, проверяйте в таком порядке:
 
-При glob-скане каталога оставляйте только экспорты Router — лишние файлы усложняют поиск «почему не зарегистрировалось».
+1. Склеен ли `prefix`, получился ли полный путь.
+2. Не перехватил ли его более конкретный статический путь.
+3. Не записан ли wildcard без имени как `*`, из-за чего ключи params() не сходятся.
+4. Нашёл ли файл `routers('./src/routers')`.
 
-## Дальше
+При сканировании каталога лучше класть туда только файлы Router: чем больше посторонних файлов, тем труднее понять, почему маршрут не повесился.
 
-- [Вход Web-приложения](/ru/web/): WebApp и глобальный mount
-- [Строка запроса](/ru/web/query): фильтр и пагинация GET
-- [Параметры пути](/ru/web/params), [тело запроса](/ru/web/body)
+Фильтры списка и пагинация обычно идут через параметры после `?` в адресе, см. [строка запроса](/ru/web/query).

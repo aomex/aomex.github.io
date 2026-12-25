@@ -4,61 +4,83 @@ outline: deep
 
 # Пользовательский валидатор
 
-Табельный номер, номер с контрольной цифрой, внутренний код перечисления — одна и та же форма многократно в body, query, schema и OpenAPI. Каждый раз `rule.string().match(/^E\d{6}$/)` сработает, но:
+Встроенные `rule.email()`, `rule.uuid()` закрывают частые формы. Табельный номер, номер с контрольной цифрой, внутренний код перечисления в проекте снова появляются в body, query, schema и OpenAPI. Каждый раз писать `rule.string().match(/^E\d{6}$/)` можно, но тексты ошибок разъедутся, в документации останется обычная строка, а при смене правила придётся искать по всему репозиторию.
 
-- тексты ошибок разъезжаются при интеграции;
-- в OpenAPI остаётся generic string без формата;
-- смена правила — глобальный поиск по regex.
+Эта страница ведёт вас к первому `rule.employeeId()`: проверка, тип и документация в одном месте. Разовые поля можно оставить на [списке валидаторов](/ru/validators/builtins) плюс [общих цепочках](/ru/validators/chain). Сначала научитесь вешать `body()` — [валидаторы](/ru/validators/) и [тело запроса](/ru/web/body).
 
-На этой странице вместе доводим до **`rule.employeeId()`**: проверка, типы и документация в одном месте. Разовые поля — [список валидаторов](/ru/validators/builtins) и [общая цепочка](/ru/validators/chain).
-
-## Как должно выглядеть в конце
-
-При успехе поле — `string`; при ошибке автоматический 400; в документе `pattern` и example. На маршруте в итоге:
+Когда закончите, маршрут будет выглядеть так:
 
 ```typescript
 mount: [body({ employeeId: rule.employeeId() })];
 ```
 
-## Шаг 1: класс, только рантайм-проверка
+Корректный табельный номер доходит до action, некорректный даёт **422**. Тип поля — `string`.
 
-Создайте `src/validators/employee-id.validator.ts`. OpenAPI и цепочки — потом; достаточно `accept` / `deny`.
+Пользовательский валидатор должен сразу подключить рантайм-проверку, цепочные типы TypeScript и короткое имя `rule.employeeId()`. Если не хватает одного куска, позже застрянете на schema или маршруте. Ниже — в этом порядке.
+
+## Написать проверку, которую можно запустить
+
+Создайте `src/validators/employee-id.validator.ts`. Пока только рантайм: годное значение принять, негодное — объяснить причину.
 
 ```typescript
 // src/validators/employee-id.validator.ts
 import { Validator, ValidateResult } from '@aomex/common';
 
-export class EmployeeIdValidator<T = string> extends Validator<T> {
+export class EmployeeIdValidator<T = string> extends Validator<T> { // [!code focus:12]
   protected validateValue(
     value: unknown,
     _key: string,
     label: string,
   ): ValidateResult.Any<string> {
     if (typeof value !== 'string' || !/^E\d{6}$/.test(value)) {
-      return ValidateResult.deny(`${label}必须是 E + 6 位数字的工号`);
+      return ValidateResult.deny(`${label} должен быть табельным номером: E и 6 цифр`);
     }
     return ValidateResult.accept(value);
   }
 }
 ```
 
-`ValidateResult.accept(value)` — прохождение; **именно это значение** идёт дальше (можно нормализовать). Строка в `deny` попадает в envelope 422.
+`validateValue` — проверка, которую вы реализуете:
 
-Проверьте без HTTP через [ручную валидацию](/ru/validators/validate):
+- `value` — сырое значение от клиента
+- `label` — имя поля, удобно вставить в фразу ошибки
+- `ValidateResult.accept(value)` — успех; дальше используют значение, которое вы здесь вернули (можно нормализовать, например привести `E` к верхнему регистру)
+- `ValidateResult.deny('...')` — отказ; строка попадёт в список ошибок. На Web-маршруте это обычно становится **422**
+
+Сначала прогоните единичную проверку через [ручную валидацию](/ru/validators/validate), HTTP не нужен. Создайте `src/scripts/check-employee-id.ts`:
 
 ```typescript
 import { validate } from '@aomex/common';
 import { EmployeeIdValidator } from '@/validators/employee-id.validator';
 
-await validate('E123456', new EmployeeIdValidator()); // 通过
-// await validate('bad', new EmployeeIdValidator()); // 抛错
+const ok = await validate('E123456', new EmployeeIdValidator()); // [!code highlight]
+console.log(ok);
+
+try {
+  await validate('bad', new EmployeeIdValidator());
+} catch (error) {
+  console.error(error);
+}
 ```
 
-## Шаг 2: объявить типы цепочных методов
+В корне проекта выполните:
 
-`optional` / `default` / `transform` на базовом классе — `protected` реализации. Без `declare public` в наследнике тип после цепочки откатывается к базе или теряет дополнения. Скопируйте объявления как у встроенного `rule.string()` (реализация уже в базе):
+```bash
+node --import tsx/esm src/scripts/check-employee-id.ts
+```
+
+Первая строка должна напечатать `E123456`. Затем `'bad'` бросит ошибку, и в тексте будет ваша фраза «должен быть табельным номером: E и 6 цифр».
+
+Если `accept` вернул значение, которое не совпадает с проверкой (например проверяли строку, а вернули число), типы и бизнес дальше разъедутся. Если в `deny` передать пустую строку, клиенту будет трудно прочитать причину.
+
+## Чтобы цепочные методы появились в типах
+
+`optional` / `default` / `transform` и другие методы базового класса для вашего подкласса нужно снова объявить как публичные. Без этих `declare public` после цепочки тип легко падает обратно к базе, и подсказки редактора тоже пропадают. Реализация уже в базе; вам достаточно скопировать объявления по образцу встроенного `rule.string()`.
+
+Откройте `src/validators/employee-id.validator.ts` и замените на:
 
 ```typescript
+// src/validators/employee-id.validator.ts
 import {
   Validator,
   ValidateResult,
@@ -72,7 +94,7 @@ export declare namespace EmployeeIdValidator {
 export class EmployeeIdValidator<T = string> extends Validator<T> {
   declare protected config: EmployeeIdValidator.Options<T>;
 
-  declare public docs: (
+  declare public docs: ( // [!code focus:21]
     docs: Validator.PartialOpenAPISchema,
     mode?: Validator.DocumentMergeMode,
   ) => this;
@@ -100,21 +122,36 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
     label: string,
   ): ValidateResult.Any<string> {
     if (typeof value !== 'string' || !/^E\d{6}$/.test(value)) {
-      return ValidateResult.deny(`${label}必须是 E + 6 位数字的工号`);
+      return ValidateResult.deny(`${label} должен быть табельным номером: E и 6 цифр`);
     }
     return ValidateResult.accept(value);
   }
 }
 ```
 
-`declare protected copy` критичен: своя цепочка (следующий шаг) клонирует через `this.copy()`, возвращаемый тип должен остаться `EmployeeIdValidator`.
+Эти объявления соответствуют цепочкам, которые вы потом пишете в бизнесе:
 
-## Шаг 3: зарегистрировать в `rule.xxx()`
+| Объявление | Что потом можно писать |
+| --- | --- |
+| `docs` | `rule.employeeId().docs({ description: 'Табельный номер' })` |
+| `optional` / `required` | Поле можно пропустить или снова сделать обязательным |
+| `nullable` | Разрешить `null` |
+| `default` | Если не передали — табельный номер по умолчанию |
+| `refine` | Ещё одна своя проверка |
+| `transform` | После успеха привести к другой форме |
 
-Два шага, оба обязательны:
+`declare protected copy` нужен, чтобы поздние свои цепочки (например `allowLowerE()`) при клонировании по-прежнему возвращали `EmployeeIdValidator`. Своей цепочки пока нет — всё равно напишите.
 
-1. `declare module '@aomex/common'` расширяет `Rule` → редактор знает `rule.employeeId()`
-2. `Rule.register('employeeId', EmployeeIdValidator)` → фабрика в рантайме
+После этого в скрипте должно писаться `new EmployeeIdValidator().optional()`, и редактор больше не ругается, что `optional` нет. Если на классе забыли `declare public optional` и похожие объявления, после `.optional()` тип будет неверным, а подсказки пропадут.
+
+## Зарегистрировать как rule.employeeId()
+
+В бизнес-коде удобнее писать `rule.employeeId()`, а не каждый раз `new EmployeeIdValidator()`. Нужны оба шага:
+
+1. `declare module '@aomex/common'` расширяет интерфейс `Rule`, иначе редактор не знает `rule.employeeId()`
+2. `Rule.register('employeeId', EmployeeIdValidator)` — только тогда фабрика есть в рантайме
+
+Допишите этот фрагмент в конец того же файла:
 
 ```typescript
 import { Rule } from '@aomex/common';
@@ -128,21 +165,24 @@ declare module '@aomex/common' {
 Rule.register('employeeId', EmployeeIdValidator); // [!code highlight]
 ```
 
-::: warning
-Только класс без `register`: типы могут совпасть (если руками расширяли module), в рантайме `rule.employeeId is not a function`.  
-Только `register` без `declare module`: работает, но без дополнения, легко уйти в any.
-:::
+`Rule.register` вешает фабрику без аргументов. «Другой режим» делайте цепочным методом или конфигурацией по умолчанию; не ждите `rule.employeeId('v2')`. Встроенный `rule.uuid('v4')` написан на `Rule`, его не получают через `register`.
 
-Регистрация — **side-effect**: выполнить до любого `rule.employeeId()`. Обычно `import '@/validators/employee-id.validator'` вверху schema-файла или один раз в entry `web.ts` / `cli.ts`.
+Написали только класс, без `register`: если модуль расширили вручную, типы могут выглядеть верно, а в рантайме будет `rule.employeeId is not a function`. Только `register` без `declare module`: запускается, но подсказок нет, поле легко становится широким типом.
 
-## Шаг 4: форма OpenAPI
+Регистрация должна выполниться до любого `rule.employeeId()`. Обычно в начале файла schema пишут `import '@/validators/employee-id.validator'` или один раз импортируют в входе `src/web.ts` / `src/cli.ts`. Если `Rule.register` не выполнился до использования или schema не импортировала файл валидатора, снова будет `is not a function`.
 
-Переопределите `toDocument()` — при генерации появятся `pattern` / `example`. Иначе почти plain string.
+## Добавить форму OpenAPI
+
+При генерации документации API фреймворк спрашивает у валидатора описание поля. Перекройте `toDocument()`, и в документе появятся `pattern` и пример. Без этого в документации почти всегда обычный `string`.
+
+`OpenAPI` импортируется из `@aomex/common`. Если путь экспорта в вашем проекте не совпадает с переходом по типу, ориентируйтесь на переход в редакторе.
+
+Добавьте в класс:
 
 ```typescript
 import type { OpenAPI } from '@aomex/common';
 
-protected override toDocument(): OpenAPI.SchemaObject {
+protected override toDocument(): OpenAPI.SchemaObject { // [!code focus:7]
   return {
     type: 'string',
     pattern: '^E\\d{6}$',
@@ -151,9 +191,13 @@ protected override toDocument(): OpenAPI.SchemaObject {
 }
 ```
 
-(Если путь экспорта `OpenAPI` в проекте не совпадает с подсказкой — следуйте переходу из редактора.)
+Если на поле ещё написать `.docs({ description: 'Табельный номер сотрудника' })`, пояснение сольётся с формой отсюда. `toDocument()` влияет только на документацию и не меняет, кто проходит в рантайме.
 
-## Шаг 5: schema / маршрут
+Если `pattern` не совпадает с регулярным выражением рантайма, документация разрешит значения, которые API отвергнет 422, и стыковка разъедется. Без перекрытия `toDocument()` или если генерация не увидела маршрут с этим правилом, в документе останется обычный string.
+
+## Повесить на schema и маршрут
+
+Создайте `src/schemas/staff.schema.ts`:
 
 ```typescript
 // src/schemas/staff.schema.ts
@@ -166,26 +210,48 @@ export const staffSchema = schema({
 });
 ```
 
+Затем повесьте на маршрут. Откройте или создайте `src/routers/staff.router.ts`:
+
 ```typescript
-import { body } from '@aomex/web';
+// src/routers/staff.router.ts
+import { body, Router } from '@aomex/web';
 import { staffSchema } from '@/schemas/staff.schema';
 
-router.post('/staff', {
+export const router = new Router();
+
+router.post('/staff', { // [!code focus:6]
   mount: [body(staffSchema)],
   action: async (ctx) => {
-    // ctx.body.employeeId 已是 string
-    ctx.send({ id: ctx.body.employeeId });
+    ctx.send(201, { id: ctx.body.employeeId });
   },
 });
 ```
 
-Проверка: валидный номер доходит до action; `employeeId=abc` → 422, текст из вашего `deny`.
+После старта сервиса (например `pnpm start`):
 
-## Шаг 6 (опционально): свой метод цепочки
+```bash
+curl -i -X POST http://localhost:3000/staff \
+  -H 'Content-Type: application/json' \
+  -d '{"employeeId":"E123456","name":"Ada"}'
+```
 
-Например разрешить строчную `e`. Как у встроенных `trim` / `min`: `copy()` → правка `config` → `return`.
+При успехе статус **201**, тело примерно `{ "id": "E123456" }`.
 
-Сначала поле в `Options`, затем метод:
+Затем некорректный табельный номер:
+
+```bash
+curl -i -X POST http://localhost:3000/staff \
+  -H 'Content-Type: application/json' \
+  -d '{"employeeId":"abc","name":"Ada"}'
+```
+
+Должен прийти **422**, текст — из фразы в `deny`. Если проект сгенерировал OpenAPI, у поля должны быть `pattern` и пример. Если корректный номер всё ещё 422, сначала проверьте, совпадают ли регулярное выражение и реальные номера, и называется ли поле тела `employeeId`.
+
+## Ещё одна своя цепочка
+
+Если нужно разрешить строчную `e`, добавьте свою цепочку так же, как встроенные `trim` / `min`: сначала `copy()` новый экземпляр, поменять конфигурацию, вернуть.
+
+Сначала поле в `Options`, затем метод, и пусть `validateValue` читает этот переключатель:
 
 ```typescript
 export declare namespace EmployeeIdValidator {
@@ -194,8 +260,7 @@ export declare namespace EmployeeIdValidator {
   }
 }
 
-// 类里：
-allowLowerE(is: boolean = true): this {
+allowLowerE(is: boolean = true): this { // [!code focus:5]
   const validator = this.copy();
   validator.config.allowLowerE = is;
   return validator;
@@ -204,31 +269,33 @@ allowLowerE(is: boolean = true): this {
 protected validateValue(value: unknown, _key: string, label: string) {
   const pattern = this.config.allowLowerE ? /^[Ee]\d{6}$/ : /^E\d{6}$/;
   if (typeof value !== 'string' || !pattern.test(value)) {
-    return ValidateResult.deny(`${label}必须是 E + 6 位数字的工号`);
+    return ValidateResult.deny(`${label} должен быть табельным номером: E и 6 цифр`);
   }
   return ValidateResult.accept(value);
 }
 ```
 
-Использование: `rule.employeeId().allowLowerE()`.
+Использование: `rule.employeeId().allowLowerE()`. Без вызова по-прежнему принимается только заглавная `E`.
 
-`Rule.register` — **фабрика без аргументов**; «режимы» — через цепочку или default config. Не ждите `rule.employeeId('v2')` (встроенный `rule.uuid('v4')` — метод на классе Rule, не из register).
+Если свой метод меняет `this.config` без `copy()`, две ссылки на одно правило начнут переписывать друг друга. В цепочном методе всегда сначала клонируйте, потом меняйте.
 
-## Продуктовые строки в `deny`
+## Текст ошибки из языкового пакета продукта
 
-В `deny` можно `import { i18n } from '@/i18n'` и `i18n.t('errors.badEmployeeId')`. `language` фреймворка — для встроенных сообщений валидации; бизнес-пакет отдельно — см. [i18n приложения](/ru/advanced/i18n).
+В `deny` можно импортировать свой пакет текстов проекта:
 
-## Порядок в одном файле
+```typescript
+import { i18n } from '@/i18n';
 
-Соберите шаги так: namespace Options → class (declare цепочки + validateValue + toDocument + своя цепочка) → `declare module` → `Rule.register`.
+return ValidateResult.deny(i18n.t('errors.badEmployeeId'));
+```
 
-Аналоги:
+`language` фреймворка отвечает за встроенные тексты проверки. Фразы продукта — отдельный набор, см. [интернационализацию бизнеса](/ru/advanced/i18n).
 
-- [rule.file()](/ru/validators/rules/file) (`@aomex/web`, maxSize и т.д.)
-- `rule.mongoObjectId()` в [Mongoose](/ru/orm/mongoose)
+## Как раскладывать файл
 
-## См. также
+Если всё в одном файле, порядок лучше такой: `namespace Options` → класс (объявления цепочек, `validateValue`, `toDocument`, свои цепочки) → `declare module` → `Rule.register`.
 
-- Повседневное использование: [валидаторы: быстрый старт](/ru/validators/)
-- Общая цепочка: [общая цепочка](/ru/validators/chain)
-- В скриптах: [ручная валидация](/ru/validators/validate)
+Похожие записи можно сверить с:
+
+- [rule.file()](/ru/validators/rules/file) (`@aomex/web`, с `maxSize` и другими)
+- `rule.mongoObjectId()` у [Mongoose](/ru/orm/mongoose)

@@ -4,21 +4,15 @@ outline: deep
 
 # Migrate from Express
 
-Map Express’s `app.get` + `req` / `res` / `next` style onto aomex: entry becomes `WebApp`, routes move into `Router` files, validation goes on mount, responses use `ctx.send`. Most business helpers (queries, pricing, and so on) can `import` straight into an action or land in the [service layer](/en/core/service).
+[Express](https://expressjs.com/) is a common Node.js HTTP framework: you register paths with `app.get`, then read the request and write the response in `(req, res, next)`. This page maps that style to aomex: the entry becomes `WebApp`, routes move into `Router` files, validation goes into mount, and responses use `ctx.send`. Database queries, pricing, and similar business functions can usually be called from the action, or moved into the [service layer](/en/core/service).
 
-Shared mental model and suggested order: [Migration guide overview](/en/migrate/). If you do not have an aomex project yet, start with [Quick install](/en/starting/installation).
+How to sequence the whole repo: [Migration overview](/en/migrate/).
 
-## What this page walks you through
+Create an aomex project with [Quick install](/en/starting/installation) first. Confirm `http://localhost:3000` shows `Hello World`, and keep Docker running. Then open the original Express project and pick the simplest GET as the first cut. The scaffold already wrote logger, language, and proxyIP in `src/web.ts`. Do not delete those three while you migrate—if one is missing, TypeScript errors and the server will not start.
 
-1. Replace `express()` + `listen` with `WebApp`
-2. Rewrite one `app.get` as an action under `src/routers`
-3. Swap hand-written parse for `query()` / `body()` / `params()`
-4. Turn `(req, res, next)` middleware into `middleware.web`
-5. Align `res.json` / `next(err)` with `ctx.send` / `ctx.throw`
+## Map the app entry to WebApp
 
-## App entry
-
-Express commonly creates `app`, mounts global middleware, then `listen`:
+A typical Express app creates `app`, mounts global middleware, then calls `listen`:
 
 ```typescript
 import express from 'express';
@@ -29,16 +23,24 @@ app.use(express.urlencoded({ extended: true }));
 app.listen(3000);
 ```
 
-In aomex you use `new WebApp`. **logger, language, and proxyIP are required**—omit any one and the compiler errors. Routes attach via `mount`, not scattered `app.use('/users', userRouter)` calls:
+In aomex you use `new WebApp`. **logger, language, and proxyIP are required**. Routes mount through `mount`, instead of calling `app.use('/users', userRouter)` all over the place.
+
+Open the scaffold-generated `src/web.ts`. You will see a structure like this (how much middleware is present depends on the options you picked at create time). When you migrate routes, first confirm this item is last:
 
 ```typescript
+mount: [routers('./src/routers')],
+```
+
+The smallest comparable entry is below, so you can see the three required fields. The scaffold file is more complete. Day to day, edit the scaffold file. Do not overwrite middleware such as CORS and error format that it already mounted.
+
+```typescript
+// Comparison only. Day to day, edit the scaffold-generated src/web.ts. Do not overwrite it with this file.
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:5]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  logger, // [!code focus:5]
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
@@ -46,22 +48,18 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Express                     | aomex                                               | Notes                                                                   |
-| --------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------- |
-| `express.json()`            | Per-route [body()](/en/web/body)                    | Parse per endpoint; site-wide size cap via `WebApp` `body.payload.maxSize` |
-| `app.set('trust proxy', …)` | `proxyIP`                                           | Drives `ctx.request.ip`; do not fake production with forgeable detect   |
-| `morgan` / custom access log| [Access log](/en/web/middleware/access-log) etc. on `mount`| Order before `routers`                                                  |
-| Hand-rolled SIGTERM cleanup | App shutdown + service `onDestroy`                  | See [Web app entry](/en/web/) · [Service layer](/en/core/service)       |
+| Express | aomex | Notes |
+| --- | --- | --- |
+| `express.json()` | [body()](/en/web/body) on the route | Parsed per API declaration. Site-wide size limit uses `WebApp` `body.payload.maxSize` |
+| `app.set('trust proxy', …)` | `proxyIP` | Decides `ctx.request.ip`. Locally you can use `detect`. In production switch to `specify` based on reverse-proxy hops |
+| `morgan` / handwritten access log | [Access log](/en/web/middleware/access-log) | Mount in `mount`, before `routers` |
+| Process handles SIGTERM itself | App shutdown + service teardown | See [Web app entry](/en/web/) · [Service layer](/en/core/service) |
 
-Local run:
+`language` controls framework messages such as validation failures. Product i18n on the page: [Business i18n](/en/advanced/i18n). `proxyIP: { mode: 'detect' }` is convenient locally. In production, if Nginx sits in front and you keep detect, clients can forge forwarded headers, and IPs in logs and risk control will be wrong. Production setup: [Web app entry](/en/web/). Keep `pnpm start` running. If the browser can still open the home page `Hello World`, the entry is intact.
 
-```bash
-node --import tsx/esm --watch src/web.ts
-```
+## Write a GET as a Router file
 
-## Route registration
-
-Express can hang handlers on `app` directly or split `express.Router()`:
+Express can attach handlers directly on `app`, or split them into `express.Router()`:
 
 ```typescript
 import { Router } from 'express';
@@ -73,7 +71,9 @@ users.get('/', async (req, res) => {
 app.use('/users', users);
 ```
 
-aomex convention: **one domain per `*.router.ts` file**, export a `Router`, then `routers('./src/routers')` scans the directory (tests can pass an instance array):
+aomex convention is one domain per `*.router.ts` file that exports a Router named `router`. `routers('./src/routers')` scans that directory. If the file name is wrong, or you did not export a Router, this path will not appear.
+
+Create `src/routers/user.router.ts` and paste:
 
 ```typescript
 // src/routers/user.router.ts
@@ -81,52 +81,54 @@ import { Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-// [!code focus:5]
-router.get('/', {
+router.get('/', { // [!code focus:5]
   action: async (ctx) => {
     ctx.send([{ id: 1, name: 'Ada' }]);
   },
 });
 ```
 
-```typescript
-import { routers, WebApp } from '@aomex/web';
+`prefix: '/users'` is the equivalent of Express `app.use('/users', users)`. The `'/'` in the file ends up as `/users`.
 
-new WebApp({
-  // logger、language、proxyIP …
-  mount: [routers('./src/routers')], // [!code highlight]
-});
+If `pnpm start` is running, saving usually reloads. Open [http://localhost:3000/users](http://localhost:3000/users) in a browser. You should see:
+
+```json
+[{ "id": 1, "name": "Ada" }]
 ```
 
-| Express                           | aomex                                                       |
-| --------------------------------- | ----------------------------------------------------------- |
-| `Router({ mergeParams })`         | Path params declared on **this** route’s `params()`         |
-| `router.route('/x').get().post()` | Separate `router.get` / `router.post`                       |
-| `app.use('/v1', v1Router)`        | `new Router({ prefix: '/v1' })` or multiple prefixed files  |
-| Catch-all 404 middleware          | Unmatched routes are framework-handled; “resource not found” uses `ctx.throw(404)` |
+You can also use:
 
-Method-level and router-level mount, docs fields, disabling routes: [HTTP routes](/en/web/router).
+```bash
+curl -i http://localhost:3000/users
+```
 
-## Reading the request: headers, IP, raw query
+| Express | aomex |
+| --- | --- |
+| `Router({ mergeParams: true })` | Path parameters are declared with `params()` on this route |
+| `router.route('/x').get().post()` | Write `router.get` / `router.post` separately |
+| `app.use('/v1', v1Router)` | `new Router({ prefix: '/v1' })`, or several files with prefixes |
+| 404 fallback middleware | Unmatched paths are handled by the framework. “This record was not found” in business code uses `ctx.throw(404, '…')` |
 
-When porting middleware or logs, align field names:
+If you write `export const users = new Router()`, the scan will not pick it up, and `/users` returns 404. If you omit `ctx.send`, the client gets no JSON. Method-level and router-level mount, docs fields, and temporarily disabling a route: [HTTP routes](/en/web/router).
 
-| Express                       | aomex (common)                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------- |
-| `req.method` / `req.url`      | `ctx.request.method` / path-related fields (follow type hints)                    |
-| `req.headers['x-request-id']` | `ctx.request.headers['x-request-id']`                                             |
-| `req.ip`                      | `ctx.request.ip` (depends on `proxyIP`)                                           |
-| `req.query` (unvalidated)     | Business input: `ctx.query` after `query()`; raw wide type on `ctx.request.query` |
-| `req.params`                  | `ctx.params` after `params()`                                                     |
-| `req.body`                    | `ctx.body` after `body()`                                                         |
+## Which side of ctx request fields live on
 
-::: warning
-Without `query()` / `body()` / `params()`, do not treat `ctx.request.*` as already-validated business input—types are wide and you will not get an automatic **422**.
-:::
+When you migrate middleware or logs, look up fields in this table:
 
-## Input validation
+| Express | aomex |
+| --- | --- |
+| `req.method` / `req.url` | `ctx.request.method` / `ctx.request.url` |
+| `req.headers['x-request-id']` | `ctx.request.headers['x-request-id']` |
+| `req.ip` | `ctx.request.ip` (affected by `proxyIP`) |
+| `req.query` (unvalidated) | Business input uses `ctx.query` after `query()` is mounted. Raw values are on `ctx.request.query` |
+| `req.params` | `ctx.params` after `params()` is mounted |
+| `req.body` | `ctx.body` after `body()` is mounted |
 
-Express itself does not validate. Common patterns are hand-written checks, or Zod / celebrate / express-validator:
+If you did not mount `query()` / `body()` / `params()`, do not treat `ctx.request.*` as already-checked business input. Those values have wide types, and they will not automatically return 422.
+
+## Replace handwritten parsing with route validation
+
+Express itself does not validate. The usual approach is handwritten checks, or another validation library:
 
 ```typescript
 app.get('/users', async (req, res) => {
@@ -145,16 +147,18 @@ app.post('/users', async (req, res) => {
 });
 ```
 
-In aomex, hang rules on the route mount; after they pass, types narrow; failures are automatic **422** and **never enter the action**:
+In aomex, mount the rules on the route. After the check passes, types narrow. Failure returns **422** automatically and never enters the action.
+
+Replace the whole `src/routers/user.router.ts` with:
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { body, query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
-  // [!code focus:14]
+router.get('/', { // [!code focus:13]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -182,30 +186,46 @@ router.post('/', {
 });
 ```
 
-Path params are validated the same way:
+Check:
+
+```bash
+curl -i "http://localhost:3000/users"
+curl -i "http://localhost:3000/users?page=2&size=10"
+curl -i "http://localhost:3000/users?page=abc"
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a"}'
+```
+
+With no parameters, `page` is `1`. `page=abc` is 422. A valid POST is 201. A username that is too short is 422.
+
+Path parameters are checked first too. Append this block to the same route file:
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-
-export const router = new Router({ prefix: '/users' });
-
 router.get('/:id', {
-  // [!code focus:8]
-  mount: [params({ id: rule.int().min(1) })],
+  mount: [params({ id: rule.int().min(1) })], // [!code highlight]
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
   },
 });
 ```
 
-Shared pagination across list endpoints: extract to `src/schemas/*.schema.ts`, then `query(listQuerySchema)`. See [Query string](/en/web/query) · [Request body](/en/web/body) · [Path params](/en/web/params) · [Validators](/en/validators/).
+Also add `params` to the import at the top of the file:
 
-File uploads in Express often use multer; aomex uses [file upload attach](/en/web/attach) (`rule.file()`)—do not stack another multer on the same route.
+```typescript
+import { body, params, query, Router } from '@aomex/web';
+```
 
-## Middleware
+`/users/1` should return `{"id":1}`. `/users/abc` should be 422.
 
-Express is `(req, res, next)`; errors often go `next(err)`. aomex is onion-style `(ctx, next)`: **always `await next()`**; reject with `ctx.throw` / throw—do not rely on `next(err)`.
+When several list APIs share pagination, pull the fields into `src/schemas/*.schema.ts` and call `query(listQuerySchema)`. See [Query string](/en/web/query) · [Request body](/en/web/body) · [Path parameters](/en/web/params) · [Validators](/en/validators/). File uploads in Express often use multer. aomex uses [file upload attach](/en/web/attach) (`rule.file()`). Do not wrap the same route in multer as well.
+
+## Rewrite Express middleware as `(ctx, next)`
+
+Express middleware is `(req, res, next)`, and errors often go through `next(err)`. aomex is `(ctx, next)`: if later logic should keep running, you must `await next()`. Business rejects use `ctx.throw`. Do not go through `next(err)` anymore.
 
 Express:
 
@@ -217,21 +237,23 @@ function requestId(req, res, next) {
 app.use(requestId);
 ```
 
-aomex—declare Props generics when attaching fields so later actions get completions:
+aomex: when you attach a field on ctx, declare the field name and type with a generic so later actions can autocomplete.
+
+Create `src/middleware/request-id.md.ts`:
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
 
-Mount site-wide (before `routers`):
+To mount it site-wide, open `src/web.ts` and add `withRequestId` in the existing `mount` array, before `routers('./src/routers')`. Do not delete other items the scaffold already has. The full minimal comparison:
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
@@ -240,17 +262,26 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:3]
-    withRequestId,
+    withRequestId, // [!code focus:3]
     routers('./src/routers'),
   ],
 });
 ```
 
-When a resource group needs login, use [`@aomex/auth`](/en/web/auth/) (do not keep a home-grown JWT / custom-header Express middleware):
+After you mount it site-wide and add a field on ctx, keep the scaffold’s `declare module '@aomex/web'` in `src/web.ts`. Otherwise `ctx.requestId` exists at runtime, but the editor does not know it. See [Web app entry](/en/web/).
+
+When a group of resources needs login, use [`@aomex/auth`](/en/web/auth/). Do not keep mounting homemade JWT middleware, or Express middleware that only reads a custom header. The scaffold checks Bearer by default, so `@aomex/auth` is already installed. If you picked “none” at create time, run in the project root:
+
+```bash
+pnpm add @aomex/auth
+```
+
+So you can verify with curl immediately, `onLoaded` below accepts a hardcoded development token. After you connect a real user table, change it to a database lookup.
+
+If `src/middleware/auth.md.ts` already exists, edit it to match the block below. If it does not exist, create it:
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -261,98 +292,103 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
 });
 ```
 
+Create `src/routers/admin.router.ts`:
+
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
+});
+
+router.get('/stats', {
+  action: async (ctx) => {
+    ctx.send({ user: ctx.auth.bearer.data });
+  },
 });
 ```
 
-| Where to mount          | When                                                          |
-| ----------------------- | ------------------------------------------------------------- |
-| `WebApp.mount`          | CORS, access log, requestId, formatError                      |
-| `Router({ mount })`     | Whole `/admin` group needs login (example above)              |
-| Per-route `mount`       | Route-only body/query, or `auth.authorize(...)`               |
+Check:
 
-More on layers, `.skip`, and type merging: [Middleware](/en/core/middleware). Strategies: [Authentication](/en/web/auth/).
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-::: warning
-Do not drop Express middleware into aomex as `mount: [expressCors()]`—signatures are `req/res/next` and there is no Props merging. Rewrite as `middleware.web`, or wrap by reading `ctx.request` and calling `ctx.send`. For official CORS / Helmet / compression, install the matching `@aomex/*` packages.
-:::
+The first request should be 401. The second should be 200 and return the user object.
 
-## Responses and errors
+| Where to mount | When |
+| --- | --- |
+| `WebApp` `mount` | CORS, access log, requestId, formatError |
+| `Router({ mount })` | The whole `/admin` group needs login (example above) |
+| Per-route `mount` | A body / query unique to this route, or `auth.authorize(...)` |
 
-| Express                                    | aomex                                                              |
-| ------------------------------------------ | ------------------------------------------------------------------ |
-| `res.json(data)`                           | `ctx.send(data)` (default 200)                                     |
-| `res.status(201).json(data)`               | `ctx.send(201, data)`                                              |
-| `res.sendStatus(204)`                      | `ctx.send(204)`                                                    |
-| `res.type('html').send(html)`              | Send per [Response constraints](/en/web/response); prefer explicit status and type |
-| `res.redirect(302, '/x')`                  | `ctx.redirect('/x')` (default 302 when status omitted)             |
-| `next(err)` / `res.status(404).json(...)`  | `ctx.throw(404, '未找到')`                                         |
-| Central `app.use((err, req, res, next) => …)` | [formatError](/en/web/errors)                                   |
+Do not drop Express middleware into aomex `mount` as-is. The signature is `req/res/next`, and types will not merge. Rewrite it as aomex middleware, or in a wrapper read `ctx.request` and call `ctx.send`. Official CORS / Helmet / compression and similar packages: install the matching `@aomex/*` package. More layers: [Middleware](/en/core/middleware). Strategy details: [Authentication](/en/web/auth/).
+
+## How to write responses and errors
+
+| Express | aomex |
+| --- | --- |
+| `res.json(data)` | `ctx.send(data)` (default 200) |
+| `res.status(201).json(data)` | `ctx.send(201, data)` |
+| `res.sendStatus(204)` | `ctx.send(204)` |
+| `res.redirect(302, '/x')` | `ctx.redirect('/x')` (omitting the status code defaults to 302) |
+| `next(err)` / `res.status(404).json(...)` | `ctx.throw(404, 'Not found')` |
+| Central `app.use((err, req, res, next) => …)` | [formatError](/en/web/errors) |
+
+Write “get user by id” as a pasteable version. Merge the function and route below into `src/routers/user.router.ts` (if `GET /:id` already exists, replace it with this block):
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-const router = new Router({ prefix: '/users' });
-
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, 'User not found');
     }
     ctx.send(user);
   },
 });
 ```
 
-Unified error JSON envelope: put `formatError` **outside** `routers`, toward the front. When you need constrained success bodies in OpenAPI, also mount [response()](/en/web/response).
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-## Async and error propagation
+You should get 200, 404, and 422 respectively. The scaffold `src/web.ts` usually already mounts `formatError` (the export is named `globalErrorRewrite`). With it, errors become JSON. Without it, the default is plain text. Unified envelope: [Error format](/en/web/errors). When you need to constrain the success body and write it into OpenAPI, mount [response()](/en/web/response).
 
-In Express 4, async throws often need wrappers or `express-async-errors`, or they become unhandled rejections. aomex actions / middleware propagate as Promises; uncaught errors enter app error handling and hit `logger`.
+Errors thrown inside async functions are forwarded as Promises. Uncaught ones are logged to `logger`. Missing resources and insufficient permissions use `ctx.throw`. Validation failure is handled by `query` / `body` / `params`; you do not hand-write 422. Programming errors can throw `Error`; the framework records them as 5xx, but do not return the stack to the client.
 
-| Scenario                          | Suggestion                                               |
-| --------------------------------- | -------------------------------------------------------- |
-| Missing resource, insufficient auth | `ctx.throw(404                                 | 403, '…')` |
-| Validation failure                | Leave to `query`/`body`/`params`; no hand-written **422**    |
-| Programming bugs, driver errors   | Throw Error; framework logs 5xx—do not return stacks to clients |
+## Static files, CORS, and Console
 
-## Static files and CORS
-
-| Express                    | aomex                                  |
-| -------------------------- | -------------------------------------- |
+| Express | aomex |
+| --- | --- |
 | `express.static('public')` | [Static files](/en/web/middleware/serve-static) |
-| `cors` package             | [CORS](/en/web/middleware/cors)               |
+| `cors` package | [CORS](/en/web/middleware/cors) |
 
-Mount on `WebApp.mount` (or the needed Router); watch order relative to `routers`.
+The scaffold usually already mounts CORS. Put both in `WebApp` `mount` (or on the Router that needs them), and before `routers`.
 
-## Migrate Console alongside
-
-Express repos often have `scripts/migrate.js` and standalone `bin/`. In aomex you can turn those into [Console commands](/en/console/) that **share** `services` / `schemas` with Web—one validation and data-access stack. Schedules: [Cron](/en/console/cron).
-
-## Next steps
-
-1. [Web app entry](/en/web/) — required fields, mount order, shutdown, body limits
-2. [HTTP routes](/en/web/router) — prefix, method-level mount, docs
-3. [Validators](/en/validators/) — how `rule.*` narrows types
-4. [Service layer](/en/core/service) — move DB access out of actions
-5. [Authentication](/en/web/auth/) — replace home-grown JWT middleware
-6. Other frameworks: [Migration guide overview](/en/migrate/)
+Express projects often have `scripts/migrate.js` and a standalone `bin/`. aomex can turn those into [Console commands](/en/console/), sharing `services` / `schemas` with Web. Cron jobs: [Cron](/en/console/cron). After HTTP is migrated, open another terminal and run `pnpm aomex hello` to confirm the command entry still works. Comparisons for other frameworks: [Migration overview](/en/migrate/).

@@ -2,38 +2,68 @@
 outline: deep
 ---
 
-# サーバープッシュ SSE
+# サーバー送信 SSE
 
-「サーバーが継続的に押し、ブラウザが EventSource で聴く」GET API を一本作る。action で `ctx.sse()` を呼び、stream または send でイベントを出す。通知、進捗バー、相場更新向け。双方向で雑多なフレームなら WebSocket を検討。
+[SSE](https://developer.mozilla.org/ja/docs/Web/API/Server-sent_events)（Server-Sent Events、サーバー送信イベント）は HTTP の API の一種です。接続が張られたあと、**サーバーはブラウザへメッセージを送り続けられ**、ブラウザが繰り返し聞きに行く必要はありません。ページでは `EventSource` で受けます。通知、進捗バー、相場の更新向きです。双方が頻繁に送り合い、メッセージの種類も多いなら、[WebSocket](/ja/websocket/) を検討してください。
+
+aomex では、ルートの action の中で `ctx.sse()` を呼んでこのストリームを開き、`send` または `stream` でイベントを外へ出します。`ctx.sse` は Web コンテキストに付いているメソッドで、別パッケージは不要です。サービスがまだ上がっていないときは、先に [Web アプリのエントリ](/ja/web/) と [API ルート](/ja/web/router) を見てください。ブラウザの `EventSource` は **GET しか送れません**。クロスオリジンが必要なら [CORS](/ja/web/middleware/cors) を設定します。圧縮ミドルウェアは普通イベントストリームを飛ばします。[レスポンス圧縮](/ja/web/middleware/compress) を見てください。
+
+SSE は応答全体を占有します。開いたあと、同じルートの末尾でさらに JSON を `ctx.send` しないでください。開く時点では、**まだクライアントへ応答を書き始めていない**必要があります。そうでないとエラーになります。開いたあとのステータスコードは **200**、`Content-Type` は `text/event-stream` です。
+
+## まず固定のイベントを二本送る
+
+`src/routers/events.router.ts` を新しく作ります。
 
 ```typescript
+// src/routers/events.router.ts
 import { Router } from '@aomex/web';
 
 export const router = new Router();
 
-// [!code focus:13]
-router.get('/events', {
+router.get('/events', { // [!code focus:8]
   action: async (ctx) => {
-    const sse = ctx.sse({ retry: 3_000 }); // [!code highlight]
-    await sse.stream(async (emit, signal) => {
-      for await (const item of watchEvents({
-        after: sse.lastEventId,
-        signal,
-      })) {
-        emit({ id: String(item.id), event: 'item', data: item });
-      }
-    });
+    const sse = ctx.sse({ retry: 3_000 });
+    sse.send({ event: 'ready', data: { ok: true } });
+    sse.send({ event: 'tick', data: { n: 1 } });
+    sse.close();
   },
 });
 ```
 
-優先は stream：クライアント切断で signal が abort、反復終了で自動後始末。close / タイマー掃除を減らせる。
+`ctx.sse()` と `ctx.response.sse()` は同じメソッドです。`retry: 3_000` はブラウザに、切断したら 3000 ミリ秒後に再接続する、と伝えます。`data` がオブジェクトなら、自動で JSON テキストになります。
 
-`ctx.sse()` と `ctx.response.sse()` は等価。**まだ応答ヘッダーを書いていない**ときに呼ぶ。さもないとすぐ例外。SSE は応答全体を占有する。同じルート末尾でさらに `ctx.send` JSON しない。開いたあとステータス 200、Content-Type: `text/event-stream`。emit / send の data にオブジェクトを渡すと JSON シリアライズ。lastEventId はリクエストヘッダー由来で、初回接続はだいたい undefined。
+起動したあと:
 
-## heartbeat と retry
+```bash
+curl -N http://localhost:3000/events
+```
 
-ブラウザの長接続はリバプロにアイドルとみなされ切られやすい。`heartbeat` はコメント行を周期的に送って保活（よく約 15s；ローカル短測は `heartbeat: false`）。`retry` は切断後何ミリ秒で再接続するかの提案（通知ストリームはよく `3000`）。Nginx / CDN 経由の本番では両方を確認。
+`-N` はバッファしない意味で、すぐプッシュを見やすくします。次のような内容が順に見えるはずです。
+
+```
+retry: 3000
+
+event: ready
+data: {"ok":true}
+
+event: tick
+data: {"n":1}
+```
+
+ブラウザのコンソールで `new EventSource('/events')` を実行しても構いません（ページが API と同じオリジンか、CORS を設定済みであること）。
+
+接続がすでに閉じている、または書き込めないとき、`send` はそのまま無視し、**相手が必ず受け取る保証はありません**。大事なデータはやはり保存し、クライアントが再接続したら普通の HTTP で状態を補ってください。
+
+## ハートビートと再接続の間隔
+
+`ctx.sse({ ... })` には次を書けます。
+
+| オプション | 何をするか | 既定 | いつ変えるか |
+| --- | --- | --- | --- |
+| `heartbeat` | 何ミリ秒ごとにコメント行を送り、途中のプロキシが空き接続を切らないようにする。単位はミリ秒 | `15000`（15 秒） | 本番で Nginx / CDN を通すときは開けたまま。ローカルで業務イベントだけ見たい、ログがうるさいときは閉じてもよい |
+| `retry` | ストリームの先頭に書き、切断したら何ミリ秒後に再接続するかをクライアントに勧める。単位はミリ秒 | 書かなければこのフィールドは送らない | 通知系の長い接続ではよく `3000` |
+
+ハートビートを閉じるには、`heartbeat: false` または `0` を渡します。
 
 ```typescript
 const sse = ctx.sse({
@@ -42,9 +72,22 @@ const sse = ctx.sse({
 });
 ```
 
-## 単発イベントのフィールド
+::: warning
+長い接続が Nginx などのリバースプロキシを通るとき、フレームワークはプロキシのバッファを切るヘッダを付けますが、ハートビートの間隔とプロキシ自身のタイムアウトは合わせておく必要があります。そうしないと、接続が空きとみなされて切れやすいです。
+:::
 
-毎回の `send` / `emit` に event 名、id、任意の単発 retry、data ペイロードを付けられる。オブジェクト data は自動 JSON シリアライズ。**id** を付けるとブラウザ再接続時に `Last-Event-ID` が付き、続きから送れる。複数イベント（`job` / `progress` / `ready`）が同居するときはフロントが `event` 名で聴く。
+## 一本のイベントに入るフィールド
+
+毎回の `send` には次のフィールドを付けられます。
+
+| フィールド | 何をするか |
+| --- | --- |
+| `data` | ペイロード。文字列はそのまま送り、オブジェクトは先に JSON にする。省略してよい |
+| `event` | イベント名。書かないとき、ブラウザは既定の `message` イベントとして扱う |
+| `id` | イベント番号。ブラウザは最後の id を覚え、再接続時に戻してくるので、次の一本から続きを送りやすい |
+| `retry` | この一本以降の再接続間隔だけを変える（ミリ秒） |
+
+複数のイベントが同時にあるとき（たとえば `job` / `progress` / `ready`）、フロントはイベント名ごとに別々に聞き分けます。
 
 ```typescript
 sse.send({ data: { hello: 'world' } });
@@ -53,51 +96,82 @@ sse.send({
   id: '42', // [!code highlight]
   event: 'job',
   retry: 5_000,
-  data: 1,
+  data: { step: 1 },
 });
 ```
 
-## stream・再開・後始末
+切断後の続き送りをするなら、イベントに安定した `id` を付けてください。そうしないと再接続時に対応が取れず、最初から送るしかありません。
 
-`stream` は「上流を読みながら emit」を一つのライフサイクルに包む。クライアント切断で **signal** が abort（Redis 購読やキュー watch に渡す）。反復終了で後始末し、手書きタイマーと close を省ける。`lastEventId` はリクエストヘッダー由来——あるイベントのあとから再開するのに使う。`onClose` で購読解除や監査。タスク終了で自ら `close()` してもよい（`stream` 終了時は自動呼び出し）。
+## データ源に合わせて送り、切れたら止める
+
+よりよく使う書き方は `stream` です。非同期関数を渡すと、フレームワークが `emit`（一本送る）と `signal`（接続が切れたときにキャンセル済みと印が付く）を渡してくれます。関数が終わるかクライアントが切れたら、この SSE は自動で閉じます。優先して使い、タイマーと close を手で並べるのを減らしてください。
+
+`sse.lastEventId` は、ブラウザが再接続時に戻してきた番号です。最初の接続、またはイベントに一度も `id` を書いていないときは `undefined` です。`sse.onClose` は接続が閉じたときにやる後始末を登録します。登録時点ですでに閉じていれば、コールバックはすぐ実行されます。タスクを送り切ったら、自分で `sse.close()` しても構いません（`stream` が終わると自動で閉じます）。
+
+`sse.signal` と `stream` の 2 つ目の引数は同じキャンセル信号で、購読やキューの待ち受けに渡せます。クライアントが去ったとき、上流の読み取りも止まります。
+
+ルートを継続して送る形に変えます（`watchTicks` は自分のデータ源に置き換えてください。下ではタイマーで模擬しています）。
 
 ```typescript
-await sse.stream(async (emit, signal) => {
-  // [!code focus:8]
-  const after = sse.lastEventId;
-  sse.onClose(() => {
-    subscription.unsubscribe();
-  });
-  for await (const item of watchEvents({ after, signal })) {
-    emit({ id: String(item.id), event: 'item', data: item });
-  }
+// src/routers/events.router.ts
+import { Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/events', {
+  action: async (ctx) => {
+    const sse = ctx.sse({ retry: 3_000, heartbeat: 10_000 });
+    await sse.stream(async (emit, signal) => { // [!code focus:15]
+      let n = Number(sse.lastEventId ?? '0');
+      const timer = setInterval(() => {
+        n += 1;
+        emit({ id: String(n), event: 'tick', data: { n } });
+      }, 1000);
+      sse.onClose(() => {
+        clearInterval(timer);
+      });
+      await new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => {
+          resolve();
+        });
+      });
+    });
+  },
 });
 ```
 
-接続が閉じている／書き込み不可のとき、send は黙って無視する——「必ず届いた」と思わない。断線再開するならイベントに安定した id を付ける。でないと lastEventId が合わず、再接続は頭からになる。
+```bash
+curl -N http://localhost:3000/events
+```
 
-::: warning
-長接続が Nginx 等のリバプロ経由なら、フレームワークの X-Accel-Buffering: no に加え、ハートビートとプロキシのバッファ／タイムアウトも合わせる。さもないとアイドル切断されやすい。
-:::
+およそ 1 秒ごとに `tick` が一本見えるはずです。Ctrl+C で curl を切ったあと、サーバー上のタイマーは消えるはずです（この接続のためにプロセスが送り続けるべきではありません）。前回の番号を付けて再接続します。
 
-## response() でイベント表を宣言する
+```bash
+curl -N -H 'Last-Event-ID: 5' http://localhost:3000/events
+```
 
-`response({ contentType: 'sse' | 'text/event-stream', ... })` を掛けると二点ある。OpenAPI が出口をイベントストリームと知る；`content` を**イベント名 → data 規則**にすると `ctx.sse().send` / `emit` が狭まり、`event` と `data` が一対一になる。簡略記法 `sse` は入口で `text/event-stream` に正規化。SSE は `statusCode: 200` のみ（EventSource は非 200 で接続失敗）。
+次の一本は `6` から始まるはずです（上の例は `lastEventId` を起点にしています）。
 
-これは型とドキュメントの制約だけで、action 内の `ctx.sse()` によるフレーム書き込みの**代わりにはならない**——フレームは自分で send / stream する。
+## response() でイベントの形を絞る
+
+`response({ contentType: 'sse', ... })` を載せると、二つのことがあります。OpenAPI がこれをイベントストリームだと知ること。さらに `content` を書くと、「イベント名 → data の規則」で `ctx.sse().send` を絞ること。略記の `'sse'` でも、完全な `'text/event-stream'` でも構いません。SSE は `statusCode: 200` だけを許します（ブラウザの EventSource は 200 以外に出会うと切断します）。普通の JSON 応答の宣言は [レスポンスの制約](/ja/web/response) を見てください。
+
+これは型とドキュメントだけを縛り、action の `ctx.sse()` の**代わりにはなりません**。実際に接続へイベントを書くのは、やはり自分で `send` / `stream` する必要があります。
+
+`content` は**空でないオブジェクト**でなければなりません。配列も `{}` も渡さないでください。各イベントの形をまだ縛らないなら、`content` は省略します。キー名 `message` は「既定のイベント」を意味し、送るときに `event` を書かなくても、明示的に `event: 'message'` と書いても構いません。
 
 ```typescript
+// src/routers/events.router.ts
 import { rule } from '@aomex/common';
 import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/events', {
-  // [!code focus:28]
+router.get('/events', { // [!code focus:25]
   mount: [
     response({
       statusCode: 200,
-      contentType: 'sse', // [!code highlight]
+      contentType: 'sse',
       content: {
         ready: {
           ok: rule.boolean(),
@@ -114,25 +188,20 @@ router.get('/events', {
     const sse = ctx.sse({ retry: 3_000 });
     sse.send({ event: 'ready', data: { ok: true } });
     sse.send({ event: 'tick', data: { n: 1 } });
-    // message キーは event を省略可（EventSource のデフォルトイベントに合わせる）
     sse.send({ data: 'plain' });
-    await sse.stream(async (emit, signal) => {
-      for await (const item of watchEvents({ signal })) {
-        emit({ event: 'tick', data: { n: item.n } });
-      }
-    });
+    sse.close();
   },
 });
 ```
 
-イベント表を掛けたあと：`send({ event: 'tick', data: { n: 1, x: 1 } })` は型エラー（余剰キー）。`tick` で `event` は省略できない。キー `message` はデフォルトイベント——`send({ data: '...' })` でも明示の `event: 'message'` でもよい。
+```bash
+curl -N -i http://localhost:3000/events
+```
 
-`content` は**空でないオブジェクト**必須（配列と `{}` は拒否）。イベント形状を縛らないなら `content` 自体を省略——メッセージは緩いまま。OpenAPI はイベント表を `text/event-stream` の `itemSchema` に書く（複数イベントは `oneOf`、各々に `event` const）。同ルートに 403 などエラー状態も掛けられる——型は `sse` + `throw` になり、`send` は注入されない。
+`Content-Type: text/event-stream` と、`ready` / `tick` イベントが見えるはずです。
 
-圧縮ミドルウェアは通常 `text/event-stream` をスキップする。[Compress](/ja/web/middleware/compress) を参照。EventSource は GET のみ。クロスサイトで cookie を付けるなら [CORS](/ja/web/middleware/cors) を合わせる。
+イベント表を載せたあと、`send({ event: 'tick', data: { n: 1, x: 1 } })` は型でエラーになります（フィールドが多い）。`tick` では `event` を省略できません。`message` の一本は `send({ data: 'plain' })` と書けます。
 
-## 次のステップ
+同じルートに 403 などのエラー宣言も載せられます。このとき型は「SSE を開ける」に「throw できる」が付き、普通の `ctx.send` JSON は提供されません。失敗は `ctx.sse()` を呼ぶ**前**に起きなければなりません（たとえば先に認証する）。そうでないとストリームがすでに開いており、JSON のエラー本体には変えられません。
 
-- [レスポンスの制約](/ja/web/response)（通常 JSON 出口と SSE イベント表の対照）
-- [入出力の概要](/ja/web/)（他の Web ミドルウェアと一緒に掛ける）
-- [Compress](/ja/web/middleware/compress)（イベントストリームを潰さない）
+OpenAPI はイベント表を `text/event-stream` に書き込みます。サイト全体で [レスポンスのエンベロープ](/ja/web/envelope) を開けていても、SSE は JSON に包まれません。

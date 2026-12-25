@@ -2,236 +2,292 @@
 outline: deep
 ---
 
-# Логгер
+# Логирование
 
-Объявите назначения через `new Logger({ transports })` и передайте **тот же экземпляр** в `logger` Web / Console / WebSocket. Первый лог — ленивое подключение; при остановке — уничтожение через внутренний `registerLifecycle`.
+После запуска программы нужно знать, что только что произошло: старт удался, оплата упала, база не подключилась. `Logger` пишет эти записи туда, куда ты укажешь. Через `new Logger({ transports })` объявляешь, куда бить логи, затем передаёшь **тот же экземпляр** в `logger` у Web / Console / WebSocket. Если проект уже поднят через [быструю установку](/ru/starting/installation), скаффолд обычно уже содержит `src/services/logger.service.ts`.
+
+## Установи и заведи минимальный выход
+
+Выполни из корня проекта:
 
 ```bash
-pnpm add @aomex/logger
+pnpm add @aomex/logger @aomex/common
 ```
 
-Начните с минимальной связки (локальная консоль + файл), затем по необходимости добавьте cleanStack, Sentry или Telegram:
+**Создай** (или открой) `src/services/logger.service.ts`. Сначала консоль + файл на этой машине; позже можно включить очистку стека, Sentry и Telegram:
 
 ```typescript
 // src/services/logger.service.ts
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
 
 export const logger = new Logger({
-  // [!code focus:8]
-  transports: [
+  transports: [ // [!code focus:7]
     { transport: new ConsoleTransport(), level: 'debug' },
     {
       transport: new FileTransport({ file: './logs/app.log' }),
-      level: 'warn', // [!code highlight]
+      level: 'warn',
     },
   ],
 });
 ```
 
+Если `transports` не передать, по умолчанию `[]`, и ничего не пишется.
+
+## Повесь на WebApp и пиши из бизнеса
+
+`WebApp` / `ConsoleApp` / `WebsocketApp` должны получить ту же `logger`. Открой `src/web.ts`:
+
 ```typescript
-import { WebApp } from '@aomex/web';
+// src/web.ts
+import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-new WebApp({
+const app = new WebApp({
   logger, // [!code highlight]
   language: { mode: 'fixed', language: 'ru-RU' },
   proxyIP: { mode: 'detect' },
+  mount: [routers('./src/routers')],
 });
 
+app.listen(3000);
+
 logger.info('Сервис готов');
-logger.error(err, 'Ошибка оплаты');
 ```
 
-В бизнес-коде достаточно `import { logger } from '@/services/logger.service'`. `ctx.logger` — **та же ссылка** для **стороннего middleware** и **middleware внутри app**, когда есть только `ctx`; поведение одинаковое.
+Бизнес-код напрямую делает `import { logger } from '@/services/logger.service'`. `ctx.logger` внутри обработки запроса — та же ссылка, для стороннего middleware и middleware приложения (когда есть только ctx). Обе стороны пишут одинаково.
+
+Запуск:
+
+```bash
+pnpm start
+```
+
+В терминале должно появиться примерно `[info] 2026-12-25 13:00:00 Сервис готов`. Затем намеренно запиши `logger.warn('Диск почти полон')`: в `./logs/app.log` тоже появится эта строка (у файлового выхода level `warn`, поэтому `info` в этот файл не попадёт).
 
 ## Уровни и сигнатуры
 
-У каждой записи есть **level**: шум растёт от trace к fatal. `level` каждого transport решает, насколько «громкое» сообщение попадёт в этот канал.
+У каждой строки лога есть **level**. От шумного к тихому: trace → debug → info → warn → error → fatal. `level` на выходе решает, насколько шумная строка попадёт в этот канал. Если `level` не задан, включены все шесть уровней. Фреймворк не выключает уровни по `NODE_ENV`.
 
-- trace / debug / info: только текст `(message)`
-- warn / error / fatal: `(message)` или `(err)` / `(err, message)` — `err` имеет тип `unknown` (включая значения из `catch`), сериализуется в `exception`
-- Структурированные поля — через [withBindings](#контекст-запроса-withbindings); не дописывайте объекты к `info`
-- `level` канала может быть одним уровнем или диапазоном `{ min, max }`
-
-От самого шумного к тихому: trace → debug → info → warn → error → fatal.
-
-Методы логирования **синхронны** (возвращают `void`); `await` не нужен. Перед остановкой процесса, когда нужно опустошить очередь: `await logger.flush()`.
-
-::: warning
-Постоянный debug / trace в production бьёт по горячим путям и диску. Ошибки бизнеса — `error`, `fatal` — когда процесс нездоров; не помечайте каждый сбой как fatal. Фреймворк **не** отключает уровни по `NODE_ENV` — полагайтесь на `level` каждого transport.
-:::
+- `trace` / `debug` / `info`: только текст, аргумент — строка
+- `warn` / `error` / `fatal`: можно только текст, либо `(err)` или `(err, message)`. `err` имеет тип `unknown` (включая значение из `catch`) и сериализуется в `exception`
+- Структурированные поля — через [withBindings](#контекст-запроса-withbindings) ниже; не дописывай объекты после `info`
+- Методы записи синхронные (возвращают `void`), `await` не нужен. Когда перед выходом процесса нужно дождаться очереди, вызови `await logger.flush()`
 
 ```typescript
 import { logger } from '@/services/logger.service';
 
+logger.trace('Вошли в ветку оплаты');
+logger.debug('cart=3 items');
 logger.info('Сервис готов');
-logger.error(err, 'Ошибка оплаты');
-logger.fatal(err, 'База недоступна, завершаем работу');
+logger.warn('Мало остатков');
+logger.error(err, 'Оплата не удалась');
+logger.fatal(err, 'База недоступна, готовимся выйти');
 ```
 
-Когда канал должен брать warn–error, но не заливать fatal, используйте диапазон:
+Долго держать debug / trace в проде тяжело и для горячего пути, и для диска. Бизнес-сбои — error; fatal оставляй на нездоровый процесс.
+
+Когда один выход должен брать warn～error и не засоряться fatal, используй диапазон. `{ min }` — этот уровень и выше; `{ max }` — этот уровень и ниже; оба конца вместе — закрытый диапазон:
 
 ```typescript
+import { FileTransport } from '@aomex/logger';
+
 {
   transport: new FileTransport({ file: './logs/app.log' }),
   level: { min: 'warn', max: 'error' }, // [!code highlight]
-},
+}
 ```
 
-Временно отключить канал (без `onInit`, доставки и `flush`): `disabled: true`:
+Чтобы брать один уровень и всё выше, пиши имя уровня, например `level: 'info'`.
+
+Чтобы на время выключить выход (не открывать, не доставлять, не flush), поставь `disabled: true`. Среда без Sentry может отключить выход с DSN, не меняя остальную схему:
 
 ```typescript
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+
 {
   transport: new SentryTransport({ dsn: process.env.SENTRY_DSN! }),
   level: 'error',
   disabled: process.env.SENTRY_OFF === '1', // [!code highlight]
-},
+}
 ```
 
-## Очистка стека cleanStack
+## Дождись записи логов: flush
 
-`logger.error(err)` / `fatal(err)` пишут исключение в `exception` (включая `stack` и цепочку `cause`). Сырой stack часто смешан с внутренностями Node и длинными путями `node_modules`, его трудно читать в консоли и в файле.
-
-При включённом **`cleanStack`** эти `stack` (включая `cause`) очищаются **в момент записи**: кадры Node всегда убираются; по умолчанию убираются кадры с `node_modules` в пути, пути внутри проекта укорачиваются относительно корня (домашний каталог → `~`). По умолчанию `false` — сырой stack.
-
-В production, когда важны только кадры приложения, часто ставят `true`:
+`logger.info(...)` сначала попадает в очередь в памяти, потом пишется в каждый выход. Когда тест закончился или твой скрипт собирается выйти, вызови `flush` и дождись, пока очередь и внутренние буферы выходов будут записаны:
 
 ```typescript
+import { logger } from '@/services/logger.service';
+
+logger.info('Задача завершена');
+await logger.flush();
+```
+
+Если повешен `WebApp` / `ConsoleApp`, остановка сама сбрасывает очередь. Если ты сам сделал `new Logger` и не идёшь через App, перед выходом вызови `flush` вручную.
+
+## Очистка стека: cleanStack
+
+`logger.error(err)` / `fatal(err)` пишут исключение в `exception` (включая `stack` и цепочку `cause`). Сырой стек часто содержит кадры ядра Node и длинные пути `node_modules`, которые трудно читать в консоли и на диске.
+
+Когда `cleanStack` включён, эти `stack` (включая `cause`) чистятся при записи: кадры ядра Node всегда отбрасываются; по умолчанию отбрасываются и кадры, чей путь содержит `node_modules`, а пути внутри проекта становятся относительными (домашний каталог сокращается до `~`). По умолчанию `false`, сырой стек остаётся. `true` и `{}` эквивалентны.
+
+Для бизнес-стека в проде чаще всего просто `true`:
+
+```typescript
+import { ConsoleTransport, Logger } from '@aomex/logger';
+
 export const logger = new Logger({
-  // [!code focus:6]
-  transports: [{ transport: new ConsoleTransport(), level: 'error' }],
-  cleanStack: true, // [!code highlight]
+  transports: [{ transport: new ConsoleTransport(), level: 'error' }], // [!code focus:3]
+  cleanStack: true,
 });
-
-logger.error(err, 'Ошибка оплаты');
-// в exception.stack обычно остаются только кадры вашего репозитория, пути относительно корня
 ```
 
-Чтобы **сохранить стеки зависимостей** (отладка сторонних библиотек) или отбросить кадры по ключевым словам в пути (артефакты сборки), передайте объект:
+После `logger.error(err, 'Оплата не удалась')` в `exception.stack` обычно остаются только кадры из твоего репозитория, пути относительно корня проекта.
+
+Чтобы оставить кадры зависимостей (разбор сторонней библиотеки) или отбросить кадры артефактов сборки по ключевым словам пути, передай объект:
 
 ```typescript
+import { ConsoleTransport, Logger } from '@aomex/logger';
+
 export const logger = new Logger({
   transports: [{ transport: new ConsoleTransport(), level: 'error' }],
   cleanStack: {
-    // [!code focus:5]
-    nodeModules: false, // оставить кадры node_modules
-    exclude: ['dist/vendor', '.pnpm'], // путь содержит ключевое слово — кадр отбрасывается
-    pretty: true, // по умолчанию true: file:// → обычный путь, дом → ~
-    basePath: process.cwd(), // по умолчанию cwd; false — абсолютные пути
+    nodeModules: false, // [!code focus:4]
+    exclude: ['dist/vendor', '.pnpm'],
+    pretty: true,
+    basePath: process.cwd(),
   },
 });
 ```
 
-| Опция         | Назначение                                                           | По умолчанию    |
-| ------------- | -------------------------------------------------------------------- | --------------- |
-| `nodeModules` | Убирать кадры с `node_modules` в пути                                | `true`          |
-| `exclude`     | Доп. ключевые слова в пути; совпавшие кадры отбрасываются            | `[]`            |
-| `pretty`      | `file://` в обычный путь, дом в `~`                                  | `true`          |
-| `basePath`    | Обрезать этот префикс для относительных путей; `false` — не относить | `process.cwd()` |
+| Опция | Что делает | По умолчанию |
+| --- | --- | --- |
+| `nodeModules` | отбрасывать кадры, чей путь содержит `node_modules` | `true` |
+| `exclude` | дополнительные ключевые слова пути; совпадение отбрасывает кадр (складывается со строкой выше) | `[]` |
+| `pretty` | `file://` в обычный путь, домашний каталог в `~` | `true` |
+| `basePath` | срезать этот префикс и сделать путь относительным; `false` — не относительный | `process.cwd()` |
 
-Только очистка с остальным по умолчанию: `cleanStack: true` эквивалентно `cleanStack: {}`.
+При `pretty: false` `file://` и домашний каталог не переписываются, но пути всё ещё могут стать относительными относительно `basePath`.
 
-## Сначала выберите каналы
+## Сначала выбери выходы
 
-| Канал                                   | Пакет                              | Когда использовать                      |
-| --------------------------------------- | ---------------------------------- | --------------------------------------- |
-| [ConsoleTransport](#consoletransport)   | `@aomex/logger`                    | Локальная разработка, stdout контейнера |
-| [FileTransport](#filetransport)         | `@aomex/logger`                    | На диск, разбивка по дню/уровню         |
-| [StreamTransport](#streamtransport)     | `@aomex/logger`                    | Любой Writable (тесты, pipe)            |
-| [WebhookTransport](#webhooktransport)   | `@aomex/logger`                    | HTTP на свой webhook                    |
-| [CustomTransport](#customtransport)     | `@aomex/logger`                    | Своя очередь / БД / SDK вендора         |
-| [SentryTransport](#sentrytransport)     | `@aomex/logger-sentry-transport`   | error в Sentry                          |
-| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal — разбудить людей                 |
+| Выход | Пакет | Когда использовать |
+| --- | --- | --- |
+| [ConsoleTransport](#consoletransport) | `@aomex/logger` | локальная разработка, stdout контейнера |
+| [FileTransport](#filetransport) | `@aomex/logger` | запись на диск, файлы по дню / уровню |
+| [StreamTransport](#streamtransport) | `@aomex/logger` | любой Writable (тесты, пайпы) |
+| [WebhookTransport](#webhooktransport) | `@aomex/logger` | POST на свой HTTP-хук |
+| [CustomTransport](#customtransport) | `@aomex/logger` | своя очередь / БД / SDK вендора |
+| [SentryTransport](#sentrytransport) | `@aomex/logger-sentry-transport` | error в Sentry |
+| [TelegramTransport](#telegramtransport) | `@aomex/logger-telegram-transport` | fatal будит человека |
 
-Типичный production: консоль info, файл warn, Sentry error, Telegram fatal. Задавайте `level` по каналам, а не один канал на весь шум. Ниже — настройка каждого.
-
----
+Частая прод-сборка: консоль info + файл warn + Sentry error + Telegram fatal. Каждый выход ставит свой `level`. Ниже — как настроить каждый.
 
 ### ConsoleTransport
 
-Пишет в терминал. Для формата `text` цвет по умолчанию как у Node (`FORCE_COLOR` / `NO_COLOR` / `NODE_DISABLE_COLORS` / TTY ли целевой поток); явный `colorize` важнее. Для пайплайнов сбора NDJSON — `format: 'json'` (у json цвет по умолчанию выключен).
-
-Минимальное подключение к `Logger`:
+Пишет в терминал. Минимальная подвеска на Logger:
 
 ```typescript
-{ transport: new ConsoleTransport(), level: 'debug' },
+{ transport: new ConsoleTransport(), level: 'debug' }
 ```
 
-Сбор через pipe, без цветов:
+`format` по умолчанию `'text'`. Когда пайплайн сборщика хочет один JSON на строку (NDJSON), поставь `'json'`. В режиме `text` цвет по умолчанию следует цветовому окружению Node (`FORCE_COLOR` / `NO_COLOR` / `NODE_DISABLE_COLORS` / является ли целевой поток TTY); `json` по умолчанию без цвета. Для пайплайна сборщика без цвета:
 
 ```typescript
+import { ConsoleTransport } from '@aomex/logger';
+
 new ConsoleTransport({
-  // [!code focus:3]
-  format: 'json',
+  format: 'json', // [!code focus:2]
   colorize: false,
 });
 ```
 
-Без `output` error / fatal идут в stderr, остальное в stdout. В контейнере, если нужен **один поток** (например только stdout), зафиксируйте `output`:
+Если `output` не задан, `error` / `fatal` по умолчанию идут в stderr, остальное — в stdout. В контейнере, если всё должно быть в одном потоке (например собирать только stdout), зафиксируй `output`:
 
 ```typescript
+import { ConsoleTransport } from '@aomex/logger';
+
 new ConsoleTransport({
   format: 'json',
   output: process.stdout, // [!code highlight]
 });
 ```
 
-Переопределить цвета уровней — `colors`; отправить warn в stderr — `stderrLevels`:
+`colors` передавай, когда хочешь поменять цвет лишь нескольких уровней. `stderrLevels` меняй, когда warn тоже должен идти в stderr. Имена цветов совпадают с Node `styleText`, например `'cyan'`, `'yellowBright'`:
 
 ```typescript
+import { ConsoleTransport } from '@aomex/logger';
+
 new ConsoleTransport({
   colors: { info: 'cyan', warn: 'yellowBright' },
   stderrLevels: ['warn', 'error', 'fatal'], // [!code highlight]
 });
 ```
 
-При заданном `output` разделение по `stderrLevels` игнорируется.
+После установки `output` разделение по `stderrLevels` игнорируется. Обычно `stdout` / `stderr` не трогают; в тестах их передают, когда подменяют поток заглушкой.
 
 ### FileTransport
 
-Дозапись в локальные файлы; каталоги создаются автоматически. Без `file` по умолчанию `./logs/{year}-{month}-{day}/{level}.log`.
+Дописывает в локальный файл; отсутствующие каталоги создаются. Без `file` путь по умолчанию `./logs/{year}-{month}-{day}/{level}.log`. `format` по умолчанию `'text'`.
 
 Один фиксированный файл:
 
 ```typescript
+import { FileTransport } from '@aomex/logger';
+
 {
   transport: new FileTransport({ file: './logs/app.log' }),
   level: 'warn',
-},
+}
 ```
 
-По дню и уровню — плейсхолдеры `{year}` / `{month}` / `{day}` / `{level}`:
+Без опций, путь по умолчанию с разбиением по дню и уровню:
 
 ```typescript
+import { FileTransport } from '@aomex/logger';
+
+new FileTransport();
+```
+
+Разбить файлы по дню и уровню через плейсхолдеры `{year}` / `{month}` / `{day}` / `{level}`:
+
+```typescript
+import { FileTransport } from '@aomex/logger';
+
 new FileTransport({
   file: './logs/{year}-{month}-{day}/{level}.log', // [!code highlight]
   format: 'json',
 });
 ```
 
-Большой поток — добавьте `{hour}` / `{minute}` / `{second}`:
+При большом трафике, если резать по часу или даже минуте, добавь `{hour}` / `{minute}` / `{second}`:
 
 ```typescript
+import { FileTransport } from '@aomex/logger';
+
 new FileTransport({
   file: './logs/{year}-{month}-{day}-{hour}/{level}.log', // [!code highlight]
   format: 'json',
 });
 ```
 
-Динамический путь из записи лога — функция:
+Когда путь нужно посчитать из записи, передай функцию:
 
 ```typescript
+import { FileTransport } from '@aomex/logger';
+
 new FileTransport({
-  file: (log) => {
+  file: (log) => { // [!code highlight]
     return `./logs/${log.level}/${log.timestamp.toISOString().slice(0, 10)}.log`;
   },
   format: 'json',
 });
 ```
 
-Для Fluent Bit и аналогов — `format: 'json'` (одна строка NDJSON на лог). Ужесточить права — `fileMode` / `dirMode` (Node `Mode`, например `0o640`):
+Для [Fluent Bit](https://docs.fluentbit.io/) и похожих сборщиков используй `format: 'json'` (по одной строке). Ужесточить права можно через `fileMode` / `dirMode` (режимы файлов Node, например `0o640` — владелец читает и пишет, группа читает):
 
 ```typescript
+import { FileTransport } from '@aomex/logger';
+
 new FileTransport({
   file: './logs/app.log',
   format: 'json',
@@ -240,12 +296,15 @@ new FileTransport({
 });
 ```
 
+Без этих двух действуют системные права по умолчанию.
+
 ### StreamTransport
 
-Пишет в любой Writable (поддельный поток в тестах, pipe процесса). `stream` обязателен; `format` по умолчанию text.
+Пишет в любой Node `Writable` (заглушка в юнит-тестах, пайп процесса). `stream` обязателен; `format` по умолчанию `'text'`.
 
 ```typescript
 import { PassThrough } from 'node:stream';
+import { StreamTransport } from '@aomex/logger';
 
 const sink = new PassThrough();
 new StreamTransport({
@@ -254,27 +313,32 @@ new StreamTransport({
 });
 ```
 
+В тестах можно прочитать из `sink` только что записанную строку и проверить формат.
+
 ### WebhookTransport
 
-HTTP на алертинг или свой ingest. `url` обязателен; method по умолчанию POST; `format` по умолчанию `json` (JSON-строка из `formatLog`).
+[Webhook](https://en.wikipedia.org/wiki/Webhook) при событии POST-ит содержимое по HTTP на указанный адрес. Удобно для своего входа алертов или Incoming Webhook чат-бота. `url` обязателен; `method` по умолчанию `'POST'`; `format` по умолчанию `'json'`.
 
-Минимум:
+Минимальное использование:
 
 ```typescript
+import { WebhookTransport } from '@aomex/logger';
+
 new WebhookTransport({
-  url: process.env.ALERT_WEBHOOK_URL!, // [!code highlight]
+  url: process.env.ALERT_WEBHOOK_URL!,
 });
 ```
 
-Авторизация, больший timeout, body под протокол получателя:
+`url` может быть и объектом `URL`. Аутентификация, больший таймаут или тело под протокол другой стороны:
 
 ```typescript
+import { WebhookTransport } from '@aomex/logger';
+
 new WebhookTransport({
-  // [!code focus:10]
-  url: process.env.ALERT_WEBHOOK_URL!,
+  url: process.env.ALERT_WEBHOOK_URL!, // [!code focus:9]
   method: 'POST',
   headers: { Authorization: `Bearer ${process.env.HOOK_TOKEN}` },
-  timeoutMs: 60_000, // по умолчанию 30_000; для медленных hook увеличьте
+  timeoutMs: 60_000,
   format: (log) => {
     return JSON.stringify({
       text: `[${log.level}] ${log.message}`,
@@ -283,30 +347,55 @@ new WebhookTransport({
 });
 ```
 
-`format` может быть `'text'` / `'json'`. Без своего `Content-Type` для этих двух заголовок подставляется автоматически.
+`timeoutMs` по умолчанию `30_000`; для медленного хука увеличь. `format` может быть и `'text'` / `'json'`. Если сам не задал `Content-Type`, эти два варианта подставят его. Не-2xx от другой стороны или превышение `timeoutMs` валят эту одну строку; другие выходы не страдают.
 
 ### CustomTransport
 
-Своя логика consume; на `this` доступны `formatLog` / `dateToString`.
+Своя логика consume: класть логи в самодельную очередь, писать в базу или вызывать SDK вендора. На `this` внутри колбэка можно вызвать `formatLog` / `dateToString`.
 
 ```typescript
+import { CustomTransport } from '@aomex/logger';
+
 new CustomTransport({
   async consume(log) {
-    // [!code highlight]
-    await myQueue.push(this.formatLog(log, 'json'));
+    await myQueue.push(this.formatLog(log, 'json')); // [!code highlight]
   },
 });
 ```
 
-Ошибка одной записи обычно не блокирует другие каналы. Для тонкого контроля наследуйте `Transport`.
+Один сбой обычно не блокирует другие выходы. Когда нужно открыть соединение, сбросить буферы и освободить ресурсы при остановке, наследуй `Transport` и реализуй `consume`, плюс необязательные `onInit` / `flush` / `onDestroy`:
+
+```typescript
+import { Transport, type LogRecord } from '@aomex/logger';
+
+class QueueTransport extends Transport {
+  override async onInit(): Promise<void> {
+    await myQueue.connect();
+  }
+
+  override async consume(log: LogRecord): Promise<void> {
+    await myQueue.push(this.formatLog(log, 'json'));
+  }
+
+  override async flush(): Promise<void> {
+    await myQueue.flush();
+  }
+
+  override async onDestroy(): Promise<void> {
+    await myQueue.close();
+  }
+}
+```
 
 ### SentryTransport
+
+[Sentry](https://docs.sentry.io/platforms/javascript/guides/node/) — сервис мониторинга ошибок: исключения и контекст собираются на веб-странице, удобно разбирать по версии и по пользователю. Скопируй **DSN** (адрес отправки) из настроек проекта Sentry, положи в переменную окружения и не коммить. Как читать секреты: [переменные окружения](/ru/core/env).
 
 ```bash
 pnpm add @aomex/logger-sentry-transport
 ```
 
-При создании вызывается `Sentry.init` с `dsn`. DSN — в переменных окружения, не в репозитории. Уровень — не ниже error.
+При конструировании передай `dsn`, чтобы инициализировать SDK. Level лучше не ниже `error`.
 
 ```typescript
 import { SentryTransport } from '@aomex/logger-sentry-transport';
@@ -316,34 +405,66 @@ import { SentryTransport } from '@aomex/logger-sentry-transport';
     dsn: process.env.SENTRY_DSN!, // [!code highlight]
   }),
   level: 'error',
-},
+}
 ```
 
-Перед остановкой, если нужно дождаться отправки, увеличьте **`flushTimeout`** (мс, по умолчанию `2000`) — действует на `Sentry.flush` при `logger.flush()` / teardown:
+Увеличь `flushTimeout` (миллисекунды, по умолчанию `2000`), когда при остановке нужно дождаться отправки. Он действует на ожидание в `logger.flush()` и при уничтожении во время остановки:
 
 ```typescript
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+
 new SentryTransport({
   dsn: process.env.SENTRY_DSN!,
   flushTimeout: 5_000, // [!code highlight]
 });
 ```
 
-**`dataCollection`** управляет автосбором SDK (cookies, тела запросов и т.д.). Пропуск или `false`: по документации сбор выключен; `true`: как открытость по умолчанию `@sentry/node`; объект: поверх «всё выкл» включить отдельные флаги:
+`dataCollection` управляет тем, какие данные SDK собирает сам (Cookie, тело запроса и т.д.). Опущен или `false`: сбор выключен (по умолчанию у этого пакета); `true`: следовать открытой политике `@sentry/node`; объект: стартовать с «всё выключено» и включить отдельные пункты.
+
+Выключить сбор (то же, что опустить):
 
 ```typescript
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+
+new SentryTransport({
+  dsn: process.env.SENTRY_DSN!,
+  dataCollection: false,
+});
+```
+
+Полностью следовать умолчаниям SDK (соберёт больше данных запроса; в проде осторожно):
+
+```typescript
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+
+new SentryTransport({
+  dsn: process.env.SENTRY_DSN!,
+  dataCollection: true, // [!code highlight]
+});
+```
+
+Включить только Cookie, остальное оставить выключенным:
+
+```typescript
+import { SentryTransport } from '@aomex/logger-sentry-transport';
+
 new SentryTransport({
   dsn: process.env.SENTRY_DSN!,
   dataCollection: { cookies: true }, // [!code highlight]
 });
 ```
 
+Если DSN неверный, error-логи не дойдут до панели Sentry; локальный консольный выход по-прежнему печатает как обычно.
+
 ### TelegramTransport
+
+[Telegram Bot](https://core.telegram.org/bots/tutorial) создают через `@BotFather` и получают `botToken`; добавь бота в группу и используй `chatId` группы. Подходит, когда процесс умирает и нужно разбудить человека; не вешай на это кучу warn.
 
 ```bash
 pnpm add @aomex/logger-telegram-transport
 ```
 
-Подходит, когда «процесс умирает — зовём людей»; не вешайте поток warn. `botToken` / `chatId` обязательны.
+`botToken` / `chatId` обязательны. `chatId` может быть строкой или числом.
 
 ```typescript
 import { TelegramTransport } from '@aomex/logger-telegram-transport';
@@ -354,77 +475,92 @@ import { TelegramTransport } from '@aomex/logger-telegram-transport';
     chatId: process.env.TG_CHAT_ID!,
   }),
   level: 'fatal', // [!code highlight]
-},
+}
 ```
 
-**`timeout`** — полное время запроса с ожиданием auto-retry grammy; по умолчанию `120_000`. Тело по умолчанию: `[level] время`, message, опционально bindings / exception; под шаблон алертов — **`format`**:
+Общий таймаут запроса (включая ожидание автоматических повторов) — `timeout`, по умолчанию `120_000` миллисекунд. Тело по умолчанию: `[level] время`, message, необязательные bindings / exception. Чтобы совпасть с вашим шаблоном алерта, передай `format`:
 
 ```typescript
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
+
 new TelegramTransport({
   botToken: process.env.TG_BOT_TOKEN!,
   chatId: process.env.TG_CHAT_ID!,
   timeout: 180_000,
-  format: (log) => {
-    // [!code highlight]
+  format: (log) => { // [!code highlight]
     return `🚨 ${log.level.toUpperCase()}\n${log.message}`;
   },
 });
 ```
 
-#### Слияние потока: dedupe
+У одного сообщения Telegram есть лимит длины; лишнее обрежется. Если token или chatId неверны, fatal никого не разбудит; сначала на локальной консоли убедись, что сам лог печатается.
 
-По умолчанию **каждая запись отправляется сразу**. Если один fatal сыпется короткими сериями и забивает чат, включите **`dedupe`**.
+#### Склейка спама: dedupe
 
-Проще всего: `dedupe: true` — окно по умолчанию **60 секунд**, отпечаток `level` + `message` + `exception` (**без** bindings). Одинаковый отпечаток в окне сливается: первая — полный текст; дальше строка «ещё N» на языке приложения, затем ISO-время и bindings (если есть) по каждому повтору. Строку счётчика ставят перед списком повторов, чтобы при обрезке длины в Telegram её было видно.
+По умолчанию каждая строка уходит сразу. Когда один и тот же fatal за короткое время засыпает группу, включи `dedupe`.
+
+Самое простое: `dedupe: true` — окно по умолчанию **60 секунд** (`60_000` миллисекунд), отпечаток — `level` + `message` + `exception` (bindings не входят). Совпадающие отпечатки в окне становятся одним сообщением: первая строка по-прежнему полное тело; следующие сначала дописывают строку «ещё N раз» (язык следует `language` приложения), затем по одной ISO-время и bindings (если есть). Строка счётчика стоит над списком времён, поэтому её видно, даже если сообщение обрезано.
 
 ```typescript
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
+
 new TelegramTransport({
-  // [!code focus:6]
   botToken: process.env.TG_BOT_TOKEN!,
   chatId: process.env.TG_CHAT_ID!,
-  dedupe: true, // interval по умолчанию 60_000
+  dedupe: true, // [!code highlight]
 });
 ```
 
-Изменить окно или включить часть bindings в отпечаток (чтобы «та же ошибка, другой requestId» не плодила десятки сообщений — или наоборот делить по пользователю) — объект:
+Чтобы сменить окно или включить часть bindings в отпечаток (чтобы «та же ошибка, другой requestId» не разъехалась в бесчисленные строки, или наоборот обязательно разделить по пользователю), передай объект:
 
 ```typescript
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
+
 new TelegramTransport({
   botToken: process.env.TG_BOT_TOKEN!,
   chatId: process.env.TG_CHAT_ID!,
   dedupe: {
-    // [!code focus:8]
-    interval: 120_000, // слияние одного отпечатка за 2 минуты
-    // по умолчанию bindings не в отпечатке; при необходимости:
-    // bindingKeys: 'all',
-    // bindingKeys: ['service', 'region'],
+    interval: 120_000, // [!code focus:6]
     fingerprint: (log) => {
-      // свой отпечаток главнее; bindingKeys решает, добавлять ли bindings
       return `${log.level}:${log.message}`;
     },
   },
 });
 ```
 
-| Опция         | Назначение                                                   | По умолчанию (`dedupe: true`) |
-| ------------- | ------------------------------------------------------------ | ----------------------------- |
-| `interval`    | Окно слияния (мс)                                            | `60_000`                      |
-| `bindingKeys` | Как включать bindings в отпечаток: `'all'` или массив ключей | не включать                   |
-| `fingerprint` | Своя функция отпечатка                                       | level + message + exception   |
+`bindingKeys` по умолчанию в отпечаток не входят. Когда нужно, пиши `'all'` или массив имён ключей, например `bindingKeys: ['service', 'region']`. Свой `fingerprint` имеет приоритет; дописывать ли bindings по-прежнему решает `bindingKeys`.
 
-`dedupe: false` или отсутствие поля — немедленная отправка.
+| Опция | Что делает | По умолчанию (при `dedupe: true`) |
+| --- | --- | --- |
+| `interval` | окно склейки (миллисекунды) | `60_000` |
+| `bindingKeys` | входят ли / как входят bindings в отпечаток: `'all'` или массив имён | не входят |
+| `fingerprint` | своя функция отпечатка | по level + message + exception |
 
-## Несколько каналов вместе
-
-Соберите каналы в одном `Logger` и разведите по уровням; в production часто включают `cleanStack`:
+`dedupe: false` или отсутствие поля — оба значат немедленную отправку:
 
 ```typescript
+import { TelegramTransport } from '@aomex/logger-telegram-transport';
+
+new TelegramTransport({
+  botToken: process.env.TG_BOT_TOKEN!,
+  chatId: process.env.TG_CHAT_ID!,
+  dedupe: false,
+});
+```
+
+При включённом `dedupe` сообщения остаются в памяти, пока окно не закончится. Перед остановкой дай App завершить shutdown или вызови `await logger.flush()`, иначе последние строки могут не уйти.
+
+## Собери несколько выходов
+
+Сложи куски выше в один `Logger` и режь по уровням; в проде часто сразу включают `cleanStack`:
+
+```typescript
+// src/services/logger.service.ts
 import { Logger, ConsoleTransport, FileTransport } from '@aomex/logger';
 import { SentryTransport } from '@aomex/logger-sentry-transport';
 import { TelegramTransport } from '@aomex/logger-telegram-transport';
 
-// [!code focus:22]
-export const logger = new Logger({
+export const logger = new Logger({ // [!code focus:21]
   cleanStack: true,
   transports: [
     { transport: new ConsoleTransport(), level: 'info' },
@@ -448,13 +584,16 @@ export const logger = new Logger({
 });
 ```
 
-Можно оставить только файл и отдать пересылку Fluent Bit — приложение остаётся тоньше.
+Можно оставить только файл и отдать его Fluent Bit или похожему сборщику. Если переменной окружения нет, соответствующий выход упадёт при первой записи; локально можно сначала оставить Console + File.
 
 ## Контекст запроса: withBindings
 
-При разборе нужно знать «к какому запросу относится лог»: оберните `next()` в начале Web mount — нижестоящие логи подхватят поля.
+При разборе нужно знать, к какому запросу относится строка: ближе к началу Web mount оберни `next()`, и логи ниже по цепочке сами получат поля. Вложенные вызовы сливаются с внешним слоем; при одинаковом ключе побеждает внутренний. `withBindings` всегда возвращает `Promise`.
+
+**Создай** `src/middleware/bind-request-log.ts`:
 
 ```typescript
+// src/middleware/bind-request-log.ts
 import { middleware } from '@aomex/common';
 import { logger } from '@/services/logger.service';
 
@@ -462,19 +601,26 @@ export const bindRequestLog = middleware.web(async (ctx, next) => {
   const requestId =
     ctx.request.headers['x-request-id']?.toString() || crypto.randomUUID();
 
-  await logger.withBindings(
-    // [!code highlight]
+  await logger.withBindings( // [!code highlight]
     {
       requestId,
       method: ctx.request.method,
       path: ctx.request.pathname,
     },
-    next,
+    async () => {
+      await next();
+    },
   );
 });
 ```
 
+Повесь в `mount` у `src/web.ts`, перед бизнес-маршрутами:
+
 ```typescript
+import { bindRequestLog } from '@/middleware/bind-request-log';
+import { httpAccessLog } from '@aomex/access-log';
+import { routers } from '@aomex/web';
+
 mount: [
   bindRequestLog, // [!code highlight]
   httpAccessLog(),
@@ -482,20 +628,25 @@ mount: [
 ],
 ```
 
-После auth добавьте userId (сливается с внешними bindings; при конфликте побеждает внутренний ключ):
+После аутентификации добавь `userId` (сливается с внешним слоем):
 
 ```typescript
-await logger.withBindings({ userId: ctx.auth.bearer.data.id }, next);
+await logger.withBindings({ userId: ctx.auth.bearer.data.id }, async () => {
+  await next();
+});
 ```
 
-Console / Cron используют тот же `logger`. Перед остановкой или в конце тестов: `await logger.flush()`.
+Чтобы прочитать поля, уже повешенные на текущий запрос (например переслать их в заголовок исходящего HTTP), используй `bindings()`. Без контекста получишь пустой объект; возвращается поверхностная копия, правка не влияет на последующие логи:
 
-::: warning
-withBindings должен оборачивать `await next()` в колбэке; иначе нижестоящие логи могут оказаться вне того же контекста.
-:::
+```typescript
+import { logger } from '@/services/logger.service';
 
-## Связанное
+const current = logger.bindings();
+logger.info(`Текущий requestId=${String(current.requestId ?? '')}`);
+```
 
-- [Слой сервисов](/ru/core/service)
-- [Middleware](/ru/core/middleware)
-- [Access log](/ru/web/middleware/access-log) (одна HTTP-строка с временем; дополняет каналы по уровням)
+После одного запроса в консоли или JSON-логах должен быть виден `requestId`. Console / Cron используют ту же `logger`.
+
+`withBindings` должен обернуть `await next()` внутри колбэка, иначе логи ниже могут оказаться не в том же контексте.
+
+HTTP-тайминг одной строкой — на странице [лог доступа](/ru/web/middleware/access-log), он дополняет уровневые выходы. Рукописный middleware: [middleware](/ru/core/middleware).

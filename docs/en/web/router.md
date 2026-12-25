@@ -4,7 +4,19 @@ outline: deep
 
 # HTTP routes
 
-Split `src/routers` by domain; use `*.router.ts` filenames (same as the scaffold); each file exports one `Router`; register actions with `get` / `post`; mount everything at once on `WebApp` with `routers('./src/routers')`.
+When a URL and an HTTP method come in, the route decides which piece of business code runs. You split files by domain under `src/routers`. File names use `*.router.ts`. Each file exports one `Router`, then you register APIs with `get` / `post`. Finally, in the `mount` of the [Web app entry](/en/web/), you write `routers('./src/routers')`. The framework scans that directory and mounts the exported Routers.
+
+If the server is not up yet, follow [Web app entry](/en/web/) and get `src/web.ts` running first. The entry `mount` must include `routers('./src/routers')`, otherwise newly created route files are not loaded. `@aomex/web` already includes `Router` and `routers`. You do not install another package. Demos on this page use in-memory arrays. Put database access in the [service layer](/en/core/service).
+
+## Write /users and hit it
+
+Open `src/web.ts` and confirm `mount` contains this line (add it if it is missing):
+
+```typescript
+mount: [routers('./src/routers')],
+```
+
+Create `src/routers/user.router.ts`. You must `export const router`, otherwise the directory scan will not treat this as a route.
 
 ```typescript
 // src/routers/user.router.ts
@@ -17,8 +29,7 @@ const users = [
   { id: 2, name: 'Bob' },
 ];
 
-// [!code focus:5]
-router.get('/users', {
+router.get('/users', { // [!code focus:5]
   action: async (ctx) => {
     ctx.send(users);
   },
@@ -31,18 +42,18 @@ router.get('/users/count', {
 });
 ```
 
-Mount on the app:
+`action` is “what this API does”. `ctx.send` writes JSON back to the client. Default HTTP status is **200**.
 
-```typescript
-import { routers, WebApp } from '@aomex/web';
+Scaffold projects use `pnpm start`. A from-scratch project can use `node --import tsx/esm --watch src/web.ts`. Then:
 
-new WebApp({
-  // logger, language, proxyIP …
-  mount: [routers('./src/routers')], // [!code highlight]
-});
+```bash
+curl http://localhost:3000/users
+curl http://localhost:3000/users/count
 ```
 
-For tests or feature flags, pass concrete instances instead of scanning a directory:
+You should see the user array, and `{ "count": 2 }`. If you get 404, check: is the file name `*.router.ts`, did you export `router`, does the entry use `routers('./src/routers')`, has the process restarted.
+
+For tests or feature flags, you can skip the directory scan and pass Router instances to `routers`:
 
 ```typescript
 import { router as userRouter } from '@/routers/user.router.js';
@@ -51,41 +62,64 @@ import { router as postRouter } from '@/routers/post.router.js';
 mount: [routers([userRouter, postRouter])],
 ```
 
-After you mount `query()` / `body()` / `params()` / `response()` on a single route, the action’s `ctx` merges the corresponding field types. **Method-level** mount affects only that endpoint; **router-level** `Router({ mount: [...] })` applies to every method in the file.
+If the directory has files you do not want loaded, write an object with `ignore`:
 
 ```typescript
-// [!code focus:12]
-router.get('/users', {
-  mount: [
-    middleware.web<{ tenant: string }>(async (ctx, next) => {
-      // [!code highlight]
-      ctx.tenant = ctx.request.headers['x-tenant'] as string;
-      await next();
-    }),
-  ],
-  action: (ctx) => {
-    ctx.tenant;
-  },
-});
+mount: [
+  routers({
+    pattern: ['./src/routers'],
+    ignore: ['**/*.test.ts'],
+  }),
+],
+```
 
-router.get('/users/:id', {
-  action: (ctx) => {
-    ctx.tenant; // not on type
+By default, files that start with `.` are not scanned. To mount those files too, set `dot` to `true`:
+
+```typescript
+mount: [
+  routers({
+    pattern: ['./src/routers'],
+    dot: true,
+  }),
+],
+```
+
+If the file lives outside `src/routers`, or the export name is not a `router` instance, the scan skips it and the request is 404.
+
+## Mount validation only on this API
+
+**mount** means “middleware that runs before the action”. Mount on a single route only affects that API. For example, first turn the id in the path into a number, then look up the user. query / body / params / response all mount here. After you mount them, ctx in the action gains the matching fields.
+
+```typescript
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { params, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/users/:id', { // [!code focus:6]
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    ctx.send({ id: ctx.params.id });
   },
 });
 ```
 
-## prefix
+Hitting `/users/1`, `ctx.params.id` is already a number. Hitting `/users/ab` gets **422** during validation and never enters the action. Path parameter details: [Path parameters](/en/web/params).
 
-`Router({ prefix })` prepends a fixed segment to **every** path registered in the file, so you do not repeat `/users` on each `router.get`. When switching API versions (`/v1` → `/v2`) or splitting URLs by domain, change the constructor once.
+Another route in the same file that does not mount this piece cannot see the fields you just attached.
+
+## Add a prefix to a whole group of paths
+
+`Router({ prefix })` adds a fixed prefix to **every** path in this file, so you do not write `/users` on every `router.get`. Later, if you switch from `/v1` to `/v2`, you only change the constructor argument.
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' }); // [!code highlight]
 
-// [!code focus:5]
 router.get('/', {
   action: async (ctx) => {
     ctx.send([]);
@@ -100,9 +134,11 @@ router.get('/:id', {
 });
 ```
 
-Final path = prefix + uri at registration time (extra slashes are normalized). When debugging 404s, do not look only at `router.get('/:id')`—build the full path with prefix first.
+The final path = prefix + the path you registered (extra slashes collapse into one). The two routes above are actually `/users` and `/users/:id`. When debugging a 404, do not look only at `router.get('/:id')`. Join the prefix into the full path first.
 
-For OpenAPI grouping by domain and marking deprecated endpoints, set `docs` on **Router construction** and on **individual routes** (router-level tags / `deprecated` merge into each operation):
+## Grouping for the docs
+
+When OpenAPI groups by domain, or you mark an API as deprecated, write `docs` on the **Router constructor** and on the **single route**. `tags` / `deprecated` on the Router merge into every API in that file.
 
 ```typescript
 export const router = new Router({
@@ -118,67 +154,78 @@ router.get('/legacy-list', {
 });
 ```
 
-Per-route `docs.summary` overrides the default title in the same tag group; see [Tags](/en/openapi/tags).
+`docs.summary` on a single route overrides the group default title. If an API should not appear in the docs, write `docs: { showInOpenapi: false }`. Grouping details: [Tags](/en/openapi/tags). How to generate the whole document: [Generate OpenAPI](/en/openapi/).
 
-## Router-level mount
+## Share login and pagination across a group of APIs
 
-Router-level `Router({ mount: [...] })` attaches middleware to every method in the file: use it when the whole group needs login, audit logging, or a shared default `query()`—easier than repeating mount on each `router.get`.
+`Router({ mount: [...] })` mounts middleware on **every method in this file**. Use this when the whole group needs login, audit, or a shared pagination default. You do not repeat it on every `router.get`.
 
-When every route in the file needs auth, audit, or shared pagination defaults, write it once in `Router({ mount })`:
+The request walks router-level mount first, then per-route mount, then the action.
 
 ```typescript
+// src/routers/admin.router.ts
 import { rule } from '@aomex/common';
 import { query, Router } from '@aomex/web';
+import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
   prefix: '/admin',
-  mount: [ // [!code focus:4]
+  mount: [ // [!code focus:7]
     auth.authenticate('bearer'),
-    query({ page: rule.int().min(1).default(1), pageSize: rule.int().min(1).max(100).default(20) }),
+    query({
+      page: rule.int().min(1).default(1),
+      pageSize: rule.int().min(1).max(100).default(20),
+    }),
   ],
 });
 
 router.get('/users', {
   action: async (ctx) => {
     const { page, pageSize } = ctx.query;
-    ctx.send(await listUsers(page, pageSize));
+    ctx.send({ page, pageSize, items: [] });
   },
 });
 ```
 
-Every action in this file gets `ctx.query.page` / `ctx.query.pageSize` (already `number`). For a different pagination shape on one route, override or stack method-level mount.
+The `auth` above assumes you already set up Bearer as on [Authentication](/en/web/auth/). If you have not built login yet, drop the `auth.authenticate('bearer')` line and keep only `query(...)`. You can still verify pagination: open `/admin/users?page=2`, and `page` in the response is `2`.
 
-Router-level mount applies to **all** methods in the file—do not mix public and authenticated routes in one Router; split files or use method-level mount / skip.
+Every route action in this file carries `ctx.query.page` / `ctx.query.pageSize` (already numbers). If one route needs a different pagination shape, mount another query on that method.
 
-## Per-route mount, docs, disabled
+::: warning
+Router-level mount applies to **every** method in this file. Do not put public APIs and login-required APIs in the same Router—move public APIs to another file, or switch to method-level mount.
+:::
 
-**Method-level mount** applies only to this route: input validation (`query` / `body` / `params` / `response`), per-route auth, and so on. When stacked with router-level mount, router-level runs first, then method-level.
+## Turn unfinished APIs off with an env var
 
-**disabled** means the route is **not registered** at runtime (no match, action never runs). Common for env vars or feature flags on unfinished endpoints—safer than leaving a 501 in production.
+When **disabled** is `true`, this route **is not registered** (it will not match, and the action will not run). Turning unfinished APIs off with an env var is more reliable than leaving a half-finished implementation in production. The default is `false`.
 
-**docs** describes this route in OpenAPI (for example `summary`). `Router({ docs: { tags } })` handles grouping; per-route `docs` can override title and description and is scanned into the contract together with [response()](/en/web/response).
+**docs** is this route’s description in OpenAPI, for example `summary`.
+
+Paste the whole block into `src/routers/user.router.ts`:
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { query, response, Router } from '@aomex/web';
 
-// [!code focus:11]
-router.get('/users', {
-  disabled: process.env['FEATURE_USERS'] !== '1', // [!code highlight]
+export const router = new Router();
+
+router.get('/users', { // [!code focus:11]
+  disabled: process.env['FEATURE_USERS'] !== '1',
   mount: [
     query({ page: rule.int().min(1).default(1) }),
     response({ statusCode: 200, content: rule.array({ id: rule.int() }) }),
   ],
-  docs: { summary: 'User list' }, // [!code highlight]
+  docs: { summary: 'User list' },
   action: async (ctx) => {
     ctx.send([]);
   },
 });
 ```
 
-OpenAPI metadata: [Generate OpenAPI](/en/openapi/) · [Tags](/en/openapi/tags).
+Set the env var `FEATURE_USERS` to `1` before start, and `/users` exists. If you leave it unset or set another value, the request is 404. How to write `response()`: [Response constraints](/en/web/response).
 
-Single path parameter:
+Path parameters can mount on the same route:
 
 ```typescript
 router.get('/users/:id', {
@@ -189,30 +236,30 @@ router.get('/users/:id', {
 });
 ```
 
-Without `params()` on path params, `ctx.request.params` are all strings—easy to mix up `"1"` and `1` in business logic.
+Without params(), values on the path are strings. `"1"` and `1` are easy to mix up in business checks.
 
 ## HTTP methods
 
-Each `router.<method>(uri, { ... })` binds one HTTP verb; registration order does not affect matching; static segments and literal paths still beat `:param`.
+Each `router.<method>(path, { ... })` binds one HTTP verb. Registration order does not affect matching. A static path such as `/users/count` still wins over a parameterized path such as `/users/:id`.
 
 | Method | Notes |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `get` | `GET`; **HEAD** shares the same match as the paired `GET` |
-| `query` | HTTP **QUERY** ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): safe, idempotent query with a request body; ordinary reads still use `get` |
-| `post` / `put` / `patch` / `delete` | Matching verbs |
-| `all` | All verbs above |
-| `customize` | Your own verb array |
+| --- | --- |
+| `get` | `GET`. When a browser or client sends **HEAD**, it uses the same GET route |
+| `query` | HTTP **QUERY** ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): a safe, idempotent query with a request body. Ordinary reads still use `get` |
+| `post` / `put` / `patch` / `delete` | POST / PUT / PATCH / DELETE |
+| `all` | Every verb the framework supports |
+| `customize` | You list the verbs to accept |
 
-When filters are complex, conditions belong in the body, and you still want read-only retryable semantics, use `router.query`—do not cram everything into a GET query string or fake a query with POST:
+When complex filters belong in the body and you still want “read-only, retryable”, use `router.query`. Do not stuff a long condition into a GET query string, and do not fake a query with POST. This is not the same as the URL [query string](/en/web/query) (`query()` middleware).
 
 ```typescript
+// src/routers/search.router.ts
 import { rule } from '@aomex/common';
 import { body, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.query('/search', {
-  // [!code focus:14]
+router.query('/search', { // [!code focus:12]
   mount: [
     body({
       keyword: rule.string(),
@@ -221,25 +268,35 @@ router.query('/search', {
   ],
   action: async (ctx) => {
     const { keyword, limit } = ctx.body;
-    ctx.send({ items: await search(keyword, limit) });
+    ctx.send({ keyword, limit, items: [] });
   },
 });
 ```
 
-QUERY requests **must** include `Content-Type` (RFC requirement) or the framework returns **400** immediately; with `body()` mounted, JSON / form parsing works as usual. This is not the same as URL [query string](/en/web/query) (`query()` middleware).
+A QUERY request **must** include `Content-Type`, otherwise it is **400** immediately. Check:
 
-`customize` accepts multiple verbs on one path (GET validation, POST acknowledgement, etc.)—registering standard `get` / `post` separately creates two routes and is harder to maintain. Common for third-party webhooks and health checks that also accept probes:
+```bash
+curl -X QUERY http://localhost:3000/search \
+  -H 'Content-Type: application/json' \
+  -d '{"keyword":"ada"}'
+
+curl -i -X QUERY http://localhost:3000/search \
+  -d '{"keyword":"ada"}'
+```
+
+The first should be 200, with `keyword` `ada` and `limit` `10` in the JSON. The second has no `Content-Type` and should be **400**.
+
+`customize` lets the same path accept several verbs (for example GET to verify, POST to receive a callback). Writing `get` and `post` separately becomes two routes and is harder to maintain. Third-party webhooks, and health checks that also probe, often use it:
 
 ```typescript
 router.customize(['GET', 'POST'], '/webhook', {
-  // [!code highlight]
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
 });
 ```
 
-`all` accepts **every** verb the framework supports (including `GET` / `HEAD` / `QUERY` / `POST` / `PUT` / `PATCH` / `DELETE`)—one mount / action on one path without registering each verb:
+`all` accepts every verb the framework supports (`GET` / `HEAD` / `QUERY` / `POST` / `PUT` / `PATCH` / `DELETE`). When the same path shares the same mount / action, you do not register each verb:
 
 ```typescript
 router.all('/health', {
@@ -249,15 +306,15 @@ router.all('/health', {
 });
 ```
 
-## Path patterns (rou3)
+## Path patterns (rou3) {#path-patterns-rou3}
 
-`router.get` / `post` / … `uri` values are matched with **[rou3](https://www.npmjs.com/package/rou3)** (URLPattern-style). Day to day you need: **static segments, `:name`, optional `?`, multi-segment `+` / `*`, in-segment regex**. Invalid templates throw at **registration** with `rou3: …`, not on the first request.
+Paths on `router.get` / `post` and similar methods match with **[rou3](https://www.npmjs.com/package/rou3)**. Day to day these are enough: a static segment, a `:name` placeholder, an optional `?`, `+` / `*` that consume several segments, and a regex on one segment. If a path is invalid, it **errors at route registration** (the message starts with `rou3:`), not on the first request.
 
-Named parameter keys are the field names in `ctx.request.params` / `params()`. Mount [params()](/en/web/params) for type and range checks; without it everything stays a string.
+The placeholder name is the field name in later `ctx.request.params` and [params()](/en/web/params). Mount params() for type and range checks. Without it, those values are strings.
 
-### Static segments and named parameters
+### Static paths and named parameters
 
-Fix literal path segments first, then add `:name` where you need a value. **Literal segments beat parameters**, so `/users/count` is not swallowed by `/users/:id`—do not rely on registration order to save you.
+Write static paths first, then add `:name` on the segment that needs a value. **A static segment wins over a parameter**, so `/users/count` is not stolen by `/users/:id`.
 
 ```typescript
 router.get('/users', {
@@ -266,7 +323,7 @@ router.get('/users', {
   },
 });
 
-router.get('/users/:id', { // [!code focus:7]
+router.get('/users/:id', { // [!code focus:6]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -274,11 +331,10 @@ router.get('/users/:id', { // [!code focus:7]
 });
 ```
 
-Put multiple placeholders on one path; key names must align with `params({ ... })`:
+A path can have several placeholders. Keep the keys aligned with `params({ ... })`. Append this route to the route file (add the `params` import first):
 
 ```typescript
 router.get('/users/:userId/posts/:postId', {
-  // [!code focus:6]
   mount: [
     params({
       userId: rule.int().min(1),
@@ -292,14 +348,21 @@ router.get('/users/:userId/posts/:postId', {
 });
 ```
 
-A trailing `/` on the request path usually still matches (`/users/2/posts/5678/` equals the path without it). Parameter values are passed through `decodeURIComponent`; failed decode keeps the original string. Static segments match `URL.pathname` **literally**: `/%61dmin` does not match `/admin`, and `/a%2Fb` is not treated as `/a/b`.
+```bash
+curl http://localhost:3000/users/1/posts/9
+curl -i http://localhost:3000/users/ab/posts/9
+```
+
+The first request has both fields as numbers. The second is **422**.
+
+An extra `/` at the end usually still matches (`/users/2/posts/5678/` is the same as without the trailing slash). Parameter values are URL-decoded. If decoding fails, the original string is kept. Static segments match the path **as written** in the URL: encoding `admin` as `/%61dmin` does not match `/admin`.
 
 ### Optional segment `:name?`
 
-When you want one action for both detail and list—or “with id fetch one, without id list all”—append `?` after the parameter:
+When “with an id, look up one; without it, list all”, add `?` after the parameter:
 
 ```typescript
-router.get('/users/:id?', { // [!code focus:8]
+router.get('/users/:id?', {
   mount: [params({ id: rule.int().min(1).optional() })],
   action: async (ctx) => {
     if (ctx.params.id == null) {
@@ -311,19 +374,19 @@ router.get('/users/:id?', { // [!code focus:8]
 });
 ```
 
-`/users` → no `id`; `/users/42` → `id: '42'` (becomes `number` after validation); `/users/42/extra` → **404** (optional consumes only **this one** segment, not the rest of the path).
+Replace `listUsers` / `findUser` with your own query functions. `/users` has no `id`. `/users/42` has an id. `/users/42/extra` is **404** (optional only means “this segment may be missing”; it does not swallow later path). The matching field in the schema must be `.optional()`, otherwise a valid request without that segment becomes 422 during validation.
 
 ### Multi-segment wildcards `:name+` / `:name*`
 
-To consume “everything after this point” (object-storage keys, nested document paths), use modifiers—**prefer the named form** so values flow into `params()`:
+To catch “the rest of the path” (object-storage keys, nested document paths), use these forms. **Prefer the named form**, so you can hand them to params():
 
-| Pattern | Matches | `ctx.request.params` |
-| --------------- | ---------------------------- | ------------------------- |
-| `/files/:path+` | At least one segment: `/files/a/b` | `{ path: 'a/b' }` |
-| `/files/:path*` | Zero or more: `/files`, `/files/a/b` | `{}` or `{ path: 'a/b' }` |
+| Pattern | Matches | Parameter that is captured |
+| --- | --- | --- |
+| `/files/:path+` | At least one segment, such as `/files/a/b` | `{ path: 'a/b' }` |
+| `/files/:path*` | Zero or more segments, such as `/files`, `/files/a/b` | Missing key, or `{ path: 'a/b' }` |
 
 ```typescript
-router.get('/files/:path+', { // [!code focus:6]
+router.get('/files/:path+', {
   mount: [params({ path: rule.string() })],
   action: async (ctx) => {
     ctx.send({ path: ctx.params.path });
@@ -331,16 +394,21 @@ router.get('/files/:path+', { // [!code focus:6]
 });
 ```
 
-`/files` is **404** for `:path+`; for “the directory itself should match” use `:path*` and mark the field `optional()` in the schema.
+```bash
+curl http://localhost:3000/files/a/b
+curl -i http://localhost:3000/files
+```
 
-Anonymous `*` / `**` can match multiple segments too, but parameter keys are `"0"` / `"_"`, which do not line up with `params({ path: … })`—prefer `:name+` / `:name*` in application routes. Full syntax: [rou3 docs](https://www.npmjs.com/package/rou3).
+The first `path` is `a/b`. `/files` against `:path+` is **404**. If “the directory itself should also match”, switch to `:path*`, and mark the field `optional()` in the schema.
 
-### In-segment regex constraints
+Writing only `*` / `**` can also match several segments, but the parameter name will not line up with `params({ path: ... })`. Business routes should use `:name+` / `:name*`. Fuller syntax: [rou3 docs](https://www.npmjs.com/package/rou3).
 
-When only one segment should be digits, a file extension, and so on, put the constraint in parentheses. In JavaScript strings, **double** backslashes:
+### Add a regex to one segment
+
+When you only want a segment to be digits, or to carry a certain extension, write the constraint in parentheses. In a JavaScript string, backslashes must be written twice:
 
 ```typescript
-router.get('/users/:id(\\d+)', { // [!code focus:5]
+router.get('/users/:id(\\d+)', {
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -348,45 +416,48 @@ router.get('/users/:id(\\d+)', { // [!code focus:5]
 });
 ```
 
-`/users/12` matches; `/users/ab` → **404** (never reaches the action, so no params **422**). Regex only decides route match; business rules (`min(1)`, UUID shape) still belong in `params()`.
+```bash
+curl http://localhost:3000/users/12
+curl -i http://localhost:3000/users/ab
+```
 
-You can split multiple named parameters in one segment—for example file name and extension—**the last parameter eats the remainder** (including inner `.`):
+`/users/12` can enter this route. `/users/ab` is **404** (it never matched, so there is no params 422). The regex only decides “can this route match”. Business ranges such as `min(1)` and UUID still go to params().
+
+One segment can also split into several names, for example file name and extension. **The last parameter consumes the rest** (including the `.` in the middle):
 
 ```typescript
 router.get('/:file.:ext', {
-  // [!code focus:5]
   action: async (ctx) => {
     ctx.send(ctx.request.params);
-    // /foo.json.html → { file: 'foo', ext: 'json.html' }
   },
 });
 ```
 
-`/foo` and `/foo.` do not match. OpenAPI generation normalizes `:id`, `:path+`, `:id(\\d+)`, and similar to `{id}` / `{path}` path parameters; see [Generate OpenAPI](/en/openapi/).
+Hitting `/foo.json.html`, you see `{ "file": "foo", "ext": "json.html" }`. `/foo` and `/foo.` do not match. When OpenAPI is generated, `:id`, `:path+`, `:id(\\d+)` become path parameters such as `{id}` / `{path}`. See [Generate OpenAPI](/en/openapi/).
 
-### Multiple paths sharing one action
+### Several paths share one handler
 
-`uri` can be a **string array**: aliases or old and new URLs side by side share the same mount / action.
+A path can be a **string array**: when old and new URLs coexist, or aliases coexist, the same mount / action hangs on several paths.
 
 ```typescript
 router.get(['/users', '/user'], {
-  // [!code highlight]
   action: async (ctx) => {
     ctx.send(users);
   },
 });
 ```
 
-An empty array `[]` registers no routes; with `disabled: true` the whole group is skipped.
+An empty array `[]` registers no routes. When `disabled: true`, none of the group is mounted.
 
-### Registration-time validation and debugging
+### How to debug a 404
 
-Illegal templates such as `/:` or unclosed parentheses in a segment throw when the route is constructed (messages start with `rou3:`). When debugging 404s, build the full path with `prefix`, check whether a more specific static segment won, or whether an anonymous `*` wildcard makes `params()` keys misalign.
+Illegal templates such as `/:` or parentheses that do not close in the same segment throw when routes load at startup. When a request is 404, check in this order:
 
-When glob-scanning a directory, keep only Router exports—extra files make “why was this not registered?” harder to debug.
+1. Did you join `prefix` to get the full path.
+2. Did a more specific static path steal the match.
+3. Did you write a nameless `*`, so params() keys do not line up.
+4. Was the file scanned by `routers('./src/routers')`.
 
-## Next steps
+When you scan a directory, keep Router files there if you can. Extra files in the directory make it harder to see why a route was not mounted.
 
-- [Web app entry](/en/web/): `WebApp` and site-wide mount
-- [Query string](/en/web/query): GET filters and pagination
-- [Path params](/en/web/params), [Request body](/en/web/body)
+List filters and pagination usually live in the parameters after `?` in the URL. See [Query string](/en/web/query).

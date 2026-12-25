@@ -4,63 +4,94 @@ outline: deep
 
 # 自定义鉴权策略
 
-[Bearer](/zh/web/auth/auth-bearer-strategy)、[API Key](/zh/web/auth/auth-api-key-strategy)、[JWT](/zh/web/auth/auth-jwt-strategy)、[Session](/zh/web/auth/auth-session-strategy) 已经覆盖常见取证方式。到本页动手，通常是套不上现成策略，但仍希望：
+[Bearer](/zh/web/auth/auth-bearer-strategy)、[API Key](/zh/web/auth/auth-api-key-strategy)、[JWT](/zh/web/auth/auth-jwt-strategy)、[Session](/zh/web/auth/auth-session-strategy) 已经覆盖常见取证方式：从 `Authorization` 头、Cookie、`x-api-key` 里拿出凭证。本页是给**第一次自己写策略**的人：网关已经帮你验过身份、只往请求里塞了一个自定义头；或设备证书、自研签名等，现成策略读不到。
 
-- 统一走 `auth.authenticate` / `authorize`  
-- 未登录 **401**、无权限 **403**  
-- 业务里用 `ctx.auth.策略名.data`  
-- OpenAPI 里有对应的 security  
+你仍然希望走同一套约定：
 
-典型场景：网关注入的自定义头、mTLS 摘下的身份、自研签名。Cookie Session 请直接用 [Session 策略](/zh/web/auth/auth-session-strategy)，不必在本页重写。若只是往 `ctx` 挂 user、不在乎 Auth 约定，普通中间件也能跑——但 security 与未登录分支要自己兜全。
+- 路由上挂 `auth.authenticate` / `authorize`
+- 没认出身份时 **401**，认出了但权限不够时 **403**
+- 业务里用 `ctx.auth.策略名` 读身份
+- 生成 OpenAPI 时能带上 security 和 401
 
-下面用 **网关头**（如 `x-user-id`）从头做到挂上路由。
+Cookie 会话请直接用 [Session 策略](/zh/web/auth/auth-session-strategy)，不要在本页重写。若只是往 `ctx` 上挂一个 `user`、也不在乎 401 / OpenAPI，普通 [中间件](/zh/core/middleware) 也能跑，但未登录分支和文档要你自己写全。`authenticate` / `authorize` 的挂法见 [身份认证](/zh/web/auth/)。JWT 只是换了非对称密钥或要轮换旧密钥时，继续用 JWT 策略即可，不必自定义，见文末。
 
-## 第一步：想清楚「身份长什么样」
+项目要已经能 `pnpm start`。从下面开始写策略、挂路由，本机就能：不带 `x-user-id` 访问得到 **401**；带上头但角色不够得到 **403**；头和角色都对时，`/admin/dashboard` 返回 JSON。
 
-先定成功取证后要塞进 `ctx.auth` 的数据，例如 `{ userId: number }`。这会成为策略类的第一个泛型参数，也是 `ctx.auth.gateway.data` 的类型。
+## 装上主包
 
-第二个泛型是 `authorize` 的参数列表，例如角色名：`[string]` → 之后写 `.authorize('admin')`。
+自定义策略用的是主包里的 `Strategy` 和 `AuthError`，不用另装 JWT 包。在**项目根目录**执行：
 
-## 第二步：实现 authenticate（取证）
+```bash
+pnpm add @aomex/auth
+```
 
-从请求里拿出凭证；没有 / 无效就按约定返回，**不要抛未捕获异常**（否则容易变成 500，客户端以为服务挂了）。
+## 先定认出来之后的身份形状
+
+先定成功取证后要塞进 `ctx.auth` 的数据。本页例子是网关把头 `x-user-id` 设成数字，你希望业务读到 `{ userId: number }`。
+
+自定义策略里，`authenticate` **返回什么，`ctx.auth.策略名` 就是什么**。返回 `{ userId: 1 }` 时，业务写 `ctx.auth.gateway.userId`。这和 Bearer 的 `{ token, data }`、Session 的 `{ sessionId, data }` 不一样——那两套是现成策略自己包好的形状，你不用再包一层 `data`。
+
+第二个类型参数是 `authorize` 会收到的额外参数列表。例如角色名写成 `[string]`，之后就可以 `.authorize('admin')`。
+
+## 新建策略文件
+
+新建 `src/auth/gateway.strategy.ts`。你要继承 `Strategy`，并实现两个方法：
+
+- `authenticate(ctx)`：从当前请求取出凭证，换成身份。没有或无效时返回 `false`，或返回 / 抛出 `AuthError`。
+- `authorize(identity, ...参数)`：第一个参数就是刚才 `authenticate` 成功时返回的那个身份，后面才是路由上 `authorize('admin')` 传入的值。
+
+不要在这里抛普通 `Error` 来表示「没登录」：那会变成 **500**，客户端以为服务挂了。未登录用 `false` 或 `AuthError`。
 
 ```typescript
 // src/auth/gateway.strategy.ts
 import { Strategy, AuthError } from '@aomex/auth';
 import type { WebContext } from '@aomex/web';
 
-export class GatewayStrategy extends Strategy<{ userId: number }, [string]> {
+async function userHasRole(userId: number, role: string) {
+  // 演示：用户 1 是 admin，其它人不是。生产请查库。
+  return userId === 1 && role === 'admin';
+}
+
+export class GatewayStrategy extends Strategy<{ userId: number }, [string]> { // [!code focus:18]
   protected async authenticate(ctx: WebContext) {
-    const raw = ctx.request.get('x-user-id'); // [!code highlight]
+    const header = ctx.request.headers['x-user-id'];
+    const raw = Array.isArray(header) ? header[0] : header;
     if (!raw) {
-      return false; // → 401 未登录
+      return false;
     }
     const userId = Number(raw);
     if (!Number.isFinite(userId) || userId <= 0) {
-      return new AuthError('invalid gateway user'); // → 401，带消息
+      return new AuthError('网关用户无效');
     }
-    return { userId }; // → 写入 ctx.auth
+    return { userId };
   }
 
-  protected async authorize(role: string) {
-    const identity = this.getIdentity();
+  protected async authorize(identity: { userId: number }, role: string) {
     return userHasRole(identity.userId, role);
   }
 }
 ```
 
-`authenticate` 返回值约定：
+返回值怎么对应到 HTTP：
 
-| 返回值 | 行为 |
+| `authenticate` 返回 | 结果 |
 | --- | --- |
-| 身份对象 | 写入 `ctx.auth`，继续下游 |
+| 身份对象 | 写入 `ctx.auth`，继续往后走 |
 | `false` | 未登录 → **401** |
-| `AuthError` | 带消息的认证失败 → **401** |
+| `AuthError`（返回或抛出） | 带文案的认证失败 → **401** |
 
-`authorize` 返回假或 `AuthError` → **403**。`authorize` 里通过 `this.getIdentity()` 拿当前身份（即 authenticate 成功时的那个对象）。
+| `authorize` 返回 | 结果 |
+| --- | --- |
+| `true` | 放行 |
+| `false` 或 `AuthError` | **403** |
 
-## 第三步：交给 Auth，键名即策略名
+现成策略的 `onAuthorize` 里可以用 `this.getIdentity()`。自定义策略请直接用 `authorize` 的第一个参数，不要假设基类上有 `getIdentity`。
+
+`ctx.request.headers['x-user-id']` 用来读请求头。没有这个头时按未登录处理。本页假定前面的网关已经保证这个头不能被外网伪造；若 API 直接暴露在公网，任何人都能自己加这个头，不能当登录用。
+
+## 交给 Auth，键名就是策略名
+
+新建 `src/auth/index.ts`（若项目里已有 `src/auth.ts`，把 `gateway` 并进同一个 `strategies` 即可，并改下面路由的 import 路径）：
 
 ```typescript
 // src/auth/index.ts
@@ -74,54 +105,77 @@ export const auth = new Auth({
 });
 ```
 
-这里的键名 `gateway` 决定三件事：
+键名 `gateway` 决定三件事，三处必须写成同一个词：
 
-1. `auth.authenticate('gateway')`  
-2. `ctx.auth.gateway`  
-3. `ctx.auth.gateway.data` 的形状（来自策略泛型）
+1. `auth.authenticate('gateway')`
+2. `ctx.auth.gateway`
+3. OpenAPI 里你稍后要挂上的方案（名字可以另取，但要和取证方式对得上）
 
-## 第四步：挂到路由上试
+## 挂到管理端路由上
 
-公开接口和要鉴权的接口**拆开 Router**（或给鉴权链 `.skip`，见 [中间件](/zh/core/middleware)），别挤在同一组里靠感觉绕过。
+新建 `src/routers/admin.router.ts`。`/admin/dashboard` 要求已识别用户且角色为 `admin`。健康检查之类公开接口不要放进这个 Router。
 
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
-import { auth } from '@/auth';
+import { auth } from '@/auth/index';
 
 export const router = new Router({
   prefix: '/admin',
-  mount: [auth.authenticate('gateway')], // 本组都要登录
+  mount: [auth.authenticate('gateway')],
 });
 
-router.get('/dashboard', {
-  mount: [auth.authenticate('gateway').authorize('admin')], // [!code highlight]
+router.get('/dashboard', { // [!code focus:6]
+  mount: [auth.authenticate('gateway').authorize('admin')],
   action: async (ctx) => {
-    const userId = ctx.auth.gateway.data.userId;
+    const userId = ctx.auth.gateway.userId;
     ctx.send({ userId });
   },
 });
 ```
 
-也可以只在单条路由的 `mount` 上挂 `authenticate`，不必 Router 级。链式 `.authorize('admin')` 不改变 `data` 类型；失败由框架回 403，action 里一般不必再判一次角色（更细的业务权限另说）。
+Router 上已经挂了 `authenticate('gateway')`，单条路由再链式写一次是为了同时卡角色。也可以拆成先认证、再 `auth.authorize('gateway', 'admin')`。只挂 `authorize`、不先认证，运行时不会帮你兜底。
 
-用手测验证：
+`ctx.auth.gateway.userId` 这时已经是 number。角色不够时框架直接 403，action 里不必再判一次 `admin`（更细的业务权限另说）。
 
-1. 无 `x-user-id` → **401**  
-2. 有头、角色不够 → **403**  
-3. 通过 → action 里 `userId` 有补全  
+确认 `src/web.ts` 已挂 `routers('./src/routers')`。
 
-## 第五步：补 OpenAPI security
+## 用 curl 看 401、403 和 200
 
-自写策略默认只会带上 401 响应（基类 `openapi()`）。若不声明 security scheme，Swagger「Authorize」对不上你的自定义头，前端按 Bearer 生成客户端会一直 401。
+```bash
+pnpm start
+```
 
-在策略里覆盖 `openapi()`（字段以类型提示为准，对照 Bearer 插件即可）：
+三种结果各打一次：
+
+```bash
+# 1. 没有头 → 401
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/admin/dashboard
+
+# 2. 有头，但用户 2 不是 admin → 403
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/admin/dashboard \
+  -H 'x-user-id: 2'
+
+# 3. 用户 1 且是 admin → 200
+curl -s http://localhost:3000/admin/dashboard \
+  -H 'x-user-id: 1'
+```
+
+第 3 步成功时正文是 `{ "userId": 1 }`。把头写成 `abc` 或 `0` 会走 `AuthError`，**401**，正文类似 `网关用户无效`。没挂 [错误格式](/zh/web/errors) 时，普通 401 / 403 的正文常常是 `Unauthorized` / `Forbidden`。
+
+若第 1 步得到的是 404，先检查路由文件是否被扫到、前缀是否写成了 `/admin`。
+
+## 补上 OpenAPI 的 security
+
+自写策略默认只会给挂了认证的操作加上 **401** 响应说明。若不声明 security scheme，Swagger 上的 Authorize 对不上你的自定义头，按 Bearer 生成的客户端会一直 401。
+
+在 `src/auth/gateway.strategy.ts` 的 `GatewayStrategy` 类里覆盖 `openapi()`。先留下基类已经写好的 401 说明，再补 security。`import type { OpenApiInjector }` 加到文件顶部。字段以编辑器类型提示为准：
 
 ```typescript
-import type { OpenApiInjector } from '@aomex/web';
-
 protected override openapi(): OpenApiInjector {
+  const base = super.openapi();
   return {
-    ...super.openapi(),
+    ...base,
     onDocument(document) {
       document.components ||= {};
       document.components.securitySchemes ||= {};
@@ -131,7 +185,8 @@ protected override openapi(): OpenApiInjector {
         name: 'x-user-id',
       };
     },
-    onMethod(methodItem) {
+    onMethod(methodItem, opts) {
+      base.onMethod?.(methodItem, opts);
       methodItem.security ||= [];
       methodItem.security.push({ gatewayUser: [] });
     },
@@ -139,41 +194,35 @@ protected override openapi(): OpenApiInjector {
 }
 ```
 
-重新生成 OpenAPI 后，检查该操作的 security 与 401 描述是否出现。
+按 [生成OpenAPI](/zh/openapi/) 重新生成后，打开该操作：应能看到 `gatewayUser`，以及 401（若路由还挂了 `authorize`，还会有 403）。
 
-::: warning
-取证方式（头名、Cookie 名）必须和 security 描述一致，否则联调会反复 401。
-:::
+文档里写的头名必须和 `authenticate` 里读取的一致。一边读 `x-user-id`、一边在 security 里写成 `Authorization`，联调时会反复 401。
 
-## 何时不该自写
+## 什么时候继续用现成策略
 
 | 场景 | 做法 |
 | --- | --- |
-| 标准 Bearer / JWT / API Key / Session | 用插件策略 |
-| 网关头、mTLS、自研签名 | 自定义 `Strategy`（本页） |
-| 健康检查、静态页 | 拆 Router 或 `.skip`，见 [中间件](/zh/core/middleware) |
+| 标准 Bearer / JWT / API Key / Session | 用现成策略 |
+| 网关头、mTLS 摘下来的身份、自研签名 | 自定义 `Strategy`（本页） |
+| 健康检查、静态页 | 另开不鉴权的 Router，或中间件 `.skip`，见 [中间件](/zh/core/middleware) |
 
-## JWT 非对称与密钥轮换（仍用插件）
+## JWT 换密钥时仍用现成策略
 
-自定义策略解决的是「取证方式」；JWT 算法 / 轮换仍优先配 [JWT 策略](/zh/web/auth/auth-jwt-strategy)，不必重写一套：
+自定义策略解决的是「凭证从哪来、长什么样」。JWT 换成 RS256、或更换密钥后仍要认一段旧票，继续配 [JWT 策略](/zh/web/auth/auth-jwt-strategy)，不必重写验签：
 
 ```typescript
+import { readFileSync } from 'node:fs';
 import { AuthJwtStrategy } from '@aomex/auth-jwt-strategy';
-import fs from 'node:fs';
 
-new AuthJwtStrategy({
-  publicKey: fs.readFileSync('public.pem'),
-  privateKey: fs.readFileSync('private.pem'),
-  verifyOptions: { algorithms: ['RS256'] }, // [!code highlight]
-  legacySecretOrPublicKey: [oldSecret],
-  onVerified: (payload) => {
-    return payload;
+new AuthJwtStrategy({ // [!code focus:9]
+  publicKey: readFileSync('public.pem'),
+  privateKey: readFileSync('private.pem'),
+  verifyOptions: { algorithms: ['RS256'] },
+  legacySecretOrPublicKey: [oldPublicKey],
+  onVerified: (payload: { sub: string }) => {
+    return { userId: String(payload.sub) };
   },
 });
 ```
 
-## 相关
-
-- 统一入口与现成策略：[身份认证](/zh/web/auth/)
-- Cookie Session：[Session 策略](/zh/web/auth/auth-session-strategy)
-- 401 / 403 JSON：[错误格式](/zh/web/errors)
+签发时同样带上 `{ algorithm: 'RS256' }`。完整步骤（含 curl）见 JWT 专页。401 / 403 要收成 JSON 时，见 [错误格式](/zh/web/errors)。

@@ -4,28 +4,47 @@ outline: deep
 
 # rule.date()
 
-入力を **Date** にまとめる：予約時刻、誕生日、レポート期間、イベントタイムスタンプ。
+予約時刻、誕生日、レポートの起止、計測のタイムスタンプは、業務では文字列ではなく JavaScript の `Date` が欲しいことがふつうです。`rule.date()` が通ると `Date` オブジェクトが得られます。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+既定で受け入れるのは、すでに `Date` の値、ISO の時刻文字列、およびよくあるタイムスタンプ（10 桁の秒、13 桁のミリ秒、小数付きの秒）です。パースに失敗する、または min / max の外にあると、[リクエストボディ](/ja/web/body) に載せたあとふつう **422** です。
+
+`rule.dateTime()` は非推奨です。`rule.date()` に切り替えてください。任意 / 既定値は [共通チェーン](../chain)。独自形式の token は [Luxon のフォーマット表](https://moment.github.io/luxon/#/formatting?id=table-of-tokens) を見てください。
+
+過去の時刻は予約できない例を、`src/schemas/booking.schema.ts` に書きます。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const bookingSchema = schema({
+export const bookingBody = schema({
   at: rule.date().min(() => { // [!code highlight]
     return new Date();
   }),
 });
-// ISO 字符串或时间戳 → Date；早于 now → 失败
 ```
 
-- 成功後の型推論は Date。
-- ファクトリに Luxon 形式文字列可；未指定時はだいたい ISO、デフォルトでタイムスタンプも解析。
-- min / max は **関数** を渡し、検証のたびに「現在」の境界を取る。プロセス起動時刻に凍結しない。
+- `{ at: '2027-06-01T10:00:00.000Z' }` またはミリ秒タイムスタンプ → `Date`
+- `{ at: 'not-a-date' }`、または「いま」より前 → 422
 
-### min(freshDate: () => Date, inclusive?: boolean)
+## 独自のパース形式
 
-**いつ使うか：** 過去は予約不可、有効日は今日以降。
+形式を渡さないとき、文字列は ISO としてパースされます。クライアントが `2026/12/25` のような固定書き方を送るときは、Luxon の形式文字列をファクトリに渡します。複数の形式を同時に渡し、左から順に試せます。標準の ISO やタイムスタンプなら形式は不要です。例：`src/schemas/report-query.schema.ts`
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const reportQuery = schema({
+  day: rule.date('yyyy/MM/dd', 'yyyy-MM-dd'),
+});
+```
+
+- `'2026/12/25'` または `'2026-12-25'` → `Date`
+- `'25-12-2026'` → 422
+
+「どの日か」だけを保存し、時刻を気にしないときは、業務とデータベースの型を揃え、既定の ISO パースが含意するタイムゾーンだけに頼らないでください。
+
+## min(freshDate: () => Date, inclusive?: boolean)
+
+最早時刻を制限します。**関数**を渡す必要があり、検証のたびに境界を取り直します。第二引数の既定は `true`（その時刻を含む）です。過去は予約できない、発効日が今日より前にならない、といったときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -35,20 +54,18 @@ rule.date().min(() => {
 });
 ```
 
-::: warning
-min / max は毎回境界を取る関数を渡す；`min(new Date())` と書いて起動時刻に凍結しない。
-:::
+`min(() => { return new Date(); })` と書いてください。`min(new Date())` にすると、境界がプロセス起動の瞬間で止まります。未来の予約時刻は通り、「いま」より前 → 422。
 
-### max(freshDate: () => Date, inclusive?: boolean)
+## max(freshDate: () => Date, inclusive?: boolean)
 
-**いつ使うか：** 未来禁止、活動終了から 1 年以内。
+最遅時刻を制限します。こちらも関数を渡します。第二引数の既定は `true` です。未来は選べない、イベント終了から一年以内、といったときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.date().max(() => {
+rule.date().max(() => { // [!code focus:9]
   return new Date();
-}); // [!code highlight]
+});
 
 rule.date().max(() => {
   const d = new Date();
@@ -57,19 +74,19 @@ rule.date().max(() => {
 });
 ```
 
-### parseFromTimestamp(is?: boolean)
+上限以内なら通り、上限より後 → 422。
 
-**いつ使うか：** デフォルトオン——モバイルのミリ秒タイムスタンプ；契約が ISO のみなら parseFromTimestamp(false)。
+## parseFromTimestamp(is?: boolean)
+
+タイムスタンプを `Date` にパースするかどうかです。**既定はすでに開いています。** 13 桁ミリ秒、14 桁のミリ秒付き秒、10 桁秒をサポートし、数値でも数字だけの文字列でも構いません。モバイルがミリ秒タイムスタンプだけを送るなら、既定のままにします。契約が ISO 文字列だけなら、パースを閉じます。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.date(); // 1711257956199 → Date
+rule.date();
 rule.date().parseFromTimestamp(false);
 ```
 
-カスタム形式トークンは [Luxon ドキュメント](https://moment.github.io/luxon/#/formatting?id=table-of-tokens) を参照。
+既定：`1711257956199` → `Date`。閉じたあと、同じタイムスタンプは失敗します。
 
-日付のみ保存でタイムゾーン無視のときは業務と DB 型を揃え、デフォルト ISO 解析の暗黙 TZ に頼りすぎない。
-
-共通チェーンは [共通チェーン](../chain)；[int](./int)（純タイムスタンプ数値フィールド）、[string](./string)。
+数字だけのタイムスタンプフィールドは [int](./int) でも扱えます。文字列のまま、`Date` に変換しないときは [string](./string) を使います。

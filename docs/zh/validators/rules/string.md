@@ -4,27 +4,30 @@ outline: deep
 
 # rule.string()
 
-校验并收窄**一段可读文本**：昵称、标题、搜索词、备注。
+昵称、标题、搜索词、备注，本质都是一段文本。`rule.string()` 要求这个字段是字符串，过关后类型是 `string`。默认会把空串 `''` 当成「没传」：字段必填时，提交 `''` 会失败。
 
-通用链（optional / required / nullable / default / transform / docs 等）见 [通用链式](../chain)，下文只写**本规则专属**方法。
+schema（字段表）的写法见 [schema](../schema)。可选、默认值见 [通用链式](../chain)。挂到路由见 [请求实体](/zh/web/body) 或 [查询字符串](/zh/web/query)；校验失败时，路由通常回 **422**。
+
+把这段贴进 `src/schemas/profile.schema.ts`（没有这个文件就新建）：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const nicknameSchema = schema({
+export const profileBody = schema({
   displayName: rule.string().trim().length({ min: 1, max: 32 }), // [!code highlight]
-  q: rule.string().trim().optional(),
+  bio: rule.string().trim().optional(),
 });
-// body: { displayName: '  Ada  ' } → displayName 为 'Ada'
 ```
 
-- 校验通过后字段推断为 string（transform 之后以 transform 返回类型为准，见 [通用链式](../chain)）。
-- 默认把空串 '' 当成「没传」；和 optional() 联用时，空串往往变成 undefined。
-- allowEmptyString() 之后，'' 会作为合法 string 保留。
+- `{ displayName: '  Ada  ' }` → `displayName` 为 `'Ada'`（先去掉两端空格，再量长度）
+- `{ displayName: '' }` 或超过 32 个字符 → 422
+- `bio` 没传或传 `''` → `undefined`（`optional()` 把空串当成没传）
 
-### trim(is?: boolean)
+邮箱、链接、UUID 请用专用工厂，见文末。下面只讲 string 自己的方法。
 
-**什么时候用：** 表单、粘贴、输入法带来的首尾空格——不 trim 会导致「看起来一样」的值对不上库。
+## trim(is?: boolean)
+
+去掉两端空格，再做后面的长度、正则检查。表单、粘贴、输入法经常带空格；不 trim 时，`' Ada'` 和 `'Ada'` 看起来一样，查库却对不上。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -33,9 +36,13 @@ rule.string().trim();
 rule.string().trim().length({ min: 1, max: 32 });
 ```
 
-### length(n | { min?, max? })
+默认**不**去空格。要保留两端空格时不必调用；已经开过、又要关掉，写 `trim(false)`。
 
-**什么时候用：** 验证码位数、密码最短长度、备注上限（按 JS 字符串 .length，UTF-16 码元）。
+## length(n | { min?, max? })
+
+限制长度。`length(6)` 表示必须正好 6 个字符；`length({ min: 8, max: 128 })` 表示最短 8、最长 128。长度按 JavaScript 的 `.length` 计算（UTF-16 码元）。
+
+验证码固定位数、密码最短长度、备注上限，都适合用它。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,11 +51,11 @@ rule.string().length(6);
 rule.string().length({ min: 8, max: 128 });
 ```
 
-与 trim 联用时，长度按 **trim 之后** 计算。
+和 `trim()` 一起用时，长度按 **trim 之后** 的字符串计算。太短或太长 → 422。
 
-### match(pattern: RegExp)
+## match(pattern: RegExp)
 
-**什么时候用：** 用户名只允许字母数字下划线、固定邀请码格式。邮箱 / URL / UUID 优先专用工厂。
+要求字符串匹配你给的正则。用户名只允许字母开头、邀请码固定格式，可以用它。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -56,19 +63,26 @@ import { rule } from '@aomex/common';
 rule.string().trim().match(/^[a-z][a-z0-9_]{2,31}$/i);
 ```
 
-邮箱、URL、IP 等别用 match 凑合——专用工厂的 OpenAPI 语义更准。
+- `'ada_01'` → 通过
+- `'Ada!'` → 422
 
-### allowEmptyString()
+「必须是邮箱」请用 [rule.email()](./email)，「必须是链接」请用 [rule.url()](./url)。自己拼正则，OpenAPI 里的 format 往往不准。
 
-**什么时候用：** 搜索框清空仍传 q=、备注允许显式存空串、和前端受控组件 value="" 对齐。
+## allowEmptyString()
+
+默认 `''` 会被当成没传。开了 `allowEmptyString()` 之后，空串是合法的 string，会原样留下。
+
+搜索框清空仍提交 `q=`、备注允许显式存空串、前端受控组件的 `value=""`，都需要这一步。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.string().allowEmptyString().default('');
-// '' → ''（通过）；未调用时 optional 下 '' 常当没传
 ```
 
-需要和 optional() 联用却又要把 '' 当合法值时，别忘了 allowEmptyString()——否则空串常像「没传」。
+- 传入 `''` → `''`
+- 没开 `allowEmptyString()` 又开了 `optional()` 时，`''` 往往会变成 `undefined`
 
-通用链见 [通用链式](../chain)；专用形态见 [email](./email)、[url](./url)、[uuid](./uuid)、[ip](./ip)、[hash](./hash)。
+字段可以不传、同时又要把空串当合法值时，记得调用 `allowEmptyString()`。
+
+专用形态：[email](./email) · [url](./url) · [uuid](./uuid) · [ulid](./ulid) · [ip](./ip) · [hash](./hash)。

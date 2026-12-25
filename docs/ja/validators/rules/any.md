@@ -4,24 +4,21 @@ outline: deep
 
 # rule.any()
 
-形状を **一時的に拘束しない** JSON 断片：プラグイン settings、監査の before/after、移行期の未知フィールド。
+プラグインの `settings`、監査ログの before / after、移行期にまだ形が言い切れないフィールド：形はしばらく決められないが、値は必ず現れる。`rule.any()` は**形をほとんど制約しません**。値が「ある」とみなされれば、そのまま受け取ります。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+通過後の型はとても広くなります（よくある JSON 形のユニオン。エディタの推論を基準にしてください）。OpenAPI も曖昧になります。結果を使うとき、自分でもう一度狭めるか、より具体的なルールへ替えることがよくあります。専用チェーンメソッドはありません。任意 / 既定値は [共通チェーン](../chain)。
+
+キー名は自由だが各値の型が同じなら [record](./record)。既知の形が複数あるなら [oneOf](./one-of)。対外 API で長く `rule.any()` を使うと、フロントもドキュメントも本当の形が見えません。結合確認が終わったら [object](./object) または [record](./record) に替えてください。
+
+この断片を `src/schemas/plugin.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const pluginSchema = schema({
-  name: rule.string().required(),
+export const pluginBody = schema({
+  name: rule.string(),
   settings: rule.any().optional(), // [!code highlight]
 });
-// settings 可以是对象、数组、字符串、数字等常见 JSON 形态
 ```
 
-- 推論はかなり広い（unknown / 広いユニオンに近い；コンパイラに従う）。
-- ctx.body を消費するときは、自分で狭めるか二重検証が必要になりがち。
-- 専用チェーンなし。
-
-モデル化できるなら [object](./object) / [record](./record) を優先；サードパーティコールバック丸ごと、Admin の JSON Blob は過渡期に rule.any()。長期の裸 any は OpenAPI と TS の意味を失う——移行後は schema を狭める。「キー自由・値は同質」は [record](./record)，not any。
-
-共通チェーンは [共通チェーン](../chain)；構造化の代替は [record](./record)、[oneOf](./one-of)、[object](./object)。
+`{ name: 'ocr', settings: { limit: 10 } }` も `{ name: 'ocr', settings: ['a', 'b'] }` も通ります。`name` が欠けていると、[リクエストボディ](/ja/web/body) に載せたあとふつう **422** です。`settings` 自体は、形のせいで失敗することはほとんどありません。ルートに載せたあと、`name` は string で、`settings` は自分で狭めるか、具体的なルールへ替えます。

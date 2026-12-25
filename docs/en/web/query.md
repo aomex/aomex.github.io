@@ -4,11 +4,18 @@ outline: deep
 
 # Query string
 
-Declare `?page=1&keyword=` parameters for GET (or other verbs with a querystring): mount `query()` on the route with [validators](/en/validators/). After validation use `ctx.query` in the action; failures → **422**, action does not run.
+The part after `?` in the URL, for example `page` and `keyword` in `/users?page=1&keyword=ada`, is the query string. List filters, pagination, and sorting usually live here.
 
-The `query()` on this page is the **query-string middleware**, not an HTTP verb. When complex filters belong in the body and must stay safe/idempotent, use [`router.query` on the route](/en/web/router#http-methods) (HTTP QUERY).
+On the route mount, attach `query()` and use [validators](/en/validators/) to spell out each parameter’s type and range. After the check passes, business code uses `ctx.query`. If it fails, the framework returns **422** automatically and the action does not run.
+
+The `query()` on this page is the **query-string middleware**, not an HTTP verb. When complex conditions belong in the body and must stay read-only and retryable, use [`router.query` on the route](/en/web/router#http-methods) (HTTP QUERY). If the server is not up yet, see [Web app entry](/en/web/) and [HTTP routes](/en/web/router). Import `query()` from `@aomex/web` and `rule` from `@aomex/common`. You do not install another package. Full notes on `min`, `default`, and `optional` are on [Validator chain methods](/en/validators/chain).
+
+## Mount pagination on /users
+
+Paste the whole block into `src/routers/user.router.ts`. Create the file if it does not exist:
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { query, Router } from '@aomex/web';
 
@@ -16,7 +23,7 @@ export const router = new Router();
 
 router.get('/users', { // [!code focus:13]
   mount: [
-    query({ // [!code highlight]
+    query({
       page: rule.int().min(1).default(1),
       size: rule.int().min(5).max(50).default(10),
       keyword: rule.string().optional(),
@@ -29,73 +36,100 @@ router.get('/users', { // [!code focus:13]
 });
 ```
 
-Example: `GET /users?page=2&size=20&keyword=ada`.
+`page` and `size` must be integers. `page` is at least 1. If the client omits them, they fall back to `1` and `10`. `keyword` may be omitted; when it is, it is `undefined`. After query() is mounted, use `ctx.query` in the action. Do not treat `ctx.request.query` as already-validated data.
 
-With `query()`, `ctx.query` only has declared keys; `default()` makes missing params typed as required values (e.g. `page` is always `number`). `optional()` fields include `undefined`. Without `query()`, only wider types like `ctx.request.query` exist—do not treat them as validated. Validation failure skips the action with **422**.
+Start the server (scaffold projects use `pnpm start`), then:
 
-Do not hand-roll `Number(ctx.request.query.page)`—breaks OpenAPI and error shaping, and types will not narrow.
+```bash
+curl 'http://localhost:3000/users?page=2&size=20&keyword=ada'
+curl 'http://localhost:3000/users'
+curl 'http://localhost:3000/users?page=0'
+```
 
-## Reuse list schemas
+The first should show `"page": 2`, `"size": 20` (numbers, not strings). The second omits parameters, so `page` is `1` and `size` is `10`. The third, `page=0`, fails `min(1)`. HTTP status is **422**, and the action does not run.
 
-When many list endpoints share `page` / `size` / `q`, put query fields in `src/schemas/*.schema.ts` and `query(listQuerySchema)` on routes. Change caps or defaults in one place; OpenAPI follows the same descriptions.
+After query() is mounted, `ctx.query` only contains the keys you declared. After `default()`, missing parameters are required numbers or strings in the type. Fields with `optional()` include `undefined` in the type. Without query(), you only have the wider `ctx.request.query`. Do not treat that as trusted input.
+
+::: warning
+Do not hand-write `Number(ctx.request.query.page)` in the action. That gives you neither 422 nor narrowed types, and OpenAPI will not list these parameters.
+:::
+
+Query strings almost always arrive as text. `rule.int()` by default turns `'2'` into the number `2`. If you turn on `strict()` for query, `'2'` often fails validation. In general, do **not** turn on strict for query strings. See [Common chain methods](/en/validators/chain).
+
+## Several lists share one pagination rule
+
+When several list APIs all need `page` / `size` / `q`, collect the fields into `src/schemas/*.schema.ts`, and write `query(listQuerySchema)` on the route. Changing the pagination cap or default then happens in one place, and OpenAPI follows the same description. What a schema is: [schema](/en/validators/schema).
+
+Create `src/schemas/list-query.schema.ts`:
 
 ```typescript
 // src/schemas/list-query.schema.ts
 import { schema, rule } from '@aomex/common';
 
 export const listQuerySchema = schema({
-  page: rule.int().min(1).default(1),
+  page: rule.int().min(1).default(1), // [!code highlight]
   size: rule.int().max(100).default(20),
   q: rule.string().trim().optional(),
 });
 ```
+
+Then reference it on the route:
 
 ```typescript
 // src/routers/user.router.ts
 import { query, Router } from '@aomex/web';
 import { listQuerySchema } from '@/schemas/list-query.schema';
 
-const router = new Router();
+export const router = new Router();
 
-router.get('/users', { // [!code focus:6]
-  mount: [query(listQuerySchema)], // [!code highlight]
+router.get('/users', { // [!code focus:7]
+  mount: [query(listQuerySchema)],
   action: async (ctx) => {
     const { page, size, q } = ctx.query;
-    ctx.send(await searchUsers({ page, size, q }));
+    ctx.send({ page, size, q, items: [] });
   },
 });
 ```
 
-Enum sort field:
+After start:
 
-```typescript
-sort: rule.enum(['name', 'createdAt'] as const).default('createdAt'),
+```bash
+curl 'http://localhost:3000/users?page=3&q=ada'
+curl 'http://localhost:3000/users?page=0'
 ```
 
-OpenAPI notes on rules or routes:
+The first should show `page` as `3`, and `q` as `ada` with leading and trailing spaces trimmed. The second, `page=0`, fails `min(1)` in the schema and should be **422**.
+
+When a sort field only allows a few fixed values, use an enum and give it a default:
 
 ```typescript
-page: rule.int().min(1).docs({ description: 'Page number, starts at 1' }),
+query({
+  sort: rule.enum(['name', 'createdAt'] as const).default('createdAt'),
+}),
 ```
 
-## vs body / params
+Hitting `/users?sort=email` returns 422. If you omit `sort`, `ctx.query.sort` is `'createdAt'`.
 
-Keep roles separate: **query** for filters and pagination (idempotent GET), **params** for resource ids in the path, **body** for create/update entities. Mixing them breaks cache, logs, and OpenAPI semantics.
+To add a description for a parameter in OpenAPI, write it on the rule:
 
-| Source | Typical use |
-| --- | --- |
-| **query** | Filter, pagination, sort—idempotent GET |
-| **params** | Resource ID in the path |
-| **body** | POST / PUT / PATCH entity |
+```typescript
+query({
+  page: rule.int().min(1).default(1).docs({ description: 'Page number, starting from 1' }),
+}),
+```
 
-Huge JSON filters in query blow URL length and cache keys—consider POST + `body()` and accept non-idempotent GET caching. Creating via POST but stuffing large JSON into query also breaks conventions.
+## How query, path parameters, and body split the work
 
-::: tip
-List UIs often send extra tracking params—avoid overly strict or unnecessary required query fields or B2B integrations hit 422. `default()` types defaults in, but access logs may not show `?page=1` in the raw URL.
-:::
+Do not mix the three input sources: **query** is for filters and pagination (fits read-only GET), **params** identifies the one resource in the path, **body** carries what you submit to create or update. Put them in the wrong place, and cache, logs, and OpenAPI will not match the real meaning.
 
-## Next steps
+| Source | Typical use | Page |
+| --- | --- | --- |
+| query | Filter, paginate, sort | This page |
+| params | Resource ID in the path, such as `/users/:id` | [Path parameters](/en/web/params) |
+| body | JSON or form submitted with POST / PUT / PATCH | [Request body](/en/web/body) |
 
-- [Path parameters](/en/web/params)
-- [Request body](/en/web/body)
-- [Validator chains](/en/validators/chain): default, optional, transform
+If you stuff a long JSON filter into query, the URL gets very long and caching is harder. Those cases can switch to POST + `body()`, but then you should not promise that clients can cache it as GET. Creating a resource by passing a large JSON blob in query also does not match common conventions.
+
+Frontends on list pages often send extra tracking parameters. Do not require a pile of mandatory query fields without a reason, or integrators will easily get 422. `default()` makes the type have a default, but the raw URL in the access log may not include `?page=1`.
+
+The language of validation failure messages follows [WebApp.language](/en/web/#language). To collect errors into unified JSON, see [Error format](/en/web/errors). How to validate the id in the path: [Path parameters](/en/web/params).

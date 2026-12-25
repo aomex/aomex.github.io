@@ -4,30 +4,24 @@ outline: deep
 
 # NestJS から移行
 
-Nest は Module、Controller、Provider、デコレータで HTTP を組む。aomex へ移すときはこの対照表で考える：
+[NestJS](https://docs.nestjs.com/) は Module、Controller、Provider、デコレータで HTTP を組み立てます。aomex へ移すときは、この表に沿って考えると分かりやすいです。
 
-| Nest                                | aomex                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `AppModule` + `NestFactory.create`  | `new WebApp({ … })` + `listen`                                                                         |
-| `@Controller` + `@Get` / `@Post`    | `src/routers/*.router.ts` の `Router` + `action`                                                       |
-| `@Injectable` Provider              | `Service` + `combineServices`                                                                          |
-| DTO（`*.dto.ts`）+ `ValidationPipe` | [`src/schemas/*.schema.ts`](/ja/validators/schema) + ルート mount の `query()` / `body()` / `params()` |
-| Guard / Interceptor / Filter        | `middleware.web`、`auth.authenticate`、`formatError`                                                   |
-| `@nestjs/swagger` デコレータ        | バリデータ + `response()` + [OpenAPI を生成](/ja/openapi/)                                             |
+| Nest | aomex |
+| --- | --- |
+| `AppModule` + `NestFactory.create` | `new WebApp({ … })` + `listen` |
+| `@Controller` + `@Get` / `@Post` | `src/routers/*.router.ts` の `Router` + `action` |
+| `@Injectable` Provider | `Service` + `combineServices` |
+| DTO（`*.dto.ts`）+ `ValidationPipe` | [`src/schemas/*.schema.ts`](/ja/validators/schema) + ルート mount 上の `query()` / `body()` / `params()` |
+| Guard / Interceptor / Filter | ミドルウェア、`auth.authenticate`、`formatError` |
+| `@nestjs/swagger` のデコレータ | バリデータ + `response()` + [OpenAPI を生成](/ja/openapi/) |
 
-機能ごとに `*.module.ts` を立て直す必要はない。共通の心構えは [移行ガイド概要](/ja/migrate/)。まだ aomex プロジェクトがなければ先に [クイックインストール](/ja/starting/installation)。
+機能ごとに `*.module.ts` をもう一枚作る必要はありません。リポジトリ全体の順番は [移行ガイドの概要](/ja/migrate/) を見てください。
 
-## このページでやること
+先に [クイックインストール](/ja/starting/installation) で aomex のプロジェクトを作り、トップで `Hello World` が見え、Docker が動いていることを確認します。それから元の Nest プロジェクトを開き、先に Controller を一つロックします。たとえば `UsersController`。スキャフォールドはすでに `src/web.ts` の必須項目を書いてあります。Controller を移すときは先にルートファイルを足し、いきなり入口全体を書き直さないでください。
 
-1. ルート Module をやめ、明示的な `WebApp` で起動する
-2. 一つの Controller を一つの Router ファイルに収める
-3. コンストラクタ注入を `combineServices` に換える
-4. DTO を `*.schema.ts` に収め、`query()` / `body()` に掛ける
-5. Guard、Interceptor、Exception Filter、Swagger を対照する
+## ルートの Module を外し、WebApp でサービスを上げる
 
-## アプリケーション入口
-
-Nest：
+Nest:
 
 ```typescript
 import { NestFactory } from '@nestjs/core';
@@ -43,17 +37,19 @@ async function bootstrap() {
 bootstrap();
 ```
 
-aomex にルート Module はない：アプリを直接作り、ルートはディレクトリ走査。「グローバル prefix」は各 `Router({ prefix })`、または prefix に統一して載せる：
+aomex にルートの Module はありません。直接アプリを作り、ルートはディレクトリ走査で載せます。「グローバルな接頭辞」は、各 `Router({ prefix: '/api/...' })` に替えます。
+
+スキャフォールドの `src/web.ts` は、たいていすでに `formatError`（揃ったエラー JSON）を載せています。下は対照用の最小の入口で、普段はこれでスキャフォールドのファイルを上書きしないでください。
 
 ```typescript
+// 対照用だけ。普段はスキャフォールドが生成した src/web.ts を直す。
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:8]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  logger, // [!code focus:19]
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [
     formatError({
@@ -75,30 +71,32 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Nest                                        | aomex                                                   |
-| ------------------------------------------- | ------------------------------------------------------- |
-| `useGlobalPipes`                            | 各ルートが自分で `query`/`body`（または Router 級の共通 mount） |
-| `useGlobalFilters`                          | [formatError](/ja/web/errors) を routers の外側に       |
-| `useGlobalInterceptors` / `useGlobalGuards` | `WebApp.mount` の手前のミドルウェア / 認証              |
-| `ConfigModule`                              | [環境変数](/ja/core/env) + 通常の設定モジュール         |
-| ライフサイクル `onModuleDestroy`            | Service の `onDestroy` / `registerLifecycle`            |
+| Nest | aomex |
+| --- | --- |
+| `useGlobalPipes` | 各ルートが自分で `query` / `body` を載せる（または `Router({ mount })` に書く） |
+| `useGlobalFilters` | [formatError](/ja/web/errors) を routers の外側に置く |
+| `useGlobalInterceptors` / `useGlobalGuards` | `WebApp` の `mount` で前寄りのミドルウェア / 認証 |
+| `ConfigModule` | [環境変数](/ja/core/env) + 普通の設定モジュール |
+| `onModuleDestroy` | Service の解放フック、または `registerLifecycle` |
 
-必須項目とシャットダウンの全体は [Web アプリケーション入口](/ja/web/)。
+`pnpm start` のあと、トップはまだ `Hello World` です。必須項目とシャットダウンの全体は [Web アプリのエントリ](/ja/web/) を見てください。
 
 ## ディレクトリの対応
 
-| Nest でありがちなもの           | aomex の推奨                                                   |
-| ------------------------------- | -------------------------------------------------------------- |
-| `users/users.module.ts`         | 通常**対応ファイルは不要**                                     |
-| `users/users.controller.ts`     | `src/routers/user.router.ts`                                   |
-| `users/users.service.ts`        | `src/services/user.service.ts`                                 |
-| `users/dto/*.dto.ts`（DTO）     | `src/schemas/*.schema.ts`（1:1 で収める；1回だけなら `rule` をインラインでも可） |
-| `users/users.guard.ts`          | `src/middleware/` または `@aomex/auth` 戦略                   |
-| `main.ts`                       | `src/web.ts`（と `src/cli.ts`）                                |
+| Nest でよくあるもの | aomex の目安 |
+| --- | --- |
+| `users/users.module.ts` | 普通は対応するファイルは不要 |
+| `users/users.controller.ts` | `src/routers/user.router.ts` |
+| `users/users.service.ts` | `src/services/user.service.ts` |
+| `users/dto/*.dto.ts` | `src/schemas/*.schema.ts`（一度しか使わないなら、規則をルートに直接書いてもよい） |
+| `users/users.guard.ts` | `src/middleware/` または `@aomex/auth` |
+| `main.ts` | `src/web.ts`（および `src/cli.ts`） |
 
-一つの Module に複数 Controller があるなら、複数 Router ファイルに分けてよい。Module 境界を 1:1 で残さなくてよい。
+一つの Module に Controller が複数あるときは、複数の Router ファイルに分けてよく、元の Module の境界を残す必要はありません。
 
-## ルート：Controller → Router ファイル
+## Controller を Router ファイルにまとめる
+
+Nest:
 
 ```typescript
 @Controller('users')
@@ -120,7 +118,9 @@ export class UsersController {
 }
 ```
 
-ドメインごとにファイルを作り、パスパラメータ / body は mount へ：
+aomex では必ず `ctx.send` します。`return data` と書いても、自動では応答ボディになりません。
+
+`src/routers/user.router.ts` を新しく作ります。
 
 ```typescript
 // src/routers/user.router.ts
@@ -129,8 +129,7 @@ import { body, params, query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-// [!code focus:10]
-router.get('/', {
+router.get('/', { // [!code focus:10]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -161,26 +160,39 @@ router.post('/', {
 });
 ```
 
-| Nest デコレータ                          | aomex                                                         |
-| ---------------------------------------- | ------------------------------------------------------------- |
-| `@Get` `@Post` `@Put` `@Patch` `@Delete` | `router.get` / `post` / …                                     |
-| `@Param('id')`                           | `params({ id: rule… })` → `ctx.params.id`                     |
-| `@Query()`                               | `query({ … })` → `ctx.query`                                  |
-| `@Body()`                                | `body({ … })` → `ctx.body`                                    |
-| `@Headers('x-tenant')`                   | ミドルウェアで `ctx.request.headers` を読み ctx に載せる、または検証層で必要に応じてモデル化 |
-| `@HttpCode(201)`                         | `ctx.send(201, data)`                                         |
-| `@Redirect()`                            | `ctx.redirect`                                                |
-| `@Header()`                              | レスポンスヘッダ API / ミドルウェア（型ヒントに従う）         |
+自分で確かめる:
 
-テストやフィーチャフラグでは `routers([userRouter])` でインスタンスだけ掛け、ディレクトリ走査しなくてもよい。[HTTP ルート](/ja/web/router)。
+```bash
+curl -i "http://localhost:3000/users?page=2"
+curl -i "http://localhost:3000/users?page=abc"
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/abc
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada","email":"ada@example.com"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a","email":"not-an-email"}'
+```
 
-::: warning
-Nest では `return value` がレスポンスボディになる；aomex では**必ず** `ctx.send`。`return data` だけでは自動で出ない。
-:::
+それぞれ、`page: 2` 付きの一覧、`page=abc` の 422、`{"id":1}`、`/users/abc` の 422、正当な POST の 201、ユーザー名かメールが不正なときの 422 が見えるはずです。
 
-## DI：Provider → サービス層
+| Nest のデコレータ | aomex |
+| --- | --- |
+| `@Get` `@Post` `@Put` `@Patch` `@Delete` | `router.get` / `post` / … |
+| `@Param('id')` | `params({ id: rule… })`。そのあと `ctx.params.id` を読む |
+| `@Query()` | `query({ … })`。そのあと `ctx.query` を読む |
+| `@Body()` | `body({ … })`。そのあと `ctx.body` を読む |
+| `@Headers('x-tenant')` | ミドルウェアで `ctx.request.headers` を読み、ctx に載せる |
+| `@HttpCode(201)` | `ctx.send(201, data)` |
+| `@Redirect()` | `ctx.redirect` |
+| `@Header()` | `ctx.response.setHeader`（型ヒントを正とする） |
 
-Nest はコンストラクタ注入：
+テストや機能フラグのときは、`routers([userRouter])` でインスタンスだけ載せ、ディレクトリを走査しなくて構いません。[API ルート](/ja/web/router) を見てください。
+
+## Provider をサービス層に替える
+
+Nest はコンストラクタ注入に頼ります。
 
 ```typescript
 @Injectable()
@@ -203,54 +215,76 @@ export class UsersController {
 }
 ```
 
-aomex に**リクエスト級 DI コンテナはない**。やり方は：
+aomex には、リクエストごとに作る依存注入のコンテナはありません。やり方は次のとおりです。業務クラスは `Service` を継承し、`export default class` する。`src/services/index.ts` で `combineServices` に登録する。ルートでは `import { services } from '@/services'` し、`await services.user.findAll()` する。
 
-1. 業務クラスは `extends Service`、`export default class`
-2. `combineServices` で遅延ロード工場を登録
-3. ルート / ミドルウェアは `import { services } from '@/services'` して `await services.user.findAll()`
+Nest の `PrismaService` は `combineServices` に入れないでください。プロジェクト作成時に Prisma を選んでいれば、スキャフォールドはモジュール単位の `export const prisma` を生成するので、業務では直接:
 
-Nest の `PrismaService` を **`combineServices` に入れない**。スキャフォールドではモジュール先頭の `export const prisma` で、`registerLifecycle` が接続を管理する；業務では `import { prisma } from '@/services/prisma.service.js'`。[サービス層](/ja/core/service) の `registerLifecycle`、[Prisma](/ja/orm/prisma)。
+```typescript
+import { prisma } from '@/services/prisma.service';
+```
+
+接続の開き方、シャットダウンは [サービス層](/ja/core/service) と [Prisma](/ja/orm/prisma) を見てください。
+
+いま動かせるように、先にデータベースにつながらない Service を書きます。`src/services/user.service.ts` を新しく作ります。
 
 ```typescript
 // src/services/user.service.ts
 import { Service } from '@aomex/common';
-import { prisma } from '@/services/prisma.service.js';
 
 export default class UserService extends Service {
   async findAll() {
-    return prisma.user.findMany();
+    return [{ id: 1, name: 'Ada' }];
+  }
+
+  async findById(id: number) {
+    if (id === 1) {
+      return { id: 1, name: 'Ada' };
+    }
+    return null;
   }
 
   async create(input: { username: string; email: string }) {
-    return prisma.user.create({ data: input });
+    return { id: 2, ...input };
   }
 }
 ```
 
-```typescript
-// src/services/index.ts
-import { combineServices } from '@aomex/common';
+`src/services/index.ts` を開き、元のキーを残して次を足します。
 
-export const services = await combineServices({
-  // [!code focus:2]
-  user: () => import('@/services/user.service.js'),
-  // 不要写 prisma: () => import('…') —— Prisma 不进这只袋
-});
+```typescript
+user: () => import('./user.service.js'),
 ```
+
+それからルートをサービス層経由に変えます。`src/routers/user.router.ts` をファイルごと次に替えます。
 
 ```typescript
 // src/routers/user.router.ts
 import { rule } from '@aomex/common';
-import { body, Router } from '@aomex/web';
+import { body, params, query, Router } from '@aomex/web';
 import { services } from '@/services';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
+router.get('/', { // [!code focus:11]
+  mount: [
+    query({
+      page: rule.int().min(1).default(1),
+    }),
+  ],
   action: async (ctx) => {
-    // [!code focus:3]
     const items = await services.user.findAll();
-    ctx.send(items);
+    ctx.send({ page: ctx.query.page, items });
+  },
+});
+
+router.get('/:id', {
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    const user = await services.user.findById(ctx.params.id);
+    if (!user) {
+      return ctx.throw(404, 'ユーザーが見つかりません');
+    }
+    ctx.send(user);
   },
 });
 
@@ -268,27 +302,35 @@ router.post('/', {
 });
 ```
 
-| Nest                                        | aomex                                                                                                      |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `constructor(private x: X)`（業務 Service） | `import { services }` + `await services.x`                                                                 |
-| `PrismaService` / `PrismaClient` の注入     | `import { prisma } from '@/services/prisma.service.js'`（`registerLifecycle`、**`combineServices` に入れない**） |
-| リクエストスコープ Provider                 | だいたい不要；requestId などはミドルウェアで ctx に載せる                                                  |
-| `forwardRef` / 循環依存                     | モジュール分割または遅延 `await services.他`；`onInit` で互いに待ち続けない                                |
-| テストの `overrideProvider`                 | `combineServices` に偽工場を入れる（サービス層ドキュメント参照）                                           |
+前の節の curl をもう一度実行します。`/users/99` は 404 になるはずです。`services.user` のメソッドは、外から呼ぶときは必ず `await` します。
 
-工場は `() => import('...')` のまま；`async () => UserService` にしてクラスを同期参照しない——遅延ロードが効かなくなる。詳細は [サービス層](/ja/core/service)。
+| Nest | aomex |
+| --- | --- |
+| `constructor(private x: X)` | `import { services }` + `await services.x` |
+| `PrismaService` / `PrismaClient` の注入 | `import { prisma } from '@/services/prisma.service'`。`combineServices` には入れない |
+| リクエストスコープの Provider | 普通は不要。requestId のようなフィールドはミドルウェアで ctx に載せる |
+| `forwardRef` / 循環依存 | モジュールを分けるか、本当に呼ぶときまで遅らせて `await services.ほか` |
+| テスト時の `overrideProvider` | [サービス層](/ja/core/service) のテスト注入を見てください |
 
-## Guard / Interceptor / ミドルウェア → mount
+本番のコードの工場は `() => import('./user.service.js')` のままにします。すでにクラスを読み込んだ形には書かないでください。必要になったら読み込む動きが効かなくなります。
 
-| Nest                                 | aomex                                                                  |
-| ------------------------------------ | ---------------------------------------------------------------------- |
-| `@UseGuards(AuthGuard)` / グローバル Guard | `Router({ mount: [auth.authenticate('bearer')] })` または `middleware.web` |
-| `@UseInterceptors` でリクエストを変える | ミドルウェア内 `await next()` の**前**                                 |
-| `@UseInterceptors` でレスポンスを変える | `await next()` の**後**、または envelope / 専用ミドルウェア            |
-| `MiddlewareConsumer.forRoutes`       | `WebApp.mount` / `Router.mount` の配列順                               |
-| `@Public()` で認証スキップ           | 「公開 Router」を分ける；一列の `.skip` は慎重に（型はログイン済みのまま） |
+## Guard と Interceptor を mount に替える
 
-Guard は [`@aomex/auth`](/ja/web/auth/) へ：先に Auth インスタンスを作り、`authenticate` を掛ける（header を読む `middleware.web` で認証のふりをしない）：
+| Nest | aomex |
+| --- | --- |
+| `@UseGuards(AuthGuard)` / グローバル Guard | `Router({ mount: [auth.authenticate('bearer')] })` |
+| `@UseInterceptors` でリクエストを変える | ミドルウェアの `await next()` の前 |
+| `@UseInterceptors` で応答を変える | `await next()` のあと、または envelope / 専用ミドルウェア |
+| `MiddlewareConsumer.forRoutes` | `WebApp` または `Router` の `mount` 配列の順番 |
+| `@Public()` で認証を飛ばす | ログインを載せない公開 Router を分ける。あちこち skip すると、型はまだログイン済みに見えることがある |
+
+Guard は [`@aomex/auth`](/ja/web/auth/) に対応します。先に Auth インスタンスを作り、それから `authenticate` を載せます。ログイン検査の代わりに、ヘッダを読むミドルウェアを手書きしないでください。スキャフォールドは既定で Bearer を付けます。作成時に「なし」を選んだ場合:
+
+```bash
+pnpm add @aomex/auth
+```
+
+下は先に開発トークンを使い、curl しやすくします。ユーザー表につないだら `onLoaded` を替えます。
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -299,8 +341,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada', role: 10 };
       },
       onAuthorize(minRole: number) {
         return this.getIdentity().role >= minRole;
@@ -311,12 +355,12 @@ export const auth = new Auth({
 ```
 
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
 });
 
@@ -334,20 +378,32 @@ router.delete('/danger', {
 });
 ```
 
-Interceptor でリクエスト/レスポンスを変えるのも通常の `middleware.web`。自作ミドルウェアと OpenAPI フックは [ミドルウェア](/ja/core/middleware) · [カスタムミドルウェア](/ja/advanced/middleware)；戦略の拡張は [カスタム認証ストラテジー](/ja/advanced/auth-strategy)。
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+curl -i -X DELETE http://localhost:3000/admin/danger \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## 検証：DTO → schema
+トークンなしは 401 になるはずです。開発トークンを付けると、stats は 200、danger は 204 です。ロールが足りないときは 403 です。`authorize` だけ載せ、先に `authenticate` を忘れると、実行時は期待どおりに動きません。
 
-Nest の DTO クラスは aomex の **schema ファイル**へ：`CreateUserDto` → `src/schemas/` で `schema({ … })` としてフィールド表を export し、`query()` / `body()` / `params()` に掛ける。`ValidationPipe` 自体は移さなくてよい——mount 上のバリデータが先に検証し、失敗は自動 **422**。
+Interceptor がリクエストや応答を変えるだけなら、普通のミドルウェアで足ります。[ミドルウェア](/ja/core/middleware) · [カスタムミドルウェア](/ja/advanced/middleware) を見てください。ログインストラテジーの拡張は [カスタム認証ストラテジー](/ja/advanced/auth-strategy) です。
 
-Nest + class-validator：
+## DTO を schema ファイルにまとめる
+
+Nest の DTO クラスは aomex の schema ファイルに対応します。`ValidationPipe` 自体は移す必要はありません。mount 上のバリデータが先に検査し、失敗すると自動で **422** になります。
+
+Nest + class-validator:
 
 ```typescript
 import { Type } from 'class-transformer';
 import { IsEmail, IsInt, IsString, Min, MinLength } from 'class-validator';
 
 export class ListUsersDto {
-  @Type(() => Number)
+  @Type(() => {
+    return Number;
+  })
   @IsInt()
   @Min(1)
   page: number = 1;
@@ -363,114 +419,86 @@ export class CreateUserDto {
 }
 ```
 
-aomex——同じ制約を schema に（ドメイン単位で一つの `user.schema.ts`、または DTO 1:1 でファイル分割）：
+`src/schemas/user.schema.ts` を新しく作ります。
 
 ```typescript
 // src/schemas/user.schema.ts
 import { rule, schema } from '@aomex/common';
 
-// ListUsersDto
 export const listUsersSchema = schema({
   page: rule.int().min(1).default(1),
   size: rule.int().min(5).max(50).default(10),
 });
 
-// CreateUserDto
 export const createUserSchema = schema({
   username: rule.string().length({ min: 2, max: 32 }),
   email: rule.email(),
 });
 ```
 
+ルートを schema 参照に変えます。
+
 ```typescript
+// src/routers/user.router.ts
 import { body, query, Router } from '@aomex/web';
-import { createUserSchema, listUsersSchema } from '@/schemas/user.schema.js';
+import { createUserSchema, listUsersSchema } from '@/schemas/user.schema';
+import { services } from '@/services';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
-  mount: [query(listUsersSchema)], // [!code highlight]
+router.get('/', { // [!code focus:7]
+  mount: [query(listUsersSchema)],
   action: async (ctx) => {
-    ctx.send({ page: ctx.query.page, items: [] });
+    const items = await services.user.findAll();
+    ctx.send({ page: ctx.query.page, items });
   },
 });
 
 router.post('/', {
-  mount: [body(createUserSchema)], // [!code highlight]
+  mount: [body(createUserSchema)],
   action: async (ctx) => {
-    ctx.send(201, ctx.body);
+    const created = await services.user.create(ctx.body);
+    ctx.send(201, created);
   },
 });
 ```
 
-| Nest                           | aomex                                                |
-| ------------------------------ | ---------------------------------------------------- |
-| `*.dto.ts` / DTO クラス        | `src/schemas/*.schema.ts` の `schema({ … })`         |
-| `@Query() query: ListUsersDto` | `mount: [query(listUsersSchema)]` → `ctx.query`      |
-| `@Body() dto: CreateUserDto`   | `mount: [body(createUserSchema)]` → `ctx.body`       |
-| `@IsOptional()`                | `.optional()`                                        |
-| `@Min` `@Max`                  | `.min` / `.max`                                      |
-| `@Type(() => Number)`          | `rule.int()` / `rule.number()`（クエリ文字列はルールに従い変換） |
-| カスタム Pipe                  | [カスタムバリデータ](/ja/advanced/validator) またはミドルウェア |
-| `whitelist: true`              | 宣言したキーだけが `ctx.query` / `ctx.body` に入る   |
+もう一度実行します。`/users?page=2` は 200、`/users?page=abc` は 422、正当な POST は 201 になるはずです。
 
-[バリデータ](/ja/validators/) · [schema](/ja/validators/schema)。
+| Nest | aomex |
+| --- | --- |
+| `*.dto.ts` / DTO クラス | `src/schemas/*.schema.ts` の `schema({ … })` |
+| `@Query() query: ListUsersDto` | `mount: [query(listUsersSchema)]`。そのあと `ctx.query` を読む |
+| `@Body() dto: CreateUserDto` | `mount: [body(createUserSchema)]`。そのあと `ctx.body` を読む |
+| `@IsOptional()` | `.optional()` |
+| `@Min` `@Max` | `.min` / `.max` |
+| `@Type(() => Number)` | `rule.int()` / `rule.number()`（クエリ文字列は規則に沿って変換される） |
+| 独自の Pipe | [カスタムバリデータ](/ja/advanced/validator) またはミドルウェア |
+| `whitelist: true` | 宣言したキーだけが `ctx.query` / `ctx.body` に入る |
 
-## レスポンスと例外
+[バリデータ](/ja/validators/) · [schema](/ja/validators/schema) を見てください。
 
-| Nest                             | aomex                                                   |
-| -------------------------------- | ------------------------------------------------------- |
-| `return value`                   | `ctx.send(value)`                                       |
-| `@HttpCode(201)` + return        | `ctx.send(201, value)`                                  |
-| `throw new NotFoundException()`  | `ctx.throw(404, '…')`                                   |
-| `throw new ForbiddenException()` | `ctx.throw(403, '…')`                                   |
-| `HttpException` + カスタム body  | `ctx.throw` + [formatError](/ja/web/errors) の handler  |
-| `@Res()` で手書き res            | できるだけ避ける；`ctx.send` / `ctx.redirect` で型とドキュメントを保つ |
+## 応答と例外の書き方
 
-```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-import { services } from '@/services';
+| Nest | aomex |
+| --- | --- |
+| `return value` | `ctx.send(value)` |
+| `@HttpCode(201)` + return | `ctx.send(201, value)` |
+| `throw new NotFoundException()` | `ctx.throw(404, '…')` |
+| `throw new ForbiddenException()` | `ctx.throw(403, '…')` |
+| `HttpException` + 独自の本文 | `ctx.throw` + [formatError](/ja/web/errors) の handler |
+| `@Res()` で応答オブジェクトを手で書く | できるだけ `ctx.send` / `ctx.redirect` を使い続ける。型とドキュメントが付いてくる |
 
-const router = new Router({ prefix: '/users' });
+`GET /users/:id` は、サービス層をつなぐ節ですでに、見つからなければ `return ctx.throw(404, 'ユーザーが見つかりません')` に変えてあります。続けて `return` を使ってください。そうすると、あとの `ctx.send(user)` が `user` を必ず存在する形に絞れます。
 
-router.get('/:id', {
-  // [!code focus:11]
-  mount: [params({ id: rule.int().min(1) })],
-  action: async (ctx) => {
-    const user = await services.user.findById(ctx.params.id);
-    if (!user) {
-      return ctx.throw(404, '用户不存在');
-    }
-    ctx.send(user);
-  },
-});
-```
+## Swagger、定期タスクとスクリプト
 
-## Swagger → OpenAPI 生成
+Nest では `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` が DTO と並行して保守されることが多いです。aomex に移したあと、リクエストと応答の形は `rule` と [response()](/ja/web/response) から来ます。グループと文言は [Tags](/ja/openapi/tags) · [Markdown 記述](/ja/openapi/markdown)、生成とディスク書き出しは [OpenAPI を生成](/ja/openapi/)、ドキュメントのページは Swagger / Redoc / Scalar から選べ、[ドキュメント UI の選び方](/ja/openapi/choose-ui) を見てください。フィールドごとに Swagger のデコレータをもう一層貼る必要はありません。プロジェクト作成時にドキュメント UI を選んでいれば、開発環境ではスキャフォールドが示すアドレスを開けば足ります。
 
-Nest では `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` を DTO と並行して保守する。aomex へ移したあと：
+| Nest | aomex |
+| --- | --- |
+| `@Cron` / ScheduleModule | Console + [Cron](/ja/console/cron) |
+| マイクロサービスの Transport | この章の範囲外。HTTP は Web、長い接続は [WebSocket](/ja/websocket/) |
+| 独立したコンテキストでスクリプトを動かす | [Console アプリ](/ja/console/) + 共有の services |
 
-- リクエスト/レスポンスの形は `rule` と [response()](/ja/web/response) から
-- グループと文案は [タグ](/ja/openapi/tags) · [Markdown 記述](/ja/openapi/markdown)
-- 生成と落としは [OpenAPI を生成](/ja/openapi/)
-- UI は Swagger / Redoc / Scalar から選べる：[ドキュメント UI の選び方](/ja/openapi/choose-ui)
-
-フィールドごとに Swagger デコレータを貼り直さなくてよい。
-
-## 定期タスクとマイクロサービス
-
-| Nest                                               | aomex                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------ |
-| `@Cron` / ScheduleModule                           | Console + [Cron](/ja/console/cron)                           |
-| マイクロサービス Transport                          | 本欄の範囲外；HTTP/WS は Web · [WebSocket](/ja/websocket/)   |
-| 独立の `NestFactory.createApplicationContext` でスクリプト | [Console アプリ](/ja/console/) + 共有 services             |
-
-## 次のステップ
-
-1. [サービス層](/ja/core/service) — Module Provider の代替
-2. [HTTP ルート](/ja/web/router) — Controller をファイル単位に
-3. [schema](/ja/validators/schema) · [バリデータ](/ja/validators/) — DTO を `*.schema.ts` に
-4. [認証](/ja/web/auth/) — Guard の代替
-5. [OpenAPI を生成](/ja/openapi/) — `@nestjs/swagger` 手書きデコレータの代替
-6. [移行ガイド概要](/ja/migrate/)
+HTTP を移し終えたら、別のターミナルで `pnpm aomex hello` を実行し、コマンドの入口が使えるか確認してください。ほかのフレームワークの対照は [移行ガイドの概要](/ja/migrate/) を見てください。

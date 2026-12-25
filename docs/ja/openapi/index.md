@@ -4,26 +4,40 @@ outline: deep
 
 # OpenAPI を生成
 
-ルートで**契約を宣言**し、走査して OpenAPI 3.2 にする。メモリ上でスクリプトや Swagger 用に使うか、Console 経由で**ファイルに落とし** CI や SDK 向けにする。生成パイプラインは `@aomex/openapi-generator`。Swagger / Redoc はその JSON の読み方のひとつに過ぎない。
+[OpenAPI](https://spec.openapis.org/oas/latest.html) は HTTP インターフェースを記述する JSON（または YAML）の契約です。どのパスがあるか、何のパラメータを渡すか、成功と失敗がどんな形か。フロント、テスト、SDK、ドキュメントサイトはどれもこのファイルを読みます。aomex は規範全体を手書きさせません——ルート上で `query` / `body` / `params` / `response` / `docs` を宣言し、`@aomex/openapi-generator` で OpenAPI に走査します。
 
-`query` / `body` / `response` を載せないルートは、ドキュメント上の対応セクションも空になる。実行時は動くが、契約は欠ける。send / throw の型狭めは [制約付きレスポンス](/ja/web/response) を参照。
+生成結果はメモリに残し、スクリプトやドキュメント UI に渡せます。Console の `openapi()` で `openapi.json` に**書き出す**こともでき、CI や SDK 向けです。ドキュメント UI はこの契約を読むだけです。選び方と掛け方は [ドキュメント UI の選び方](/ja/openapi/choose-ui) を見てください。
+
+先にルートへ契約を足し、本番と同じ `app` を export して `openapi.json` を生成します。このファイルを開くと、いま宣言したパスが見えるはずです。`query` / `body` / `response` を掛けていないルートは、ドキュメント上の対応段も空です——実行時は動きますが、契約は不完全です。`send` / `throw` の型の狭めは [レスポンスの制約](/ja/web/response) を見てください。
+
+まだ起動できる Web プロジェクトがないときは、先に [クイックインストール](/ja/starting/installation) を進めてください。少なくとも1件のルートが必要で、書き方は [HTTP ルート](/ja/web/router) を見てください。プロジェクトに `src/web.ts`（または自分の Web 入口）があり、あとで `WebApp` インスタンスを `export` します。Console の書き出しには [Console アプリケーションのエントリ](/ja/console/) も必要です。`package.json` にはたいてい `"aomex": "node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs"` があります。
+
+## 生成器を入れる
+
+**プロジェクト根**で実行します：
 
 ```bash
 pnpm add @aomex/openapi-generator
 ```
 
-**本番と同じ `WebApp` インスタンス**（`app`）を渡す。生成器はグローバル `mount` と `envelope` を読み、security・エラー体・エンベロープが実環境からずれにくくなる。
+Console の書き出しには、プロジェクトにすでに `@aomex/console` がある必要があります。スクリプトの中で `generateOpenapi` だけ呼ぶなら、当面 CLI は走らせなくて構いません。
 
-## ルートに response と docs を載せる
+## 先にルート上で契約を書き切る
 
-契約はルート宣言から来る。`query` / `body` / `params` が入参 schema、`response()` が各ステータスコードの出口、`docs` が summary と tags。実行時の検証と型狭めはドキュメントと同源。欠けたセクションは openapi.json 上でも空のまま。
+契約はルート上の宣言から来ます。生成器が推測するものではありません：
 
-グループの付け方や、既定のファイル名 tag の上書きは [タグ](/ja/openapi/tags) を参照。`info.description` やルートの長い説明の Markdown は [Markdown 記述](/ja/openapi/markdown) を参照。
+- `query` / `body` / `params`：入力
+- `response()`：各ステータスコードの出口
+- `docs`：`summary`、`tags`、長い説明
+
+グループの付け方は [Tags によるグループ分け](/ja/openapi/tags) を見てください。`info.description` とルートの長い説明の Markdown は [Markdown 記述](/ja/openapi/markdown) を見てください。
+
+`src/routers/user.router.ts` を開くか新規作成します：
 
 ```typescript
 // src/routers/user.router.ts
 import { rule } from '@aomex/common';
-import { query, response, Router } from '@aomex/web';
+import { params, query, response, Router } from '@aomex/web';
 
 export const router = new Router({
   prefix: '/users',
@@ -32,18 +46,23 @@ export const router = new Router({
 
 router.get('/', {
   docs: { summary: 'ユーザー一覧' },
-  mount: [query({ page: rule.int().min(1).default(1) })],
+  mount: [
+    query({ page: rule.int().min(1).default(1) }),
+    response({
+      statusCode: 200,
+      content: rule.array(rule.object({ id: rule.int(), name: rule.string() })),
+    }),
+  ],
   action: async (ctx) => {
     ctx.send([]);
   },
 });
 
-// [!code focus:15]
-router.get('/:id', {
+router.get('/:id', { // [!code focus:15]
   docs: { summary: 'ユーザー詳細' },
   mount: [
+    params({ id: rule.int() }),
     response({
-      // [!code highlight]
       statusCode: 200,
       description: 'ユーザーが見つかった',
       content: { id: rule.int(), name: rule.string() },
@@ -51,16 +70,22 @@ router.get('/:id', {
     response({ statusCode: 404, description: '存在しない' }),
   ],
   action: async (ctx) => {
-    // …
+    ctx.send({ id: ctx.params.id, name: 'Ada' });
   },
 });
 ```
 
-## `app` を渡して Document を生成
+`src/web.ts` の `mount` に `routers('./src/routers')` があることを確認します。`pnpm start` のあと [http://localhost:3000/users](http://localhost:3000/users) にアクセスすると `[]` が見えます。この時点で実行時はもう使えます。OpenAPI は次の手順で生成します。
 
-`generateOpenapi` が要るのは **`WebApp` インスタンス**：`app` からグローバルミドルウェアと [レスポンスエンベロープ](/ja/web/envelope) を読み、OpenAPI 注入の単一の真実の源にする。
+ルートに `body` / `query` / `params` を掛けると、action の中の `ctx.body`、`ctx.query` はすでに狭めた型で、ドキュメントの schema と同源です。`response({ statusCode, content })` を掛けると、`ctx.send` の本文は `content` に合わせる必要があります。200 を宣言したのに `send(201)` すると、たいてい型エラーになります。
 
-CLI・テスト・スクリプトは `import { app }` する。`app.listen()` を `if (import.meta.main) { … }` で包む：直接本ファイルを実行したときだけ起動し、`pnpm aomex openapi` などの import では副作用でポートを取らない。
+## WebApp を export し、import.meta.main で listen を包む
+
+`generateOpenapi` が要るのは **`WebApp` インスタンス**です（引数名 `app`）。生成器はこのインスタンスからグローバルな `mount` と [レスポンスのエンベロープ](/ja/web/envelope) を読みます。生成器へもう1つの `mount` 配列を手書きで渡さないでください——2つの設定はずっとずれやすいです。ドキュメントではログイン不要に見え、連携では 401 になります。
+
+CLI、テスト、スクリプトは `import { app }` します。`app.listen()` を `if (import.meta.main) { … }` で包みます。このファイルを直接走らせたときだけ起動し、Console の書き出しが import したときはポートを奪いません。
+
+`src/web.ts` を開き、`app` を export し、起動を包むように変えます：
 
 ```typescript
 // src/web.ts
@@ -70,7 +95,7 @@ import { logger } from '@/services/logger.service';
 
 export const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [
     formatError({
@@ -86,8 +111,7 @@ export const app = new WebApp({
   ],
 });
 
-// [!code focus:6]
-if (import.meta.main) {
+if (import.meta.main) { // [!code focus:6]
   app.on('exit', (code) => {
     process.exit(code);
   });
@@ -95,13 +119,21 @@ if (import.meta.main) {
 }
 ```
 
+`export const app` を書き忘れると、生成スクリプトの `import { app }` は失敗します。`import.meta.main` を書き忘れると、`pnpm aomex openapi` を走らせたときに HTTP も一緒に起き、ポートが占有されることがあります。
+
+スキャフォールドのプロジェクトが `src/web.ts` で直接 `listen` しているなら、書き出し前に同じく `app` を export し、listen を「このファイルを直接実行したとき」に制限してください。
+
+## generateOpenapi でメモリ上に生成する
+
+スクリプトを一つ新規作成します。たとえば `scripts/generate-openapi.ts`（`scripts` ディレクトリがなければ先に作る）：
+
 ```typescript
+// scripts/generate-openapi.ts
 import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/web';
+import { app } from '../src/web';
 
 const document = await generateOpenapi({
-  // [!code focus:11]
   routers: './src/routers',
   app, // [!code highlight]
   docs: {
@@ -109,7 +141,7 @@ const document = await generateOpenapi({
     info: {
       title: 'My API',
       version: '1.0.0',
-      description: '外部向け HTTP API；認証とページングの取り決めは各 tag の説明を参照。',
+      description: '対外 HTTP API。認証とページングの約束は各 tag の説明を見てください。',
       termsOfService: 'https://example.com/terms',
       contact: { name: 'API サポート', email: 'api@example.com' },
       license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
@@ -124,32 +156,65 @@ const document = await generateOpenapi({
 await writeFile('openapi.json', JSON.stringify(document, null, 2));
 ```
 
-- ルートに body / query / params を載せると、action 内の `ctx.body`、`ctx.query` などは既に狭い型になる。ドキュメント schema と同源。
-- `response({ statusCode, content })` のあと、`ctx.send(200, …)` の第 2 引数は content と一致させる。200 を宣言して send(201) すると、多くの場合型エラーになる。
-- 手書きの `openapi.onMethod` だけでレスポンスを足す場合は、**生成 JSON に多く影響するだけ**で `ctx.send` は自動狭めにならない。そのときは型を自分で確認する。
+プロジェクト根で走らせます（パス別名 `@/` にはプロジェクト自身の起動方法が必要です。スキャフォールドは既存の Node 設定が使えます）：
 
-`response()` のよく使うフィールド：
+```bash
+node --import tsx/esm --config-file=node.config.json scripts/generate-openapi.ts
+```
 
-| フィールド | いつ使う |
-| --- | --- |
-| `statusCode` | 出口ごとに 1 回（200 / 201 / 204 / 404…） |
-| `content` | JSON 成功体。ついで `ctx.send` も狭める |
-| `contentType` | CSV、HTML、バイナリなど非デフォルト JSON |
-| `headers` | `X-Request-Id` などをドキュメント化 |
-| `example` | ドキュメントサイトの例。実行時は影響なし |
+プロジェクトに `tsx` がなければ、先に `pnpm add -D tsx` します。成功すると根に `openapi.json` が現れます。エディタで開くと `"openapi": "3.2.1"` と、`/users`、`/users/{id}` が見えるはずです。
 
-非 JSON の例：
+`generateOpenapi` は **HTTP を起動せず**、ルートの代わりに検証もしません。宣言済みの契約だけを読みます。
+
+### generateOpenapi のオプション
+
+「先に最小で動かし、それからよく変える項目を足す」使い方です：
+
+**`routers`**：必須。Web がルートを走査するのと同じパスで、一般には `'./src/routers'` です。ディレクトリを間違えると、生成結果の `paths` は空です。
+
+**`app`**：必須。本番と同じ `WebApp` インスタンスを渡します。型上、渡し忘れるとコンパイルを通りません。別套の mount / envelope を渡すと、ドキュメント上の認証、エラー体、エンベロープが実環境と合いません。
+
+**`docs`**：必須。そのうち **`docs.openapi` は必須**で、導出バージョンを選びます。推奨は `'3.2.1'`。対象ツールが互換しないときに `'3.2.0'`、`'3.1.2'`、`'3.1.1'`、`'3.1.0'` を選びます。`docs.openapi` を省略すると型チェックを通りません。`docs.info` は省略でき、省略時は `package.json` の `name` / `version` でタイトルとバージョンを埋めます。
+
+**`fix`**：生成の末尾でもう一度ドキュメント全体を直します。たとえば `servers`、連絡先、ベンダー拡張を足す。1件のインターフェースの応答は、ルートの `response()` に書くのが優先で、`fix` の中で1件ずつ手直ししないでください。
+
+`docs` には `tags`、`servers` など OpenAPI の最上位フィールドも書けます。`tags` の説明は [Tags によるグループ分け](/ja/openapi/tags) を見てください。
+
+::: warning
+`generateOpenapi` の `app` は本番と**同じ設定**でなければなりません（同じインスタンスがいちばん楽）。ドキュメント生成のために、もう1つ `new WebApp({ mount: [...] })` で簡略アプリを作らないでください。
+:::
+
+## response() 上の、ドキュメントに関係するフィールド
+
+各出口に `response()` を一度掛けます。よく使うフィールド：
+
+**`statusCode`**：この出口のステータスコード。例：200 / 201 / 204 / 404。
+
+```typescript
+response({ statusCode: 404, description: '存在しない' });
+```
+
+**`content`**：JSON の成功体。`ctx.send` を狭め、OpenAPI にも書き込みます。
+
+```typescript
+response({
+  statusCode: 200,
+  content: { id: rule.int(), name: rule.string() },
+});
+```
+
+**`contentType`**：CSV、HTML、バイナリなど、既定の JSON 以外。
 
 ```typescript
 response({
   statusCode: 200,
   contentType: 'text/csv', // [!code highlight]
   content: rule.string(),
-  description: 'CSV をエクスポート',
+  description: 'CSV を書き出す',
 });
 ```
 
-連携先向けの固定例や、ドキュメント上のレスポンスヘッダーは、同じ `response()` に `example` / `headers`（実行時は影響せず OpenAPI のみ）：
+**`headers` / `example`**：ドキュメントにだけ入り、実行時には影響しません。連携先に固定の例を出す、または `X-Request-Id` を示すときは、同じ `response()` に書きます：
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -159,30 +224,32 @@ response({
   statusCode: 200,
   description: '作成成功。Location は詳細を指す',
   content: { id: rule.int(), name: rule.string() },
-  headers: {
+  headers: { // [!code highlight]
     Location: rule.string(),
     'X-Request-Id': rule.string(),
   },
-  example: { id: 42, name: 'Ada' },
+  example: { id: 42, name: 'Ada' }, // [!code highlight]
 });
 ```
 
-バリデータが覆えない少数のレスポンス（バイナリストリームなど）は、当該ルートに `openapi.onMethod` 付きミドルウェアを載せ、生成結果だけ変更する：
+エラーのステータスコードをドキュメントに出すには、明示的に `response({ statusCode: 4xx/5xx })` します。グローバルの [エラー形式](/ja/web/errors) だけ掛け、ルートで 404 を宣言しないと、生成結果にこの1件は勝手に現れません。
+
+## 検証器が合わない応答
+
+バイナリストリームのような応答は、そのルートに `openapi.onMethod` 付きのミドルウェアを掛け、**生成結果だけ**を変えられます。たいてい `ctx.send` は狭めないので、実行時の型は自分で見てください。
 
 ```typescript
 import { middleware } from '@aomex/common';
 
-// [!code focus:19]
 export const openapiBinaryFile = middleware.web({
   fn: async (_ctx, next) => {
     return next();
   },
-  openapi: {
+  openapi: { // [!code focus:13]
     onMethod(methodItem) {
-      // [!code highlight]
       methodItem.responses ||= {};
       methodItem.responses['200'] = {
-        description: 'ファイルストリーム',
+        description: 'ファイル流',
         content: {
           'application/octet-stream': {
             schema: { type: 'string', format: 'binary' },
@@ -194,29 +261,24 @@ export const openapiBinaryFile = middleware.web({
 });
 ```
 
-## generateOpenapi のオプションと実行時の出口
+`response()` を掛けられる出口は、優先して `response()` を使い、何でもこのフックに頼らないでください。
 
-`generateOpenapi` はルートディレクトリを読み、`app` からグローバル `mount` / `envelope` を取り、メモリ上で OpenAPI Document を組み立てる。ファイル書き込み、Swagger / ReDoc への埋め込み、CI diff に使える。**HTTP は起動しない**。実行時の `ctx` 狭めは自動ではなく、ルート上の mount 次第。
+## 実行時に動的で規範を出す
 
-| `generateOpenapi` オプション | いつ使う |
-| --- | --- |
-| `routers` | 必須。Web のルート走査と同じ glob |
-| `app` | 本番と同じ `WebApp` インスタンス（mount・envelope を含む） |
-| `docs` | 必須；`openapi` で版を選び、`info` にタイトル・バージョン・説明など |
-| `fix` | `servers`、連絡先、ベンダー拡張。単一レスポンスはルートの `response()` を優先 |
-
-導出版は `docs.openapi` で決まる。推奨は `3.2.1`。ツール互換に合わせて `3.2.0`、`3.1.2`、`3.1.1`、`3.1.0` も選べる。生成器は主なドキュメント構造を保ち、必要なら対象の 3.1 版へダウングレードする。`docs.openapi` の省略は型チェックを通らない。
-
-実行時に動的に仕様を返す（自前の `/openapi.json`）：
+ある環境では `GET /openapi.json` を出したくなります。ルートの中で同じ `generateOpenapi` を呼べます。JSON を出すそのルートはたいてい `docs.showInOpenapi: false` にし、ドキュメントが自分自身を記述しないようにします。
 
 ```typescript
+// src/routers/openapi.router.ts
+import { generateOpenapi } from '@aomex/openapi-generator';
+import { Router } from '@aomex/web';
 import { app } from '@/web';
+
+export const router = new Router();
 
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
   action: async (ctx) => {
-    const document = await generateOpenapi({
-      // [!code highlight]
+    const document = await generateOpenapi({ // [!code focus:8]
       routers: './src/routers',
       app,
       docs: {
@@ -229,15 +291,13 @@ router.get('/openapi.json', {
 });
 ```
 
-リクエストのたびにルートを走査する。アクセスが多いならキャッシュするか、下記の Console 落とし＋静的ファイルに切り替える。
+`pnpm start` のあと [http://localhost:3000/openapi.json](http://localhost:3000/openapi.json) を開くと、JSON が見えるはずです。リクエストのたびにルートを走査します。アクセスが頻繁ならキャッシュを足すか、下の Console 書き出し + 静的ファイルに替えます。本番のドキュメントサイトは書き出しを使うことが多いです。
 
-::: warning
-`generateOpenapi` の `app` は**必須**（型定義上も）。本番と**同じ設定**（同一インスタンスがいちばん楽）。省略するとコンパイルを通らない。別の mount / envelope を渡すと、ドキュメント上の認証・formatError・エンベロープが実環境と合わなくなる。
-:::
+## Console でファイルに書き出す
 
-## Console 落とし：`openapi()` + `pnpm aomex openapi`
+HTTP プロセスは触らず、契約をファイルにしたいときは、`ConsoleApp` の `mount` に `openapi({ routers, app, … })` を掛け、`pnpm aomex openapi` を実行します。生成結果は HTTP 上で今生成したものと同じ契約で、バッチ処理でディスクへ書くだけです。CLI 入口は [Console アプリケーションのエントリ](/ja/console/) を見てください。
 
-HTTP プロセスを変えず、契約を**ファイルに書きたい**ときは、`ConsoleApp` の mount に `openapi({ routers, app, saveToFile, … })` を載せ、`pnpm aomex openapi` を実行する。中身は同じ生成ロジックで、バッチとしてディスクに書く。
+`src/cli.ts` を開き、`mount` に `openapi(...)` を足します。Web 入口から `import { app }` し、Web 入口がすでに `import.meta.main` で `listen` を包んでいることに注意してください。
 
 ```typescript
 // src/cli.ts
@@ -246,14 +306,13 @@ import { commanders, ConsoleApp } from '@aomex/console';
 import { app } from '@/web';
 import { logger } from '@/services/logger.service';
 
-new ConsoleApp({
+const cli = new ConsoleApp({
   logger,
-  language: 'zh-CN',
+  language: 'ja-JP',
   mount: [
-    openapi({
-      // [!code focus:18]
+    openapi({ // [!code focus:16]
       routers: './src/routers',
-      app, // [!code highlight]
+      app,
       saveToFile: 'openapi.json',
       docs: {
         openapi: '3.2.1',
@@ -270,24 +329,28 @@ new ConsoleApp({
     commanders('./src/commanders'),
   ],
 });
+
+const code = await cli.run();
+await cli.exit(code);
 ```
+
+プロジェクト根で：
 
 ```bash
 pnpm aomex openapi
-# または：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
 ```
 
-成功すると、カレントディレクトリ（または設定したパス）に契約ファイルができる。`routers` / `app` / `docs` / `fix` の意味は `generateOpenapi` と同じ。追加されるのは `saveToFile`（既定は `openapi.json`）。
+または：
 
-::: tip
-Console 落としやスクリプト生成は Web モジュールを import する。`import.meta.main` で `app.listen()` を包み、CLI 実行で HTTP が立ち上がらないようにする。
-:::
+```bash
+node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
+```
 
-::: warning
-`saveToFile` のパスは CI 成果物ディレクトリと揃える。さもないとパイプラインがファイルを見つけられず、下流の SDK が古い契約のままになる。ルートや `app` の mount / envelope を変えたら `pnpm aomex openapi` を実行し、リポジトリ内の契約ファイルをずらしたままにしない。
-:::
+成功すると、現在の作業ディレクトリ（または設定したパス）に契約ファイルが現れます。端末には生成と検証の過程が出ます。`openapi.json` を開き、自分のパスがあることを確認します。
 
-CI への成果物登録の例：
+`routers` / `app` / `docs` / `fix` は `generateOpenapi` と同じです。余分なオプション：
+
+**`saveToFile`**：どのファイルへ書くか。既定は `openapi.json`。パスが `.yaml` / `.yml` で終わると YAML で保存します。CI の成果物ディレクトリと揃えないと、パイプラインがファイルを見つけられず、下流の SDK は古い契約を使い続けます。
 
 ```typescript
 openapi({
@@ -301,22 +364,46 @@ openapi({
 });
 ```
 
-| シナリオ | やり方 |
+**`commandName`**：指令名。既定は `openapi`。既存の指令と名前がぶつかるときに変えます。
+
+```typescript
+openapi({
+  commandName: 'docs:openapi', // [!code highlight]
+  routers: './src/routers',
+  app,
+  docs: { openapi: '3.2.1' },
+});
+```
+
+変えたあとは `pnpm aomex docs:openapi` を実行します。
+
+**`fileMode`**：書き出したファイルのシステム権限。普通は変えません。デプロイ環境がファイル権限を要求するときに配ります。
+
+```typescript
+openapi({
+  routers: './src/routers',
+  app,
+  saveToFile: 'openapi.json',
+  fileMode: 0o644, // [!code highlight]
+  docs: { openapi: '3.2.1' },
+});
+```
+
+Console の書き出しも、スクリプト生成も、あなたの Web モジュールを `import` します。`import.meta.main` で `app.listen()` を包み、CLI を走らせた瞬間に HTTP が起きないようにします。ルートを変えた、または `app` の mount / envelope を変えたら、もう一度 `pnpm aomex openapi` を走らせてください。リポジトリの契約ファイルは自分では更新されません。
+
+## 生成したあと、どう見るか
+
+| いまやりたいこと | やり方 |
 | --- | --- |
-| CI で毎ビルド契約を保管 | `openapi()` + `pnpm aomex openapi` |
-| ルート変更後にローカルでファイル更新 | 同上を手動実行 |
-| 実行時に最新 JSON をリクエストごとに返す | Web ルートから `generateOpenapi({ routers, app, docs: { openapi, info } })`（`docs.openapi` 必須） |
-| 開発中にブラウザで試す | まず [ドキュメント UI の選び方](/ja/openapi/choose-ui) を読み、[Swagger](/ja/openapi/swagger-ui) / [Redoc](/ja/openapi/redoc-ui) / [Scalar](/ja/openapi/scalar-ui) で落としファイルまたは動的 `generateOpenapi` を読み込む |
+| CI のビルドごとに契約を保管する | `openapi()` + `pnpm aomex openapi` |
+| ルートを変えたあとローカルでファイルを更新する | 同上。手動で一度走らせる |
+| 実行時にリクエストごとに最新 JSON を出す | Web ルートで `generateOpenapi({ routers, app, docs })` を呼ぶ |
+| 開発中に開いて試す | 先に [ドキュメント UI の選び方](/ja/openapi/choose-ui) を読み、[Swagger](/ja/openapi/swagger-ui) / [Redoc](/ja/openapi/redoc-ui) / [Scalar](/ja/openapi/scalar-ui) を掛ける |
 
-落としと実行時の動的 `/openapi.json` は別物。高頻度のオンライン走査は CPU を食う。本番のドキュメントサイトは多く、落とし＋静的配信か UI プラグインがファイルを読む形になる。
+書き出しと、実行時に動的で `/openapi.json` を出すのは別物です。高頻度でオンライン走査すると CPU を食います。
 
-ルートに載せられる response は `response()` で維持し、`fix` だけで各行を手修正しない。`docs.summary` / tags を忘れても生成は動くが、連携先がドキュメントを読むときはつらい——グループ分けと説明文は [タグ](/ja/openapi/tags) · [Markdown 記述](/ja/openapi/markdown) を参照。JSON を返すルートは多く `docs.showInOpenapi: false` にし、自分自身を再帰記述しない。
+ルートに掛けられる `response()` は、できるだけそれで保守してください。`docs.summary` / tags を忘れても生成は使えますが、連携先がドキュメントを読むのが苦しくなります。
 
-## 関連
+サイト全体で [レスポンスのエンベロープ](/ja/web/envelope) を開いているときは、同じ `app` を渡すと、生成結果に包んだあとの形が載ります。`skipEnvelope` のステータスコードは元のまま残ります。
 
-- [タグ](/ja/openapi/tags)
-- [Markdown 記述](/ja/openapi/markdown)
-- [制約付きレスポンス](/ja/web/response)
-- [レスポンスエンベロープ](/ja/web/envelope)（`app` 渡しで成否枝を 200 に収める；`skipEnvelope` のステータスコードはそのまま保持）
-- [エラーフォーマット](/ja/web/errors)
-- [ドキュメント UI の選び方](/ja/openapi/choose-ui) · [Swagger UI](/ja/openapi/swagger-ui) · [Redoc UI](/ja/openapi/redoc-ui) · [Scalar UI](/ja/openapi/scalar-ui)
+グループと長い説明はそれぞれ [Tags によるグループ分け](/ja/openapi/tags) · [Markdown 記述](/ja/openapi/markdown) を見てください。

@@ -4,118 +4,329 @@ outline: deep
 
 # Mongoose
 
-Mongoose は Node.js から MongoDB を読み書きするためのライブラリです。まず Schema でドキュメントのフィールドを決め、Model にコンパイルしてから作成・照会・更新・削除します。このパッケージは mongoose `^9` を要求します。Schema、Model、クエリの書き方は [Mongoose 公式ドキュメント](https://mongoosejs.com/docs/) を見てください。
+[Mongoose](https://mongoosejs.com/docs/) は Node.js で [MongoDB](https://www.mongodb.com/docs/) を読み書きするために使います。先に Schema で1つのドキュメントにどのフィールドがあるかを決め、Model にコンパイルしてから増減改查します。`@aomex/mongoose` は mongoose **`^9`** を要求します。Schema、Model、照会の書き方は [Mongoose 公式ドキュメント](https://mongoosejs.com/docs/) を見てください。
 
-MongoDB プロジェクトでよくある痛点：**HTTP 入参用の検証と Mongoose Schema を二重に手書き**し、フィールド変更で二箇所がずれる。`defineMongooseModel` はルートと同じ rule で Mongoose Schema を生成し、ObjectId / Decimal128 検証を拡張する——本ページはモデル定義、HTTP 接続、型の期待をつなぐ。
+MongoDB プロジェクトでよくある困りごとは、HTTP 入力で検証を1つ手書きし、Mongoose Schema でもう1つ手書きすると、フィールドを変えたときに2箇所がずれることです。`defineMongooseModel` はルートと同じ `rule` で Mongoose Schema を作り、ObjectId / Decimal128 のような Mongo 専用の検証も付けます。
 
-複雑なインデックス、Mongoose ミドルウェア、DB にだけあるフィールドはモデルやルート response で補う。ブリッジが覆えないものは Mongoose に戻す。
+下では MongoDB に繋ぎ、`defineMongooseModel` で `article` を書き、`/articles` を掛けます。起動後にこのアドレスを開くと、空の DB なら `[]`、作成成功後の本文には文字列形式の `id` があります。複雑なインデックス、Mongoose ミドルウェア、データベースにだけあるフィールドは、そのままモデルまたはルートの `response()` で自分で補います。このパッケージは「rule → Schema → Model」をつなぐ手伝いで、外向き DTO の切り出しは代わりにしません。
 
-## defineMongooseModel
+まだ起動できる aomex プロジェクトがないときは、先に [クイックインストール](/ja/starting/installation) を進めてください。ルート、`body()`、`response()` がまだ慣れないときは、先に [HTTP ルート](/ja/web/router) · [リクエストボディ](/ja/web/body) · [レスポンスの制約](/ja/web/response) を見てください。`rule` がまだ慣れないときは、先に [バリデータの概要](/ja/validators/) を見てください。手元または Docker に MongoDB が一台必要で、接続文字列はあとで `.env` の `DATABASE_URL` に書きます。スキャフォールド作成時に Mongoose を選んでいれば、下のファイルはたいていプロジェクトにあります。
+
+## Mongoose を入れる
+
+**プロジェクト根**で実行します：
 
 ```bash
 pnpm add @aomex/mongoose mongoose
 ```
 
+mongoose 8 以前を入れると peer が合わず、型も実行時も問題が出ることがあります。
+
+## MongoDB に繋ぐ
+
+`.env` の `DATABASE_URL` を自分の DB に合わせます。例：
+
+```bash
+DATABASE_URL=mongodb://root:abcde@localhost:27017/snapshot-demo?authSource=admin
+```
+
+`src/services/mongoose.service.ts` を新規作成または開き、アプリ起動時に繋ぎ、停止時に切ります：
+
 ```typescript
+// src/services/mongoose.service.ts
+import { registerLifecycle } from '@aomex/common';
+import mongoose from 'mongoose';
+import { configs } from '@/configs';
+
+await registerLifecycle({
+  onInit: async () => {
+    const uri = configs.database;
+    if (!uri) {
+      throw new Error('DATABASE_URL is required');
+    }
+    await mongoose.connect(uri);
+  },
+  onDestroy: () => {
+    return mongoose.disconnect();
+  },
+});
+
+export { mongoose };
+```
+
+`src/configs` がなければ、`uri` を一時的に `process.env.DATABASE_URL` と書けます。DB が起きていない、アカウントやパスワードが違うと、`pnpm start` は起動段階で失敗し、インターフェースもデータを取れません。
+
+## 同じ rule でモデルを定義する
+
+`src/models/article.model.ts` を新規作成します。`schemas` にフィールドルールを書きます。入れ子の裸オブジェクトは自動でオブジェクト検証にまとまり、書き方はルートの `body({ ... })` と同じ系統です。`timestamps`、`indexes`、`versionKey` およびほかの Schema オプションは Mongoose に渡されます。
+
+```typescript
+// src/models/article.model.ts
 import { rule } from '@aomex/common';
 import { defineMongooseModel } from '@aomex/mongoose';
 
-export const User = defineMongooseModel('users', {
-  schemas: { // [!code focus:8]
-    name: rule.string(),
-    email: rule.email(),
-    profile: {
-      bio: rule.string().optional(),
-    },
+export const ArticleModel = defineMongooseModel('article', {
+  schemas: { // [!code focus:7]
+    title: rule.string(),
+    content: rule.string(),
+    summary: rule.string().optional().nullable(),
+    published: rule.boolean().default(false),
+    tags: rule.array(rule.string()).optional().nullable(),
   },
-  timestamps: true,
-  versionKey: false,
-  indexes: [{ fields: { email: 1 }, unique: true }],
+  timestamps: {
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
+  indexes: [{ fields: { title: 1 } }],
 });
 ```
 
-楽観ロックフィールドを残しつつ列名だけ変えるなら `versionKey` を文字列（例 `'version'`）に——Mongoose の `__v` 意味にマップされる。
+`defineMongooseModel` は標準の Mongoose Model を返します。作成、照会でドキュメントフィールドにホバーすると、型はよく上の rule と揃います。`timestamps: true` は既定の `createdAt` / `updatedAt` を使います。下線の列名にしたいときは、上のようなオブジェクトで書きます。
 
-`versionKey` を切るとドキュメントに `__v` は無い。既定のままならクエリ結果に残ることがある——外向き JSON の前に下の `formatMongoResult` で整える。
+楽観ロックのフィールドは切りたくないが列名は変えたいときは、`versionKey` を文字列にします（例：`'version'`）。`false` にすると、ドキュメントに `__v` はなくなります。既定のままなら、照会結果に `__v` が付くことがあります——外向き JSON の前に、後述の `formatMongoResult` で整えるのがよいです。
 
-Mongo 専用ルールはパッケージを読み込んで登録（パスはプロジェクト入口に合わせる）：
+ユニークインデックスが必要なとき：
+
+```typescript
+indexes: [{ fields: { title: 1 }, unique: true }],
+```
+
+このパッケージは**ミドルウェアではない**ので、`WebApp.mount` に掛ける必要はありません。
+
+## ObjectId と Decimal128
+
+ObjectId、Decimal128 は `@aomex/common` 同梱ではありません。使う前に、このファイルは先に `@aomex/mongoose` を import している必要があります（たとえばすでに `import { defineMongooseModel }`）。`import { rule } from '@aomex/common'` だけだと、型も実行時も `rule.mongoObjectId()` が見つかりません。
 
 ```typescript
 import { rule } from '@aomex/common';
 import '@aomex/mongoose';
 
-rule.mongoObjectId();
-rule.mongoDecimal128();
+const ownerId = rule.mongoObjectId();
+const amount = rule.mongoDecimal128();
 ```
 
-典型のレイヤ（本パッケージは**ミドルウェアではない**）：
-
-1. `src/models/user.model.ts` — `defineMongooseModel`
-2. `src/schemas/user.schema.ts` — 共有入参 / 出参 schema
-3. `src/routers/user.router.ts` — body / response で schema またはフィールド表を参照
-4. `src/web.ts` — 通常の WebApp + routers
+モデルのフィールドにも直接書けます：
 
 ```typescript
-import { body, response } from '@aomex/web';
-import { userBodySchema } from '@/schemas/user.schema';
+schemas: {
+  owner_id: rule.mongoObjectId(),
+  price: rule.mongoDecimal128(),
+},
+```
 
-router.post('/users', {
-  mount: [body(userBodySchema)], // [!code highlight]
-  response: { content: {/* 外向き DTO。DB 専用フィールドを既定で漏らさない */} },
-  action: async (ctx) => {
-    await User.create(ctx.body);
-    ctx.send({ ok: true });
-  },
+HTTP 入力でクライアントが文字列を渡すなら、型ヒントを見てさらに `transform` するかを決めます。自前ルールの書き方は [カスタムバリデータ](/ja/advanced/validator) を見てください。
+
+## ルートでも同じフィールドを使う
+
+`@aomex/mongoose` は「作成 body」を自動では作りません。モデルフィールドと HTTP 入力で rule を共有するなら、`src/schemas/` に抜き出し、両側で参照します。モデルだけ定義し、ルートでもう1つの形を手書きすると、フィールドを変えると、やはり2箇所を直すことになります。
+
+`src/schemas/article.schema.ts` を新規作成します：
+
+```typescript
+// src/schemas/article.schema.ts
+import { rule } from '@aomex/common';
+
+export const articleCreateBody = {
+  title: rule.string().trim().length({ min: 5, max: 50 }),
+  content: rule.string(),
+  summary: rule.string().trim().length({ max: 200 }).optional().nullable(),
+  published: rule.boolean().optional(),
+  tags: rule.array(rule.string()).optional().nullable(),
+};
+
+export const articleUpdateBody = {
+  title: rule.string().trim().length({ min: 5, max: 50 }).optional(),
+  content: rule.string().optional(),
+  summary: rule.string().trim().length({ max: 200 }).optional().nullable(),
+  published: rule.boolean().optional(),
+  tags: rule.array(rule.string()).optional().nullable(),
+};
+
+export const articleResponse = rule.object({
+  id: rule.string(),
+  title: rule.string(),
+  content: rule.string(),
+  summary: rule.string().nullable(),
+  published: rule.boolean(),
+  tags: rule.array(rule.string()).nullable(),
+  created_at: rule.date(),
+  updated_at: rule.date(),
 });
 ```
 
-`defineMongooseModel` は標準 Mongoose Model を返し、**入出力**向けの推論を付ける——作成・クエリ時にドキュメントフィールドをホバーすると rule チェーンと揃いやすい。`schemas` 内のネスト裸オブジェクトはオブジェクト検証に畳まれ、ルートの `body({ ... })` と同じ書き方。`rule.mongoObjectId()` 等は **`import '@aomex/mongoose'` の後**でないと rule に現れない。型も実行時も。side-effect import を忘れると登録されない。
+モデルの `title: rule.string()` は格納できるかだけを見ます。HTTP でもっと厳しくする（最短 5 文字）なら、schema の層で足します。外向きの応答では、Mongo ドキュメントをそのまま出さないのが既定です。
 
-### 出参に `formatMongoResult`
+## 照会結果を出せる JSON に整える
 
-`formatMongoResult` は `find` / `findOne` のドキュメントまたは lean オブジェクトを `ctx.send` 向き JSON に畳む：`ObjectId`、`Decimal128` は文字列、`__v` 除去。既定で `_id` を `id` に。第 2 引数 `true` なら `id` と `createdAt` / `updatedAt`（およびスネークケース）も除去——業務フィールドだけの一覧向け。
+`formatMongoResult` は `find` / `findOne` で得たドキュメントまたは lean オブジェクトを、`ctx.send` しやすい JSON にまとめます：
+
+- `ObjectId`、`Decimal128` は文字列になる
+- `__v` を除く
+- 既定で `_id` を `id` に変える
+
+第二引数に `true` を渡すと、さらに `id` および `createdAt` / `updatedAt`（と下線命名）を除きます。業務フィールドだけ返すリスト向けです。パスワードや内部マーカーなどの業務フィールドは**代わりに除きません**。それらはそのまま `response({ content })` か明示的な選び出しに頼ります。
+
+`src/services/article.service.ts` を新規作成します：
 
 ```typescript
-import { Router } from '@aomex/web';
+// src/services/article.service.ts
+import { Service } from '@aomex/common';
 import { formatMongoResult } from '@aomex/mongoose';
-import { User } from '@/models/user';
+import { ArticleModel } from '@/models/article.model';
 
-export const router = new Router();
+type ArticleInput = {
+  title: string;
+  content: string;
+  summary?: string | null;
+  published?: boolean;
+  tags?: string[] | null;
+};
 
-router.get('/users/:id', {
+export default class ArticleService extends Service {
+  async findArticles() {
+    const docs = await ArticleModel.find().sort({ created_at: -1 }).lean();
+    return formatMongoResult(docs); // [!code highlight]
+  }
+
+  async findArticleById(id: string) {
+    const doc = await ArticleModel.findById(id).lean();
+    return formatMongoResult(doc);
+  }
+
+  async createArticle(data: ArticleInput) {
+    const doc = await ArticleModel.create(data);
+    return formatMongoResult(doc);
+  }
+
+  async updateArticle(id: string, data: Partial<ArticleInput>) {
+    const doc = await ArticleModel.findByIdAndUpdate(id, data, {
+      new: true,
+    }).lean();
+    return formatMongoResult(doc);
+  }
+}
+```
+
+`src/services/index.ts` を開き、`article` を袋に足します（袋にすでにほかのサービスがあるときは、この1項目だけ足す）：
+
+```typescript
+import { combineServices } from '@aomex/common';
+
+export const services = await combineServices({
+  article: () => import('./article.service.js'),
+});
+```
+
+書き方は [サービス層](/ja/core/service) を見てください。見つからないとき `formatMongoResult(null)` は `null` になり、ルートでさらに `ctx.throw(404)` します。
+
+## /articles を掛けてデータを取る
+
+`src/routers/article.router.ts` を新規作成します。Mongo の `_id` は文字列なので、パスパラメータは `rule.string()` を使い、`rule.int()` にはしないでください。
+
+```typescript
+// src/routers/article.router.ts
+import { rule } from '@aomex/common';
+import { body, params, response, Router } from '@aomex/web';
+import { services } from '@/services';
+import {
+  articleCreateBody,
+  articleResponse,
+  articleUpdateBody,
+} from '@/schemas/article.schema';
+
+export const router = new Router({
+  prefix: '/articles',
+});
+
+router.get('/', {
+  mount: [
+    response({
+      statusCode: 200,
+      content: rule.array(articleResponse),
+    }),
+  ],
   action: async (ctx) => {
-    const doc = await User.findById(ctx.params.id);
-    if (!doc) {
-      return ctx.throw(404, '用户不存在');
-    }
-    const row = formatMongoResult(doc); // [!code highlight]
-    ctx.send(row);
+    const articles = await services.article.findArticles();
+    ctx.send(articles);
   },
 });
 
-router.get('/users', {
+router.post('/', { // [!code focus:13]
+  mount: [
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+  ],
   action: async (ctx) => {
-    const list = await User.find().limit(20).lean();
-    const rows = formatMongoResult(list, true); // [!code highlight]
-    ctx.send({ items: rows });
+    const article = await services.article.createArticle(ctx.body);
+    ctx.send(201, article);
+  },
+});
+
+router.get('/:id', {
+  mount: [
+    params({ id: rule.string() }),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '記事が存在しない' }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.findArticleById(ctx.params.id);
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
+  },
+});
+
+router.patch('/:id', {
+  mount: [
+    params({ id: rule.string() }),
+    body(articleUpdateBody),
+    response({ statusCode: 200, content: articleResponse }),
+    response({ statusCode: 404, description: '記事が存在しない' }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.updateArticle(
+      ctx.params.id,
+      ctx.body,
+    );
+    if (!article) {
+      return ctx.throw(404);
+    }
+    ctx.send(article);
   },
 });
 ```
 
-機微や DB 専用フィールドが残るなら `response({ content })` や明示的 pick を続ける。`formatMongoResult` が業務 DTO を切り詰めるわけではない。
+リストが業務フィールドだけ返したいなら、Service を `formatMongoResult(docs, true)` に変え、同時に `articleResponse` から `id` と時刻フィールドを外します。でないと `response()` が合いません。
 
-## モデルフィールドと外向き DTO
+`src/web.ts` の `mount` に `routers('./src/routers')` があることを確認します。起動：
 
-`schemas` にフィールド → Validator（ネスト裸オブジェクトはオブジェクト検証に畳まれる）。`indexes`、`timestamps`、`versionKey` および他の SchemaOptions は Mongoose に透過——複合ユニーク、pre hook など検証器が覆えないものはモデル層で。
+```bash
+pnpm start
+```
 
-外向きに Mongoose ドキュメントをそのまま `ctx.send` しない。機微・DB 専用が漏れる。ルートで `response({ content })` や明示 pick で DTO に。
+端末には `HTTP server is listening` に近い行が見えるはずで、ポートの既定は **3000** です。ブラウザで [http://localhost:3000/articles](http://localhost:3000/articles) を開くと、空の DB なら `[]` が見えます。続けて1件作ります：
 
-[Prisma](/ja/orm/prisma) / [Drizzle](/ja/orm/drizzle) とは別シーン：ここは Mongoose + Mongo。SQL 表から検証を生成する一式は無い。モデルだけ定義しルートは別 shape を手書きすると、フィールド変更で二箇所直しになり「rule 共有」の意図に反する。
+```bash
+curl -s -X POST http://localhost:3000/articles \
+  -H 'content-type: application/json' \
+  -d '{"title":"hello mongoose","content":"first article","tags":["aomex"]}'
+```
 
-## 関連
+成功時のステータスは **201** です。本文には文字列形式の `id`（`{ "$oid": "..." }` ではない）と、`title`、`tags` が見えるはずです。もう一度 `/articles` を開くと、リストにいま作った1件があるはずです。`title` が 5 文字未満だと **422** を返します。`formatMongoResult` がないと、ブラウザでは `_id`、`__v` がよく見え、フロントが `id` で取ると空になります。
 
-- [Mongoose 公式ドキュメント](https://mongoosejs.com/docs/)
-- [Prisma](/ja/orm/prisma) / [Drizzle](/ja/orm/drizzle)
-- カスタム Mongo ルールの考え方：[カスタムバリデータ](/ja/advanced/validator)（mongoObjectId と同源）
-- HTTP 入参：[リクエストボディ](/ja/web/body)
-- バリデータ一覧：[builtins](/ja/validators/builtins)
+`GET /articles/not-an-id` のとき、`findById` が不正な id で例外を投げると、プロジェクトのエラー処理しだいで 4xx / 5xx になります。もっと早く止めたいときは、`params.id` にもっと厳しいルールを付けます（たとえば `rule.mongoObjectId()` の文字列形と組み合わせる。型ヒントに従う）。
+
+## モデルと外向きフィールドはどこに書くか
+
+| どこに置くか | 何を書くか |
+| --- | --- |
+| `src/models/*.model.ts` | 格納フィールド、インデックス、timestamps、versionKey |
+| `src/schemas/*.schema.ts` | HTTP 入力、外向き DTO |
+| ルートの `body()` / `response()` | 上の schema を参照する |
+| `formatMongoResult` | ドキュメントを JSON 化できるオブジェクトにまとめる |
+
+[Prisma](/ja/orm/prisma) / [Drizzle](/ja/orm/drizzle) とは違い、ここには「SQL 表から検証を生成する」仕組みはありません。rule は自分でモデルとルートのあいだで共有してください。

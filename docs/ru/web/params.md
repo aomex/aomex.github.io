@@ -4,25 +4,41 @@ outline: deep
 
 # Параметры пути
 
-Шаблон вида `/users/:id` кладёт совпавший сегмент в `ctx.request.params` как **строку**. В `mount` — `params()` для типа и диапазона; в коде — уже `ctx.params`. Неверная форма — **422**, нет сущности — **404**.
+`42` в `/users/42` — параметр пути: он стоит внутри пути URL и указывает на «этот» ресурс. После того как маршрут записан как `/users/:id`, совпавший сегмент сначала появляется в `ctx.request.params` как **строка**.
+
+В mount маршрута повесьте `params()` и через [валидаторы](/ru/validators/) проверьте тип и диапазон. После успешной проверки в бизнесе читайте `ctx.params`. Недопустимая форма возвращает **422**; форма верная, но такого человека в базе нет — тогда вы в action возвращаете **404**. Как писать шаблон пути (`:id`, необязательный сегмент, wildcard) — на странице [маршруты API · синтаксис пути](/ru/web/router#path-patterns-rou3). Если сервер ещё не поднят, сначала смотрите [вход Web-приложения](/ru/web/) и [маршруты API](/ru/web/router). `params()` импортируется из `@aomex/web`, `rule` — из `@aomex/common`, отдельный пакет не нужен.
+
+## Превратить /users/:id в число
+
+Создайте `src/routers/user.router.ts` (если файл уже есть, допишите этот маршрут):
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
 export const router = new Router();
 
-// [!code focus:16]
-router.get('/users/:id', {
+const users = [
+  { id: 1, name: 'Ada' },
+  { id: 2, name: 'Bob' },
+];
+
+function findUser(id: number) {
+  return users.find((item) => {
+    return item.id === id;
+  });
+}
+
+router.get('/users/:id', { // [!code focus:15]
   mount: [
     params({
-      // [!code highlight]
       id: rule.int().min(1),
     }),
   ],
   action: async (ctx) => {
     const { id } = ctx.params;
-    const user = await findUser(id);
+    const user = findUser(id);
     if (!user) {
       return ctx.throw(404, 'user not found');
     }
@@ -31,28 +47,74 @@ router.get('/users/:id', {
 });
 ```
 
-`:id` матчит любую строку — это не значит валидный ID; диапазон и UUID — валидатору. Ошибка формы — **422**, отсутствие — **404**, иначе мониторинг путает опечатки с «не найдено».
+`:id` совпадает с любым куском текста, но это не значит, что это допустимый id. Диапазон и «целое ли» отдайте валидатору. Неверная форма — **422**, человека нет — **404**, иначе мониторинг посчитает «id написали неверно» как «ресурса нет».
 
-После `params({ id: rule.int().min(1) })` у `ctx.params.id` тип number. Ключ schema должен совпадать с `:userId` в шаблоне. Без `params()` только строки — легко смешать `"42"` и `42`. Если путь не совпал с маршрутом, `params()` не выполняется — это 404, не валидационный 422.
+Если после `if (!user)` ещё нужен `user`, пишите `return ctx.throw(...)`. Если только throw и не return, следующий код в типах всё ещё может считать `user` пустым.
 
-`:userId` в пути и `params({ id: ... })` — разные ключи. Не дублируй id в query и не делай query главным — расходится кэш, права и логи.
+После запуска сервера:
 
-## UUID и несколько сегментов
-
-Публичный ID — UUID: `rule.uuid()`, чтобы произвольная строка не считалась валидным первичным ключом. Несколько плейсхолдеров (`/users/:userId/posts/:postId`) — все ключи в **одном** `params({ ... })`, имена как в шаблоне.
-
-Ресурс с UUID наружу:
-
-```typescript
-params({ id: rule.uuid() }),
+```bash
+curl http://localhost:3000/users/1
+curl http://localhost:3000/users/ab
+curl http://localhost:3000/users/99
 ```
 
+Первый вернёт JSON Ada. Второй: `ab` не целое, **422**. Третий: форма верная, но в списке нет, **404**. Если путь записан как `/user/1` (без s), маршрут вообще не совпадёт, тоже 404, но это «такого маршрута нет», params() не выполнится.
+
+После `params({ id: rule.int().min(1) })` поле `ctx.params.id` — number. Имя в шаблоне маршрута и ключ в schema должны совпадать: маршрут пишет `:userId`, schema тоже должна писать `userId`. Без params() значение остаётся строкой, и `"42"` с `42` при сравнении легко перепутать.
+
+::: warning
+Не передавайте id ещё раз в query и не считайте query главнее. Если путь и query разошлись, кэш, права и логи не сойдутся.
+:::
+
+## UUID и несколько параметров на одном пути
+
+Если внешний id — UUID, используйте `rule.uuid()`, чтобы произвольную строку не принять за допустимый первичный ключ. Что такое UUID и какие ещё формы бывают — на странице [rule.uuid()](/ru/validators/rules/uuid).
+
+Вставьте весь блок ниже в `src/routers/user.router.ts` (можно заменить первый `/users/:id` этой страницы):
+
 ```typescript
-// [!code focus:13]
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { params, Router } from '@aomex/web';
+
+export const router = new Router();
+
+const users = [
+  { id: '550e8400-e29b-41d4-a716-446655440000', name: 'Ada' },
+];
+
+router.get('/users/:id', { // [!code focus:16]
+  mount: [
+    params({
+      id: rule.uuid(),
+    }),
+  ],
+  action: async (ctx) => {
+    const user = users.find((item) => {
+      return item.id === ctx.params.id;
+    });
+    if (!user) {
+      return ctx.throw(404, 'user not found');
+    }
+    ctx.send(user);
+  },
+});
+```
+
+```bash
+curl http://localhost:3000/users/550e8400-e29b-41d4-a716-446655440000
+curl http://localhost:3000/users/1
+```
+
+Первый должен вернуть JSON Ada. Второй: `1` не UUID, **422**.
+
+Если в одном пути несколько заполнителей, объявите все ключи в **одном** `params({ ... })`, имена должны совпадать с шаблоном маршрута:
+
+```typescript
 router.get('/users/:userId/posts/:postId', {
   mount: [
     params({
-      // [!code highlight]
       userId: rule.int().min(1),
       postId: rule.int().min(1),
     }),
@@ -64,9 +126,11 @@ router.get('/users/:userId/posts/:postId', {
 });
 ```
 
-## Переиспользование param schema
+Запрос `/users/1/posts/9`: в ответе оба поля — числа. `/users/ab/posts/9` даст **422**. Если пропустить один ключ, это значение не появится в `ctx.params`.
 
-Повторяющийся `:id` — вынеси форму `params` в schema, как [body / query](/ru/web/body). Смена правил (int → uuid) — в одном месте.
+## Одна форма id на несколько маршрутов
+
+Если `:id` повторяется в нескольких маршрутах, вынесите форму params в файл schema — так же, как переиспользуют body / query. Позже смена int на uuid — правка одного schema.
 
 ```typescript
 // src/schemas/user-id-param.schema.ts
@@ -78,42 +142,49 @@ export const userIdParamSchema = schema({
 ```
 
 ```typescript
-import { params } from '@aomex/web';
+// src/routers/user.router.ts
+import { params, Router } from '@aomex/web';
 import { userIdParamSchema } from '@/schemas/user-id-param.schema';
 
-router.get('/users/:id', {
-  // [!code focus:5]
-  mount: [params(userIdParamSchema)], // [!code highlight]
+export const router = new Router();
+
+router.get('/users/:id', { // [!code focus:6]
+  mount: [params(userIdParamSchema)],
   action: async (ctx) => {
-    ctx.send(await findUser(ctx.params.id));
+    ctx.send({ id: ctx.params.id });
   },
 });
 ```
 
-После `params()` в OpenAPI path-параметры автоматически `in: path` и `required`.
+Запрос с настоящим UUID, например `/users/550e8400-e29b-41d4-a716-446655440000`, должен дать 200; `/users/1` — 422.
 
-## Необязательные сегменты и многосегментные шаблоны
+После установки params() при генерации OpenAPI эти поля помечаются как параметры пути и обязательны (если у поля `optional()`, оно считается необязательным).
 
-Если в шаблоне есть `:id?` или `:path*`, в результате match **может не быть этого ключа**. Поле в schema помечайте `.optional()` (или задайте default), иначе законный запрос «без этого сегмента» превратится в **422** на валидации.
+## Что делать, если у необязательного сегмента нет id
+
+Когда маршрут записан как `:id?`, `:path*`, в результате совпадения **этого ключа может не быть**. Соответствующее поле в schema должно быть `.optional()` (или с `default`), иначе корректный запрос без этого сегмента на проверке станет 422.
+
+Добавьте этот маршрут к `src/routers/user.router.ts` из первого demo этой страницы; в файле должны остаться `users` и `findUser`:
 
 ```typescript
 router.get('/users/:id?', {
-  // [!code focus:8]
-  mount: [params({ id: rule.int().min(1).optional() })],
+  mount: [params({ id: rule.int().min(1).optional() })], // [!code highlight]
   action: async (ctx) => {
     if (ctx.params.id == null) {
-      ctx.send(await listUsers());
+      ctx.send(users);
       return;
     }
-    ctx.send(await findUser(ctx.params.id));
+    const user = findUser(ctx.params.id);
+    if (!user) {
+      return ctx.throw(404, 'user not found');
+    }
+    ctx.send(user);
   },
 });
 ```
 
-`:path+` — минимум один сегмент, поле обычно обязательно; `:path*` допускает ноль сегментов — для поля тоже `optional()`. Как писать шаблоны и приоритет статики: [HTTP-маршруты · Синтаксис пути](/ru/web/router#синтаксис-пути-rou3).
+`/users` выводит всех; `/users/1` возвращает одного человека; `/users/ab` по-прежнему 422.
 
-## Дальше
+`:path+` значит хотя бы один сегмент, поле обычно обязательно. `:path*` допускает ноль сегментов, поле тоже через `optional()`. Как писать шаблон пути и кто выигрывает у статического пути — на странице [маршруты API · синтаксис пути](/ru/web/router#path-patterns-rou3).
 
-- [Строка запроса](/ru/web/query)
-- [Тело запроса](/ru/web/body)
-- [HTTP-маршруты](/ru/web/router): шаблоны rou3 (необязательные / wildcard / regex)
+Язык текста при ошибке проверки идёт за [WebApp.language](/ru/web/#language). Как объявить успешное тело и 404 — на странице [ограничение ответа](/ru/web/response).

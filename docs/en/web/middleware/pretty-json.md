@@ -4,17 +4,24 @@ outline: deep
 
 # Pretty JSON
 
-In development, browsers show **indented JSON** instead of one long line. Off by default in production—body size grows a lot (especially mobile), and public APIs should not enlarge responses via query.
+API JSON usually arrives as one squeezed line. While developing, a body like that in the browser or `curl` is hard to scan for a field. Pretty JSON reformats the same data with indentation and line breaks. Content-Type stays JSON; no field is dropped.
+
+`prettyJson()` from `@aomex/pretty-json` formats JSON bodies into readable text after the route has written the response. Do not turn it on site-wide in production by default: indentation makes the body noticeably larger. A public API should not enlarge responses just because a query parameter is present. You already have a running [Web app](/en/web/) and a route that calls `ctx.send({ ... })`. Middleware lives in `src/web.ts`’s `mount`; if that is new, see [Middleware](/en/core/middleware).
+
+In the project root:
 
 ```bash
 pnpm add @aomex/pretty-json
 ```
 
-## Mount for development
+## Mount it in development; curl should show indentation
 
-`prettyJson()` runs **after** `await next()` and reformats JSON responses; add to `WebApp.mount`. Enable locally; production `enable: false`.
+`prettyJson()` with no arguments **pretty-prints by default** (`enable` defaults to `true`, 2 spaces per indent level). Locally you can mount the call with no options to save time. A safer approach is to turn it on by environment, so this config does not ship to production unchanged.
+
+Open `src/web.ts`:
 
 ```typescript
+// src/web.ts
 import { prettyJson } from '@aomex/pretty-json';
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
@@ -23,45 +30,112 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:7]
-    prettyJson({
-      enable: process.env.NODE_ENV !== 'production', // [!code highlight]
+  mount: [
+    prettyJson({ // [!code focus:4]
+      enable: process.env['NODE_ENV'] !== 'production',
       query: 'pretty',
     }),
     routers('./src/routers'),
   ],
 });
+
+app.listen(3000);
 ```
 
-Ordinary WebMiddleware; no extra ctx fields. When Content-Type stays JSON, body becomes `JSON.stringify(..., null, spaces)`; object-mode readable streams use streaming stringify. Default indent is `2` spaces; for 4 spaces:
+Prepare a route that returns an object, for example open or create `src/routers/demo.router.ts`:
 
 ```typescript
-prettyJson({
-  enable: true,
-  spaces: 4, // [!code highlight]
+// src/routers/demo.router.ts
+import { Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/demo/user', { // [!code focus:5]
+  action: async (ctx) => {
+    ctx.send({ id: 1, name: 'Ada' });
+  },
 });
 ```
 
-## Production on demand: `?pretty` only
+In the project root run `pnpm start`. When `NODE_ENV` is not `production`:
 
-When full-site pretty is off, disable `enable` and keep the query switch—`/internal/debug/state?pretty` indents only then. Do not rely on this on public routes.
+```bash
+curl -s http://localhost:3000/demo/user
+```
+
+On success you should see something like:
+
+```json
+{
+  "id": 1,
+  "name": "Ada"
+}
+```
+
+instead of `{"id":1,"name":"Ada"}`. Open the same URL in the browser; the page is indented text too.
+
+`prettyJson()` does not add fields to `ctx`. Only bodies the framework treats as JSON are rewritten. Object-mode readable streams are also pretty-printed; a plain byte stream (for example text you already stringified and sent as a stream) is not. Fields whose value is `undefined` are already dropped from JSON, and they still do not appear after pretty-print.
+
+Mounted **after** `routers`, the route already sent compact JSON; the body is not rewritten, and you still see one line.
+
+`prettyJson()` is on by default. If production forgets to turn `enable` off, a large list can become several times the compact JSON size. Before you ship, `curl` the production config and check that the body is one line again.
+
+## Site-wide switch: `enable`
+
+`enable` decides whether to pretty-print when the query is ignored.
+
+- Default: `true`.
+- Keep `true` only when you run it on your own machine and can accept a larger body.
+- In production, or any environment other people can reach, set `false`. After it is off, you can still turn it on per request with `query` below.
+
+Turn site-wide pretty-print off in production:
 
 ```typescript
 prettyJson({
   enable: false,
-  query: 'pretty', // [!code highlight]
-});
+  query: 'pretty',
+}),
 ```
 
-| Environment | Suggestion |
-| --- | --- |
-| Local | `enable: true`, or query only |
-| Production | `enable: false`; avoid public routes amplifying bodies |
+Restart and `curl` `/demo/user`; the body should be one line again. If it is still indented, check whether the process `NODE_ENV` was never set to `production`, or whether `query` was triggered by mistake.
 
-Large lists with pretty can be several times compact JSON size; Postman may lag. [Compress](/en/web/middleware/compress) helps a bit but the root issue is longer body.
+## Pretty-print only with a query parameter: `query`
 
-## Next steps
+`query` is the **parameter name** in the query string. When that key **appears** on the request, pretty-print runs even if `enable` is `false`. You do not need `?pretty=true`; `?pretty` is enough.
 
-- JSON response shape: [Constrain responses](/en/web/response)
-- Shrink size: [Compress](/en/web/middleware/compress)
-- Dev doc UI: [Swagger UI](/en/openapi/swagger-ui)
+- Default: unset. Unset, adding `?pretty` to the URL **does nothing**.
+- Set it when production is site-wide off and you want one switch for internal debugging, for example `/internal/debug/state?pretty`.
+- Do not treat this switch as a public feature on public routes: anyone can add the parameter and enlarge the response.
+
+```typescript
+prettyJson({
+  enable: false,
+  query: 'pretty',
+}),
+```
+
+```bash
+curl -s "http://localhost:3000/demo/user"
+curl -s "http://localhost:3000/demo/user?pretty"
+```
+
+The first should be one line; the second should be indented. The parameter name must match `query` exactly: if you set `'pretty'`, `?Pretty` or `?format=pretty` does nothing.
+
+## How many spaces: `spaces`
+
+`spaces` is how many spaces each indent level uses, the indent width when an object is formatted as JSON text.
+
+- Default: `2`.
+- Change it when the team uses 4 spaces, or when you want tighter or wider output.
+- A larger value only lengthens the body; it does not change fields.
+
+```typescript
+prettyJson({
+  enable: true,
+  spaces: 4,
+}),
+```
+
+Request `/demo/user` again; `"id"` should be preceded by 4 spaces, not 2. `spaces: 0` barely looks pretty-printed; keep 2 or 4 in general.
+
+Pretty-printed bodies are longer. [Compress](/en/web/middleware/compress) can shrink some of that, but the root cause is still pretty-print expanding the text. Production should not treat “pretty-print then compress” as the default shape of public APIs. Locally you can use `enable: true`, or keep site-wide off and use only `?pretty`; production uses `enable: false`. JSON business shape is in [Response constraints](/en/web/response).

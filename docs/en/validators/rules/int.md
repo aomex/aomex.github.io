@@ -4,9 +4,11 @@ outline: deep
 
 # rule.int()
 
-Validates **integers**: page numbers, quantities, auto-increment IDs, stock counts (within safe integer range).
+Page numbers, page size, auto-increment IDs, and stock counts are integers. After `rule.int()` passes you get a number, and the runtime value is an integer. Query almost always arrives as a string; by default `'2'` is converted to `2`. Decimals, `Infinity`, and non-numbers fail.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+Amounts should use [decimal](./decimal). Big integers beyond `Number.MAX_SAFE_INTEGER` should use [bigint](./bigint). Scores that may include decimals use [number](./number). Optional fields and defaults are on [Common chains](../chain). After mounting on [Query string](/en/web/query), illegal values usually return **422**.
+
+Pagination query lives in `src/schemas/list-query.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -15,29 +17,29 @@ export const listQuery = schema({
   page: rule.int().min(1).default(1), // [!code highlight]
   pageSize: rule.int().min(1).max(100).default(20),
 });
-// ?page=2 → page is 2; omit page → 1
 ```
 
-- Infers as `number` and `Number.isInteger` at runtime.
-- Query often sends `'2'` strings; default non-`strict` coerces to `2`.
-- With `default(n)`, missing fields still type as `number`.
+- `GET /users?page=2` → `page` is `2`, type number
+- Omit `page` → `page` is `1`
+- `?page=1.5` or `?page=abc` → 422
 
-Beyond `Number.MAX_SAFE_INTEGER` use [bigint](./bigint); for money or rates use [decimal](./decimal), not `int` or bare [number](./number).
+## min(n, inclusive?: boolean)
 
-### min(n, inclusive?: boolean)
-
-**When to use:** pages start at 1, quantity at least 1; `inclusive: false` means **greater than** `n`.
+Limit the minimum. The second argument defaults to `true` (inclusive). Write `false` to require a value **greater than** n. Page numbers starting at 1, or an order quantity of at least 1, use this. When the value must be greater than 0 and 0 itself is not allowed, write `min(0, false)`.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.int().min(1).default(1);
-rule.int().min(0, false); // must be > 0; 0 itself fails
+rule.int().min(0, false);
 ```
 
-### max(n, inclusive?: boolean)
+- `min(1)`: `1` passes, `0` → 422
+- `min(0, false)`: `1` passes, `0` → 422
 
-**When to use:** cap `pageSize`, limit batch ID count.
+## max(n, inclusive?: boolean)
+
+Limit the maximum. The second argument defaults to `true` (inclusive). `false` means the value must be **less than** n. Use it for a `pageSize` cap, or a limit on how many items one batch may send.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -45,21 +47,19 @@ import { rule } from '@aomex/common';
 rule.int().min(1).max(100).default(20);
 ```
 
-Same semantics as [`number.min` / `number.max`](./number); this rule additionally requires integers.
+`100` passes; `101` → 422.
 
-### strict(is?: boolean)
+## strict(is?: boolean)
 
-**When to use:** pure JSON body already has numbers; **usually leave off for query** or `'1'` strings fail.
+When on, strings are **no longer** converted to numbers: only a real number is accepted. You can turn it on when a JSON body field is already a number. Query / forms are almost all strings, so you usually leave it off.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.int().strict();
-// '18' → fail; 18 → pass; 18.5 → fail
 ```
 
-::: warning
-Turning on `strict()` for pagination query is a common foot-gun—string page numbers will not pass.
-:::
+- `18` in the body → pass
+- `'18'` or `18.5` → 422
 
-For shared chaining see [Common chains](../chain); [number](./number) (decimals), [bigint](./bigint) (very large integers), [decimal](./decimal) (money).
+If pagination query turns `strict()` on, `'1'` cannot get through and the whole page returns 422.

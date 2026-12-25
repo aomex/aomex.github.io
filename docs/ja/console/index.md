@@ -2,17 +2,33 @@
 outline: deep
 ---
 
-# Console アプリケーションのエントリ
+# Console アプリケーション入口
 
-ターミナルで動くコマンドのエントリを作ります。Web と **同じ** services、logger、バリデータを共有しますが、舞台は CLI です。マイグレーション、キャッシュウォーム、OpenAPI 落盘、Cron に向きます — 走らせたら終了し、HTTP ポートを占有しません。
+Console は aomex のターミナルコマンド入口です。プロジェクトルートで `pnpm aomex あるコマンド` と打つと、そのコマンドを実行してプロセスが終わります。[Web アプリケーション](/ja/web/) は HTTP ポートを待ち続けます。Console はデータベース移行、キャッシュのウォームアップ、OpenAPI をファイルへ書き出す作業、そして [定期タスク Cron](/ja/console/cron) に向きます。DB 照会、外部 API、キャッシュの読み書きはどちらも [サービス層](/ja/core/service) に置き、ログは同じ [Logger](/ja/core/logger)、引数の検証は同じ [バリデータ](/ja/validators/) を使います。
+
+まだプロジェクトがなければ、先に [クイックインストール](/ja/starting/installation) で一式を生成してください。スキャフォールドは Node.js `>=26.13.0` を要求し、`src/cli.ts`、`src/services/logger.service.ts`、それに `package.json` の `aomex` スクリプトを用意します。下でファイルごとに照合できるようにします。
+
+まず `hello` を動かしてください。コマンドをファイルに分ける方法は [コマンドルーティング](/ja/console/commander)、`--out` のようなスイッチは [入力パラメータ](/ja/console/options) を見てください。
+
+|          | Web                                      | Console                                                                 |
+| -------- | ---------------------------------------- | ----------------------------------------------------------------------- |
+| どう起動するか | ブラウザやクライアントが HTTP リクエストを送る               | ターミナルで `pnpm aomex コマンド名` と打つ                                          |
+| どう照合するか | HTTP メソッド + パス（例: `GET /users`）      | コマンド名（例: `hello`、`cache:warm`）                                      |
+| 入力はどこから | query / body / params                    | コマンドラインオプション。[`options()`](/ja/console/options) が `ctx.options` にまとめる   |
+| 言語     | リクエストヘッダーで交渉できる                           | 言語コードを一つ固定で書く                                                      |
+| 終わったあと | プロセスはポートを待ち続ける                           | 一回きりのコマンドは通常 `run` のあと `exit` し、プロセスが終わる                        |
+
+## パッケージを入れ、aomex スクリプトを書く
+
+自分で作り、スキャフォールドを使っていない場合は、**プロジェクトルート**で実行します。`@aomex/console` の peer は `@aomex/common` と `@aomex/logger` です。足りなければ一緒に入れてください。
 
 ```bash
 pnpm add @aomex/console @aomex/common @aomex/logger
 ```
 
-エントリはプロジェクトルートまたは `src/`（`cli.ts` / `cli.js` など）に置き、`new ConsoleApp` と `await app.run()`。`@aomex/console` は**もはや**グローバル `aomex` bin を出しません——サブパス `@aomex/console/bin` を使います。cli ファイルを探し、`AOMEX_RUNTIME=cli` をセットします。
+スキャフォールドのプロジェクトでは、たいていこれらはすでに入っています。インストールは飛ばして構いません。
 
-`package.json` にローカルスクリプトを書けば `pnpm aomex …` が使えます。`--config-file` はルートの `node.config.json`；`.env` があれば読み込み。Cron の子はこれらの `execArgv` を先に継承し、続けて [`child`](/ja/console/cron#子プロセス起動引数-child) で自分用の Node 引数を足すので、CLI フラグはこの 1 本にまとめてよい：
+`@aomex/console` はグローバルの `aomex` コマンドをもう出しません。本当の入口はパッケージ内のサブパス **`@aomex/console/bin`** です。プロジェクトルートの `package.json` を開き、`scripts` に次の一行があるか確認してください（スキャフォールドならたいてい書いてあります）。
 
 ```json
 {
@@ -22,27 +38,47 @@ pnpm add @aomex/console @aomex/common @aomex/logger
 }
 ```
 
+- `--config-file`：Node がプロジェクトルートの `node.config.json` を読むようにします（スキャフォールドならこのファイルはだいたい入っています）。
+- `--env-file-if-exists=.env`：プロジェクトルートに `.env` があれば読み込みます。なくてもエラーにはなりません。
+
+定期タスクの子プロセスは、まずスケジューラプロセスのこれらの Node 起動引数をそのまま引き継ぎ、続けて Cron ページの [`child`](/ja/console/cron#子プロセスの起動引数-child) で自分用の引数を足します。CLI に必要な Node フラグは、この一本のスクリプトに書いておけば足ります。
+
+`@aomex/console/bin` はプロジェクトルートまたは `src/` の下で入口ファイルを探します。名前は `cli.ts`、`cli.js`、`cli.mts`、`cli.mjs` のいずれかです。見つからないと、ターミナルに次のような文が出ます。
+
+```text
+CLI entry file is not found, Did you forget to create file "cli.ts" or "src/cli.ts"
+```
+
+このときは、パスが `src/cli.ts`（またはプロジェクトルートの `cli.ts`）になっていること、そしてコマンドを**プロジェクトルート**で打ったことを先に確認してください。
+
+## 入口ファイルを書き、hello を動かす
+
+まだ `src/cli.ts` がなければ、`src/` の下にこのファイルを新規作成し、下のブロックを丸ごと貼ってください。ここではまず `hello` を入口に直接書き、すぐ動かせるようにします。あとでコマンドは `src/commanders/` に分けます。
+
+スキャフォールドで既に `pnpm aomex hello` が動くなら、下のファイルと照合するだけで、丸ごと上書きしなくて構いません。`app.run()` / `app.exit()` は `import.meta.main` で包むことを勧めます。ほかのスクリプトから import したときに、誤ってコマンドが走らないようにするためです。
+
 ```typescript
 // src/cli.ts
 import { Commander, commanders, ConsoleApp } from '@aomex/console';
 import { logger } from '@/services/logger.service';
 
 const commander = new Commander();
-commander.create('hello', {
+commander.create('hello', { // [!code focus:5]
   action: async () => {
     logger.info('hello from console');
   },
 });
 
 const app = new ConsoleApp({
-  // [!code focus:6]
-  logger, // [!code highlight]
-  language: 'zh-CN',
-  mount: [commanders([commander])], // [!code highlight]
+  logger,
+  language: 'ja-JP',
+  mount: [commanders([commander])],
 });
 
-const code = await app.run();
-await app.exit(code);
+if (import.meta.main) {
+  const code = await app.run();
+  await app.exit(code);
+}
 
 declare module '@aomex/console' {
   namespace ConsoleApp {
@@ -52,20 +88,122 @@ declare module '@aomex/console' {
 }
 ```
 
+`new ConsoleApp({ logger, language, mount })` のうち、`logger` と `language` は必須です。抜けるとエディタが赤くします。`mount` は、ミドルウェアやコマンドをアプリに載せる仕組みです。ここでは `commanders([commander])` で上のコマンドを載せています。
+
+`import.meta.main` は、このファイルを直接実行したときだけ真になります。そのとき初めて `await app.run()` がターミナルのコマンドを実行し、続けて `await app.exit(code)` で後始末します。テストやほかのスクリプトがこのモジュールを `import` したときは `import.meta.main` が偽なので、誤ってコマンドが走ったり、サービスを閉じたりしません。
+
+末尾の `declare module` は、グローバル `mount` がコンテキストに載せるフィールドの型を足します。いまはまだコンテキストにフィールドを載せていないので、ひとまずコピーしてください。書かないと、実行時には値があるのに型には無い、という状態になり得ます。
+
+業務コードでは、上で import した `logger` をそのまま使います。`ctx.logger` と同じインスタンスで、`ctx` しか受け取れないミドルウェア向けに残してあります。
+
+まだ logger がなければ、先に [ログ](/ja/core/logger) に沿って `src/services/logger.service.ts` を作り、戻ってきてください。パスエイリアス `@/` は `src/` を指します。エイリアスがなければ、相対パス、たとえば `./services/logger.service.js` に変えてください。
+
+**プロジェクトルート**で実行します。
+
 ```bash
 pnpm aomex hello
-# または：node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
 ```
 
-業務コードでは上で import した `logger` をそのまま使います（`ctx.logger` と同一参照；`ctx.logger` はサードパーティ middleware と app 内 middleware 向け）。後から `options({ ... })` を足せば `ctx.options` は宣言どおりの形に収まります。`app.run()` は**コマンドを実行して終了コードを返すだけ**（0 は成功）。サービス破棄も `process.exit` もしません — テストで戻り値をアサートしやすいです。ワンショットのエントリは `run` のあと `await app.exit(code)`（次節）。
+スクリプトを通さず、同じ入口を直接呼んでも結果は同じです。
 
-::: warning
-失敗時に黙って return して終了コード 0 のままにしないでください — CI は成功と見なします。throw するか、run が非ゼロコードを受け取るようにしてください。
-:::
+```bash
+node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs hello
+```
 
-## run でサブコマンド指定
+成功すると、ターミナルに info ログが一行出ます。内容は `hello from console` のようなものです（具体的な形は Logger の出力先次第）。そのあとプロセスはプロンプトに戻ります。終了コードが `0` かどうかは、次の一行で確認できます。
 
-`app.run()` は 1 本のコマンドを解析・実行し、終了コードを返します。引数なしなら `process.argv` から読みます（ターミナルの `pnpm aomex cache:warm` と同じ）。テストやオーケストレーションスクリプトでは argv を変えずにコマンド名と引数を渡せます：
+```bash
+echo $?
+```
+
+コマンド名を付けず `pnpm aomex` または `pnpm aomex -h` だけ打つと、いま登録されているコマンド一覧が出ます。あるコマンドに `--help` を付けると、そのコマンドのオプション説明が出ます。
+
+設定を間違えたときのよくある現象です。
+
+- コマンド名を間違えた：ターミナルに「コマンド『xxx』は存在しません」と出て、終了コードは `1`。文言は `language` に従います。
+- `mount` に載せ忘れた：ファイルには `create` があるのに、CLI ではそのコマンドが見つかりません。
+- `src/cli.ts` のパスやファイル名が違う：起動時に CLI 入口が見つからない、と出ます。
+
+コマンドが失敗したら、終了コードはゼロ以外にしてください。静かに終わったのに終了コードが `0` のままだと、CI は成功とみなします。例外を投げるか、`run` がゼロ以外の終了コードを返すようにしてください。
+
+## Web 入口は import 時にサーバーを起動しない
+
+Console で OpenAPI を書き出すとき、テスト、ほかのスクリプトは、よく `import { app } from '@/web'` します。`src/web.ts` がファイル先頭で `app.listen(...)` を呼んでいると、`pnpm aomex openapi` を走らせただけで HTTP も副作用として立ち上がり、ポートが埋まっていることがあります。
+
+**`app.listen()` を `if (import.meta.main) { … }` で包んでください。** `src/web.ts` を直接実行したとき（たとえば手元で HTTP を上げるとき）だけポートを待ちます。Console が import したときはサーバーを起動しません。
+
+`src/web.ts` を開き、ポート待ちの数行を下のように変えてください。その前の `new WebApp({ … })` は、あなたのプロジェクトのまま残します。
+
+```typescript
+// src/web.ts
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  mount: [routers('./src/routers')],
+});
+
+if (import.meta.main) { // [!code focus:5]
+  app.listen(3000, () => {
+    console.log('HTTP サーバーを起動しました');
+  });
+}
+```
+
+変えたあと、`pnpm start`（または普段 HTTP を上げる方法）でサイトはこれまでどおり開けます。別のターミナルで `pnpm aomex -h` を打っても、HTTP 起動ログは出ないはずです。OpenAPI をファイルへ書き出す手順は [OpenAPI を生成](/ja/openapi/) を見てください。
+
+## logger
+
+`logger` は [`Logger`](/ja/core/logger) のインスタンス（`new Logger({ transports })`）です。ConsoleApp に渡すと、フレームワークのエラーログも `ctx.logger` も、この一本を使います。
+
+```typescript
+import { logger } from '@/services/logger.service';
+
+new ConsoleApp({
+  logger, // [!code highlight]
+  language: 'ja-JP',
+  mount: [commanders('./src/commanders')],
+});
+```
+
+`logger` を渡さないと TypeScript がエラーになり、アプリは作れません。最初にログを書いたときに初めて出力先へつなぎます。`app.exit()` では、ほかのサービスと一緒に片付けます。
+
+## language
+
+CLI にはブラウザのような `Accept-Language` リクエストヘッダーが無いので、`language` は言語コードの文字列一つだけです。たとえば `zh-CN`、`en-US`、`ja-JP`。効果はサイト全体を一つの言語に固定するのと同じで、`options()` の検証失敗メッセージや「コマンドが存在しない」といったフレームワーク文言も、この一つの言語になります。
+
+```typescript
+import { logger } from '@/services/logger.service';
+
+new ConsoleApp({
+  logger,
+  language: 'ja-JP', // [!code highlight]
+  mount: [commanders('./src/commanders')],
+});
+```
+
+言語コードはハイフンで書きます。`ja-JP` です。`zh_CN` は型を通りません。ここには文字列の言語コードを入れます。Web 側の `{ mode, header }` オブジェクトは HTTP 用です。Web でリクエストヘッダーから交渉したい場合は [Web アプリケーション入口 · language](/ja/web/#language) を見てください。業務側の文言は [アプリケーション i18n](/ja/advanced/i18n) です。
+
+## mount
+
+`mount` は、Console アプリ全体に載せるミドルウェアのリストです。`mount` を書かなくてもアプリは作れますが、ターミナルには業務コマンドが一つもありません。
+
+いちばんよく使うのは次のとおりです。
+
+- `commanders('./src/commanders')`：ディレクトリ内のコマンドを走査します。[コマンドルーティング](/ja/console/commander) を見てください。
+- `crons({ … })`：定期スケジュールを起動します。[定期タスク Cron](/ja/console/cron) を見てください。
+- `openapi({ … })`：OpenAPI をファイルへ書き出します。[OpenAPI を生成](/ja/openapi/) を見てください。
+
+グローバル `mount` がコンテキストにフィールドを載せるなら、ファイル末尾の `declare module` を残してください。
+
+## コマンドを実行する：app.run()
+
+`app.run()` は一つのコマンドを解析して実行し、終了コードを返します。`0` が成功、`1` が失敗です。
+
+引数を渡さないときは、いまのプロセスのコマンドラインから読みます。ターミナルで `pnpm aomex cache:warm` と打つのと同じです。テストやオーケストレーションのスクリプトでは、コマンドラインを変えずに、コマンド名と引数を直接渡すこともできます。
 
 ```typescript
 await app.run();
@@ -73,61 +211,45 @@ await app.run('cache:warm');
 await app.run('export', '--out', 'a.csv');
 ```
 
-## exit：実行後にサービス破棄
+`run()` はこの一つのコマンドを走らせて終了コードを返すだけです。データベース接続や Logger などのサービスは破棄しませんし、プロセスも終わらせません。テストでは `await app.run('hello')` だけ呼び、戻り値が `0` か `1` かを見て構いません。
 
-コマンド終了後も Logger・DB・キャッシュ接続がハンドルを握り、イベントループが空にならずプロセスが残ることが多いです。**`await app.exit(code)`** で登録済みの `combineServices` / `registerLifecycle` を破棄し、渡した `0 | 1` を `process.exitCode` に書き、**`exit` イベント**を発火します。フレームワークは **`process.exit` を呼びません**——ハンドルが無くなればそのコードで**自分で終了**；残っているとハングし、ライフサイクルを調べやすくなります。破棄が失敗すると `console.error` してコードを `1` にし、イベントを発火します（ここでは Logger を使わず、破棄後の遅延接続でハンドルが残るのを防ぎます）。
+コマンド実行中に例外が出ると、`run()` は `1` を返します。既定では、渡した `logger` にエラーを書きます。自分で先に `app.on('error', …)` を書いた場合、フレームワークはこの既定ログを足しません。コールバックの中で自分で記録してください。
+
+## 終わったあとの後始末：app.exit()
+
+一回きりのコマンドが終わっても、Logger、データベース、キャッシュ接続がハンドルを握ったままだと、イベントループが空にならず、プロセスが残り続けます。このとき **`await app.exit(code)`** を呼びます。
+
+1. 登録済みのサービスを破棄します（`combineServices` / `registerLifecycle` の一式）。
+2. `process.exitCode` に、渡した `0` または `1` を書きます。
+3. アプリの **`exit` イベント**を発火します。
+
+フレームワークは `process.exit` を呼びません。ハンドルがすべて解放されれば、プロセスは自分で終わり、先に書いた終了コードを持ちます。接続やタイマーが閉じきっていないとプロセスが残り、ライフサイクルを後から追いやすくなります。破棄中に例外が出ると、`console.error` で出し、終了コードを `1` にしてから `exit` イベントを発火します。このときは Logger を通りません。破棄のあとで再び接続してハンドルを握るのを避けるためです。
 
 ```typescript
-const code = await app.run();
-await app.exit(code);
+if (import.meta.main) {
+  const code = await app.run();
+  await app.exit(code);
+}
 ```
 
-`code` を省略すると、成功時は既存の `process.exitCode` を**書き換えません**（それでも `emit('exit', 0)`）；失敗時は `1` にします。`SIGINT` / `SIGTERM` / `beforeExit` はこの無引数経路で、既に設定した失敗コードを潰しません。`exit()` は冪等で、二度目は `onDestroy` を再実行せず、終了処理も一度だけです。
+`code` を渡さない場合：成功時は、すでに設定した `process.exitCode` を書き換えません。それでも `exit` は発火します（イベント引数は `0`）。失敗時はコードを `1` にします。Ctrl+C、またはプロセスが終了シグナルを受け取ったときは、このコード無しの経路を通り、先に設定した失敗コードを上書きしません。
 
-テストでは `await app.run(...)` の戻り値だけ見て `exit` は不要です（テストランナーがプロセスを回収）。長寿命のエントリ（例：[Cron](/ja/console/cron) スケジューラ）では `run` 直後に `exit` しないでください — サービスが落ちてスケジュールが止まります。
+`exit()` は繰り返し呼べます。実際の後始末は一度だけです。
+
+テストでは通常 `run()` だけ呼び、そのあとのプロセス終了は見ません。テストフレームワークがプロセスを回収します。
+
+[Cron](/ja/console/cron) のスケジューラコマンド（たとえば `cron:start`）は、スケジュールが止まるまで `run()` が戻りません。このときも、`run` が戻ってから `exit` します。スケジュールがまだ動いているうちに先に `exit` すると、サービスが壊れ、定期タスクも止まります。
 
 ::: warning
-`exit` を聞いて `process.exit` で強引に終了するのは**できるだけ避けて**ください——接続やタイマーが閉じ切っていない問題を隠し、ハング診断も使えなくなります。プロセスが残るときは先に `onDestroy` / `registerLifecycle` を直してください。終了コードで強制終了しなければならない少数の場面だけ、下を粗暴な手段として使います：
+`exit` を聞いてから `process.exit` で強引に終わらせるのは、できるだけ避けてください。「接続やタイマーが閉じきっていない」問題が隠れ、プロセスが残ったときの調査も難しくなります。先にサービスの破棄処理を確認してください。終了コードでプロセスを強制終了したいと分かっているときだけ、下の書き方を検討します。
 
 ```typescript
 app.on('exit', (code) => {
-  // code：正常終了は渡した値（省略時は 0）；破棄失敗は 1
+  // code：きれいに終わったときは渡した値（コードを省略したときは 0）。破棄失敗は 1
   process.exit(code);
 });
 ```
 
 :::
 
-## language
-
-CLI に **Accept-Language はありません**。`language` は文字列のみ（例：`zh-CN`、`en-US`）。効果は Web の fixed と同じ：`options()` 検証失敗とフレームワーク文言はこの 1 言語。Web 向け `{ mode, header }` オブジェクトは渡さないでください。
-
-```typescript
-import { logger } from '@/services/logger.service';
-
-new ConsoleApp({
-  logger,
-  language: 'zh-CN', // [!code highlight]
-  mount: [commanders('./src/commanders')],
-});
-```
-
-言語コードはハイフン形式。`zh_CN` は使わない。Web でリクエストヘッダー交渉する場合は [Web アプリケーションエントリ · language](/ja/web/#language)。製品の词条は [高度：アプリケーションの i18n](/ja/advanced/i18n)。
-
-## Web との対照
-
-|                | Web                                          | Console                                                                         |
-| -------------- | -------------------------------------------- | ------------------------------------------------------------------------------- |
-| マッチ         | method + path                                | コマンド名                                                                      |
-| 入力           | query / body / params                        | `options()`                                                                     |
-| 言語           | リクエストで交渉可                           | 固定のみ                                                                        |
-| ライフサイクル | listen + シグナル shutdown → `exit` イベント | `run` 後に `app.exit(code)` → `exit` イベント；シグナル / `beforeExit` も同経路 |
-
-業務 service、mixin middleware は両方に載せられます。運用向けの作業は Console に寄せることが多いです。DB・外部 API は Web と同様 services/ に置き、HTTP と CLI で二重保守しないでください。
-
-## 次のステップ
-
-- [コマンドルーティング](/ja/console/commander)
-- [入力パラメータ](/ja/console/options)
-- [OpenAPI の生成](/ja/openapi/)
-- [Cron](/ja/console/cron)
+コマンドをファイルに分ける方法は [コマンドルーティング](/ja/console/commander)。コマンドラインのスイッチは [入力パラメータ](/ja/console/options)。同じコマンドを時刻表で走らせる方法は [定期タスク Cron](/ja/console/cron)。

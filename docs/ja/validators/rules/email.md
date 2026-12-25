@@ -4,35 +4,39 @@ outline: deep
 
 # rule.email()
 
-**メール形式の文字列**を検証する：登録アカウント、通知宛先、招待メール（形式のみ；存在確認はしない）。
+登録アカウント、通知の宛先、招待メールは、メール形式の文字列であるべきです。`rule.email()` は形式だけを見ます。そのメールが本当に存在する、受信できる、までは確認しません。通過後の型は `string` です。OpenAPI ではふつう `format: email` とマークされます。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+schema は [schema](../schema)。任意 / 既定値は [共通チェーン](../chain)。[リクエストボディ](/ja/web/body) に載せたあと、形式が違うとルートはふつう **422** を返します。
+
+「メールでなければならない」ならこのファクトリを使います。`rule.string().match(...)` でメール正規表現を自前に組まないでください。
+
+この断片を `src/schemas/register.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const registerSchema = schema({
-  email: rule.email().required(), // [!code highlight]
+export const registerBody = schema({
+  email: rule.email(), // [!code highlight]
+  password: rule.string().length({ min: 8 }),
 });
-// { email: 'ada@example.com' } → 通过；'ada@' → 失败
 ```
 
-- 成功後の型推論は string；OpenAPI 側はしばしば email 形式になる。
-- trim / 長さの専用チェーンはない——必要なら [transform](../chain) または業務側で処理。
+- `{ email: 'ada@example.com' }` → 通過
+- `{ email: 'ada@' }` または `'not-email'` → 422
 
-「メール必須」のフィールドは本ファクトリを使い、string().match で代用しない。ログイン名「メールまたは社員番号」は [anyOf](./any-of)。
+届くか、認証コードが要るかは action / サービス層に置きます。ログイン名がメールでも社員番号でもよいときは、[anyOf](./any-of) で組み合わせます。
 
-### match(pattern: RegExp)
+## match(pattern: RegExp)
 
-**いつ使うか：** 企業登録で社内ドメインのみ、クローズドベータのサフィックスホワイトリスト（メール形式通過後に正規表現を重ねる）。
+メール形式がすでに通ったあと、正規表現をもう一層かけます。企業登録で社内ドメインだけ、クローズドベータで指定サフィックスだけ、といったときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.email().match(/@acme\.com$/i);
-// 'ada@acme.com' → 通过；'ada@gmail.com' → 格式过、match 失败
 ```
 
-match は形式制約の重ねがけのみ；「確認コード送信済み」は代替できない——配信成否は業務層。
+- `'ada@acme.com'` → 通過。型は string のまま
+- `'ada@gmail.com'` → メール形式は通るが match が失敗 → 422
 
-共通チェーンは [共通チェーン](../chain)；[string](./string)、[url](./url)、[anyOf](./any-of)。
+このルールが公開する専用メソッドは `match()` だけです。空白の除去や長さ制限は、共通チェーンか業務層で書きます。

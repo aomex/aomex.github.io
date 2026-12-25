@@ -4,24 +4,30 @@ outline: deep
 
 # rule.anyOf()
 
-ルール配列の **少なくとも 1 つ** を満たせばよい；複数満たしても成功（ログイン名：メールまたは社員番号、検索 q：UUID または slug）。
+ログイン名はメールかもしれないし、`@社員番号` かもしれません。検索語は UUID かもしれないし、slug かもしれません。`rule.anyOf([ルールA, ルールB, ...])` は、入力が**少なくとも一つのルールを満たす**ことを求めます。複数が通っても成功で、結果は検証の過程で残った値です。一つも当たらないと、[リクエストボディ](/ja/web/body) に載せたあとふつう **422** です。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+通過後の型は各分岐の**ユニオン**で、ふつうは単独の `string` より広くなります。分岐の出力型が違うときは、action で先に狭めます。コンビネータには少なくとも二つのルールが必要です。専用チェーンメソッドはありません。任意 / 可空は [共通チェーン](../chain)。「ちょうど一つ」が必要なときは [oneOf](./one-of)。
+
+この断片を `src/schemas/login.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const loginSchema = schema({
-  account: rule.anyOf([ // [!code highlight]
+export const loginBody = schema({
+  account: rule.anyOf([ // [!code focus:4]
     rule.email(),
     rule.string().match(/^@[a-z0-9_-]+$/i),
-  ]).required(),
+  ]),
+  password: rule.string().length({ min: 8 }),
 });
 ```
 
-- 各ブランチ型の **ユニオン** として推論され、単一 string より広い。
-- 専用チェーンなし；子ルールはそれぞれチェーン可能。
-- 「ちょうど 1 つ」なら [oneOf](./one-of)——重なりが広すぎると oneOf は失敗し、anyOf は通常まだ通る。
-- 組み合わせに optional / default を付けると、子ルールが `''` や `null` を受ける場合その値を残し、欠落にはしない。詳しくは [共通チェーン](../chain)。
+二つの分岐は、通過後どちらも string です。
 
-共通チェーンは [共通チェーン](../chain)；[oneOf](./one-of)、[allOf](./all-of)、[email](./email)、[string](./string)。
+- `{ account: 'ada@example.com', password: 'secret123' }` → 通過
+- `{ account: '@ada_01', password: 'secret123' }` → 通過
+- `{ account: 'not-an-account', password: 'secret123' }` → 422
+
+二つのルールが重なり、同じ値が両方通っても、anyOf は成功のままです。同じ場面は [oneOf](./one-of) では失敗します。
+
+コンビネータで `optional()` を開き、子ルールが `''` または `null` を受け入れると、その値を残します。詳細は [共通チェーン](../chain)。

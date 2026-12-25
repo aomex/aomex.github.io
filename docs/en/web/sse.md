@@ -2,38 +2,68 @@
 outline: deep
 ---
 
-# Server-Sent Events (SSE)
+# Server-sent events SSE
 
-Build a GET endpoint where the server keeps pushing and the browser listens with EventSource: call `ctx.sse()` in the action, then push events with `stream` or `send`. Fits notifications, progress bars, and live quotes; for messy bidirectional frames, consider WebSocket.
+[SSE](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) (Server-Sent Events) is an HTTP API: after the connection is open, **the server can keep pushing messages to the browser**, and the browser does not have to keep asking. Pages listen with `EventSource`. It fits notifications, progress bars, and quote refreshes. If both sides send frequently and the message kinds are mixed, consider [WebSocket](/en/websocket/) instead.
+
+In aomex, you call `ctx.sse()` in the route action to open the stream, then `send` or `stream` to push events. `ctx.sse` is a method on the Web context. You do not install another package. If the server is not up yet, see [Web app entry](/en/web/) and [HTTP routes](/en/web/router). Browser `EventSource` **can only send GET**. When you need CORS, configure [CORS](/en/web/middleware/cors). Compression middleware usually skips event streams. See [Response compression](/en/web/middleware/compress).
+
+SSE holds the whole response. After you open it, do not also `ctx.send` a JSON body at the end of the same route. When you open it, the response must **not have started writing to the client**, otherwise it errors. After open, the status code is **200**, and `Content-Type` is `text/event-stream`.
+
+## Push two fixed events first
+
+Create `src/routers/events.router.ts`:
 
 ```typescript
+// src/routers/events.router.ts
 import { Router } from '@aomex/web';
 
 export const router = new Router();
 
-// [!code focus:13]
-router.get('/events', {
+router.get('/events', { // [!code focus:8]
   action: async (ctx) => {
-    const sse = ctx.sse({ retry: 3_000 }); // [!code highlight]
-    await sse.stream(async (emit, signal) => {
-      for await (const item of watchEvents({
-        after: sse.lastEventId,
-        signal,
-      })) {
-        emit({ id: String(item.id), event: 'item', data: item });
-      }
-    });
+    const sse = ctx.sse({ retry: 3_000 });
+    sse.send({ event: 'ready', data: { ok: true } });
+    sse.send({ event: 'tick', data: { n: 1 } });
+    sse.close();
   },
 });
 ```
 
-Prefer `stream`: when the client disconnects, `signal` aborts; when the iteration ends, cleanup runs automatically—fewer manual closes and timer teardowns.
+`ctx.sse()` and `ctx.response.sse()` are the same method. `retry: 3_000` tells the browser: after a disconnect, wait 3000 milliseconds and reconnect. If `data` is an object, it becomes JSON text automatically.
 
-`ctx.sse()` and `ctx.response.sse()` are equivalent; call them **before response headers are written**, or they throw. SSE owns the whole response—do not `ctx.send` JSON at the end of the same route. After open, status is 200 and Content-Type is `text/event-stream`. Object `data` on emit / send is JSON-serialized; `lastEventId` comes from the request header and is usually `undefined` on the first connection.
+After start:
 
-## heartbeat and retry
+```bash
+curl -N http://localhost:3000/events
+```
 
-Long browser connections are often treated as idle by reverse proxies and cut. `heartbeat` periodically pushes comment lines to keep alive (often about 15s; local short tests can use `heartbeat: false`). `retry` suggests how many milliseconds the client should wait before reconnecting (notification streams often use `3000`). Production streams through Nginx or a CDN need both checked.
+`-N` disables buffering so you see pushes immediately. You should see something like:
+
+```
+retry: 3000
+
+event: ready
+data: {"ok":true}
+
+event: tick
+data: {"n":1}
+```
+
+You can also run `new EventSource('/events')` in the browser console (the page must be same-origin with the API, or CORS must be configured).
+
+If the connection is already closed or cannot be written, `send` ignores the event. **It does not guarantee the other side received it.** Important data should still be stored, and the client can refill state with ordinary HTTP after reconnect.
+
+## Heartbeat and reconnect interval
+
+`ctx.sse({ ... })` accepts:
+
+| Option | What it does | Default | When to change |
+| --- | --- | --- | --- |
+| `heartbeat` | How often, in milliseconds, to send a comment line so an intermediate proxy does not drop an idle connection. Unit is milliseconds | `15000` (15 seconds) | Keep it on in production behind Nginx / CDN. Locally, if you only want business events and the logs are noisy, you can turn it off |
+| `retry` | Written at the start of the stream, suggesting how many milliseconds the client should wait before reconnecting. Unit is milliseconds | Omit and this field is not sent | Notification-style long connections commonly use `3000` |
+
+To turn the heartbeat off: pass `heartbeat: false` or `0`.
 
 ```typescript
 const sse = ctx.sse({
@@ -42,9 +72,22 @@ const sse = ctx.sse({
 });
 ```
 
-## Per-event fields
+::: warning
+When a long connection goes through Nginx or another reverse proxy, the framework sends headers that disable proxy buffering, but you still need to line up the heartbeat interval with the proxy’s own timeout. Otherwise the connection is easily treated as idle and dropped.
+:::
 
-Each `send` / `emit` can carry an event name, id, optional per-event retry, and a data payload. Object data is JSON-serialized automatically; with an **id**, the browser reconnects with `Last-Event-ID` so you can resume. When several event types coexist (`job` / `progress` / `ready`), the frontend listens by `event` name.
+## Fields on one event
+
+Each `send` can include:
+
+| Field | What it does |
+| --- | --- |
+| `data` | Payload. Strings are sent as-is. Objects become JSON first. You may omit it |
+| `event` | Event name. If omitted, the browser uses the default `message` event |
+| `id` | Event id. The browser remembers the last id and sends it back on reconnect, so you can resume from the next event |
+| `retry` | Change the reconnect interval only after this event (milliseconds) |
+
+When several event kinds exist at once (for example `job` / `progress` / `ready`), the frontend listens by event name.
 
 ```typescript
 sse.send({ data: { hello: 'world' } });
@@ -53,51 +96,82 @@ sse.send({
   id: '42', // [!code highlight]
   event: 'job',
   retry: 5_000,
-  data: 1,
+  data: { step: 1 },
 });
 ```
 
-## stream, resume, and cleanup
+To resume after a disconnect, give events a stable `id`. Otherwise reconnect cannot line up, and you can only push from the start.
 
-`stream` wraps “read upstream while emitting” into one lifecycle: client disconnect aborts **signal** (pass it to Redis subscriptions or queue watchers); when iteration ends, cleanup runs so you skip hand-written timers and close. `lastEventId` comes from the request header—use it to resume after a given event; release subscriptions and record audits in `onClose`; you can also `close()` when a job finishes (`stream` calls it automatically when done).
+## Follow the data source, stop when the client leaves
+
+The more common write is `stream`: you provide an async function, and the framework hands you `emit` (push one event) and `signal` (marked cancelled when the connection drops). After the function ends or the client disconnects, this SSE is closed automatically. Prefer it, and write fewer timers and close calls by hand.
+
+`sse.lastEventId` comes from the id the browser sends back on reconnect. On the first connection, or if you never wrote `id` on events, it is `undefined`. `sse.onClose` registers cleanup when the connection closes. If the connection is already closed when you register, the callback runs immediately. After the job finishes you can also `sse.close()` yourself (`stream` closes automatically when it ends).
+
+`sse.signal` and the second argument of `stream` are the same abort signal. You can pass it to a subscription or queue listener, so when the client leaves, the upstream read also stops.
+
+Change the route to keep pushing (`watchTicks` is your own data source; the snippet below uses a timer to simulate it):
 
 ```typescript
-await sse.stream(async (emit, signal) => {
-  // [!code focus:8]
-  const after = sse.lastEventId;
-  sse.onClose(() => {
-    subscription.unsubscribe();
-  });
-  for await (const item of watchEvents({ after, signal })) {
-    emit({ id: String(item.id), event: 'item', data: item });
-  }
+// src/routers/events.router.ts
+import { Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/events', {
+  action: async (ctx) => {
+    const sse = ctx.sse({ retry: 3_000, heartbeat: 10_000 });
+    await sse.stream(async (emit, signal) => { // [!code focus:15]
+      let n = Number(sse.lastEventId ?? '0');
+      const timer = setInterval(() => {
+        n += 1;
+        emit({ id: String(n), event: 'tick', data: { n } });
+      }, 1000);
+      sse.onClose(() => {
+        clearInterval(timer);
+      });
+      await new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => {
+          resolve();
+        });
+      });
+    });
+  },
 });
 ```
 
-When the connection is closed or not writable, `send` silently ignores—do not treat that as “definitely delivered”. For resume-after-disconnect, give events stable ids; otherwise `lastEventId` will not match and reconnects start from scratch.
+```bash
+curl -N http://localhost:3000/events
+```
 
-::: warning
-Long connections through Nginx and similar proxies need heartbeat and proxy buffer timeouts aligned—beyond the framework’s `X-Accel-Buffering: no`—or idle cuts are common.
-:::
+You should see a `tick` about once a second. After you Ctrl+C to disconnect curl, the timer on the server should be cleared (the process should not keep pushing because of this connection). Reconnect with the last id:
 
-## Declare an event map with response()
+```bash
+curl -N -H 'Last-Event-ID: 5' http://localhost:3000/events
+```
 
-Mounting `response({ contentType: 'sse' | 'text/event-stream', ... })` does two things: OpenAPI learns the exit is an event stream; when `content` is an **event name → data rule** map, `ctx.sse().send` / `emit` narrow so `event` and `data` match one-to-one. The shorthand `sse` normalizes to `text/event-stream` at the entry. SSE only allows `statusCode: 200` (EventSource fails the connection on non-200).
+The next event should start from `6` (the example above uses `lastEventId` as the starting point).
 
-This only constrains types and docs—it **does not replace** writing frames with `ctx.sse()` in the action; you still send / stream yourself.
+## Narrow event shapes with response()
+
+Mounting `response({ contentType: 'sse', ... })` does two things: OpenAPI knows this is an event stream; if you also write `content`, then “event name → data rule” narrows `ctx.sse().send`. The alias `'sse'` and the full `'text/event-stream'` both work. SSE only allows `statusCode: 200` (the browser EventSource disconnects on a non-200). How to declare ordinary JSON responses: [Response constraints](/en/web/response).
+
+This only constrains types and docs. It **does not replace** `ctx.sse()` in the action. Actually writing events onto the connection still needs your `send` / `stream`.
+
+`content` must be a **non-empty object**. Do not pass an array, and do not pass `{}`. If you are not constraining each event’s shape yet, omit `content`. The key `message` means “the default event”: when sending, you can omit `event`, or write `event: 'message'` explicitly.
 
 ```typescript
+// src/routers/events.router.ts
 import { rule } from '@aomex/common';
 import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.get('/events', {
-  // [!code focus:28]
+router.get('/events', { // [!code focus:25]
   mount: [
     response({
       statusCode: 200,
-      contentType: 'sse', // [!code highlight]
+      contentType: 'sse',
       content: {
         ready: {
           ok: rule.boolean(),
@@ -114,25 +188,20 @@ router.get('/events', {
     const sse = ctx.sse({ retry: 3_000 });
     sse.send({ event: 'ready', data: { ok: true } });
     sse.send({ event: 'tick', data: { n: 1 } });
-    // `message` key may omit event (matches EventSource default event)
     sse.send({ data: 'plain' });
-    await sse.stream(async (emit, signal) => {
-      for await (const item of watchEvents({ signal })) {
-        emit({ event: 'tick', data: { n: item.n } });
-      }
-    });
+    sse.close();
   },
 });
 ```
 
-After the event map is mounted: `send({ event: 'tick', data: { n: 1, x: 1 } })` is a type error (extra keys); `tick` cannot omit `event`. The key `message` is the default event—you can write `send({ data: '...' })` or an explicit `event: 'message'`.
+```bash
+curl -N -i http://localhost:3000/events
+```
 
-`content` must be a **non-empty object** (arrays and `{}` are rejected); omit `content` entirely when you do not want to constrain event shapes—messages stay loose. OpenAPI writes the map as `itemSchema` under `text/event-stream` (multiple events become `oneOf`, each with an `event` const). The same route can also mount a 403 (and similar)—types then expose `sse` + `throw`, not `send`.
+You should see `Content-Type: text/event-stream`, and `ready` / `tick` events.
 
-Compression middleware usually skips `text/event-stream`; see [Compress](/en/web/middleware/compress). EventSource is GET-only; cross-site cookies need [CORS](/en/web/middleware/cors) configured.
+After the event table is mounted: `send({ event: 'tick', data: { n: 1, x: 1 } })` errors in the types (extra field). `tick` cannot omit `event`. The `message` one can be written as `send({ data: 'plain' })`.
 
-## Next steps
+The same route can also declare 403 and similar errors. Then the types are “can open SSE” plus “can throw”, and ordinary `ctx.send` JSON is no longer offered. Failure should happen **before** you call `ctx.sse()` (for example auth first). Once the stream is open, you cannot switch to a JSON error body.
 
-- [Constrain response](/en/web/response) (JSON exits vs SSE event maps)
-- [I/O overview](/en/web/) (mount with other Web middleware)
-- [Compress](/en/web/middleware/compress) (do not crush the event stream)
+OpenAPI writes the event table into `text/event-stream`. If the whole site has [Response envelope](/en/web/envelope) on, SSE is not wrapped as JSON.

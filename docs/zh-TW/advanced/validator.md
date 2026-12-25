@@ -4,31 +4,29 @@ outline: deep
 
 # 自定義驗證器
 
-工號、帶校驗位的單號、內部列舉碼——同一種形態會在 body、query、schema、OpenAPI 裡反覆出現。每次寫 `rule.string().match(/^E\d{6}$/)` 能跑，但：
+內建的 `rule.email()`、`rule.uuid()` 覆蓋常見形狀。工號、帶校驗位的單號、內部列舉碼這類格式，專案裡會在 body、query、schema、OpenAPI 裡反覆出現。每次寫 `rule.string().match(/^E\d{6}$/)` 能跑，但報錯文案容易各寫各的，文件裡也只剩普通字串，改規則時要到處搜。
 
-- 報錯文案各寫各的，聯調對不齊
-- OpenAPI 裡只剩泛型 string，看不出格式
-- 改規則要全域性搜正則
+這一頁帶你第一次做成 `rule.employeeId()`：校驗、型別、文件放在同一處。一次性欄位繼續用 [驗證器列表](/zh-TW/validators/builtins) 加 [通用鏈式](/zh-TW/validators/chain) 即可。先會掛 `body()`，見 [驗證器](/zh-TW/validators/) 和 [請求實體](/zh-TW/web/body)。
 
-這一頁帶著你做成 **`rule.employeeId()`**：校驗、型別、文件同一處維護。一次性欄位仍用 [驗證器列表](/zh-TW/validators/builtins) + [通用鏈式](/zh-TW/validators/chain) 即可。
-
-## 目標長什麼樣
-
-成功時欄位是 `string`；失敗自動 422；文件裡帶 `pattern` 和示例。路由上最終是：
+做完之後，路由上會寫成：
 
 ```typescript
 mount: [body({ employeeId: rule.employeeId() })];
 ```
 
-## 第一步：建類，只做執行時校驗
+合法工號進 action，非法工號 **422**。欄位型別是 `string`。
 
-新建 `src/validators/employee-id.validator.ts`。先別管 OpenAPI 和鏈式方法——能 `accept` / `deny` 就行。
+自定義驗證器要同時接上執行時檢查、TypeScript 的鏈式型別，以及 `rule.employeeId()` 這個短名字。缺一塊，後面掛 schema 或路由時會卡住。下面按這個順序做。
+
+## 寫出能跑的檢查
+
+新建 `src/validators/employee-id.validator.ts`。先只做執行時：值合格就收下，不合格就給出原因。
 
 ```typescript
 // src/validators/employee-id.validator.ts
 import { Validator, ValidateResult } from '@aomex/common';
 
-export class EmployeeIdValidator<T = string> extends Validator<T> {
+export class EmployeeIdValidator<T = string> extends Validator<T> { // [!code focus:12]
   protected validateValue(
     value: unknown,
     _key: string,
@@ -42,23 +40,47 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 }
 ```
 
-`ValidateResult.accept(value)` 表示通過，並且**以這裡返回的值**進入後續（可做規範化）；`deny` 的字串會進 422 信封。
+`validateValue` 是你要實現的檢查函式：
 
-用 [手動校驗](/zh-TW/validators/validate) 先單測一把，不必起 HTTP：
+- `value` 是客戶端傳來的原始值
+- `label` 是欄位名，適合拼進報錯句子
+- `ValidateResult.accept(value)` 表示通過，後續使用這裡返回的值（你可以在這裡做規範化，例如統一成大寫 `E`）
+- `ValidateResult.deny('...')` 表示失敗，字串會進入錯誤列表；掛在 Web 路由上時通常變成 **422**
+
+用 [手動校驗](/zh-TW/validators/validate) 先單測一把，不必起 HTTP。新建 `src/scripts/check-employee-id.ts`：
 
 ```typescript
 import { validate } from '@aomex/common';
 import { EmployeeIdValidator } from '@/validators/employee-id.validator';
 
-await validate('E123456', new EmployeeIdValidator()); // 通過
-// await validate('bad', new EmployeeIdValidator()); // 拋錯
+const ok = await validate('E123456', new EmployeeIdValidator()); // [!code highlight]
+console.log(ok);
+
+try {
+  await validate('bad', new EmployeeIdValidator());
+} catch (error) {
+  console.error(error);
+}
 ```
 
-## 第二步：宣告鏈式方法型別
+在專案根目錄執行：
 
-基類上的 `optional` / `default` / `transform` 等是 `protected` 實現。你的子類若不 `declare public` 一遍，鏈式呼叫後型別會掉回基類或補全缺失。照著內建 `rule.string()` 的寫法抄宣告即可（實現已在基類）：
+```bash
+node --import tsx/esm src/scripts/check-employee-id.ts
+```
+
+第一行應列印 `E123456`。隨後 `'bad'` 會拋錯，文案裡有你寫的那句「必須是 E + 6 位數字的工號」。
+
+`accept` 時返回了和檢查不一致的值（例如檢查的是字串，返回了數字），後面的型別和業務會對不上。失敗時若 `deny` 傳入空字串，客戶端看到的原因會很難讀。
+
+## 讓鏈式方法出現在型別裡
+
+基類上的 `optional` / `default` / `transform` 等，對你的子類來說需要再宣告成對外可用。若不寫這些 `declare public`，鏈式呼叫後型別容易掉回基類，編輯器補全也會缺。實現已經在基類裡，你只要按內建 `rule.string()` 的樣子把宣告抄上。
+
+開啟 `src/validators/employee-id.validator.ts`，改成：
 
 ```typescript
+// src/validators/employee-id.validator.ts
 import {
   Validator,
   ValidateResult,
@@ -72,7 +94,7 @@ export declare namespace EmployeeIdValidator {
 export class EmployeeIdValidator<T = string> extends Validator<T> {
   declare protected config: EmployeeIdValidator.Options<T>;
 
-  declare public docs: (
+  declare public docs: ( // [!code focus:21]
     docs: Validator.PartialOpenAPISchema,
     mode?: Validator.DocumentMergeMode,
   ) => this;
@@ -107,14 +129,29 @@ export class EmployeeIdValidator<T = string> extends Validator<T> {
 }
 ```
 
-`declare protected copy` 很關鍵：專屬鏈（下一步）要靠 `this.copy()` 克隆，返回型別必須仍是 `EmployeeIdValidator`。
+這些宣告分別對應你在業務裡會寫的鏈：
 
-## 第三步：註冊到 `rule.xxx()`
+| 宣告 | 你之後可以寫 |
+| --- | --- |
+| `docs` | `rule.employeeId().docs({ description: '工號' })` |
+| `optional` / `required` | 欄位可缺、或再收回必填 |
+| `nullable` | 允許 `null` |
+| `default` | 沒傳時用預設工號 |
+| `refine` | 再加一條自定義檢查 |
+| `transform` | 通過後改寫成別的形狀 |
 
-兩步缺一不可：
+`declare protected copy` 讓後面的專屬鏈（例如 `allowLowerE()`）克隆時，返回型別仍是 `EmployeeIdValidator`。現在還沒有專屬鏈，也先寫上。
 
-1. `declare module '@aomex/common'` 增強 `Rule` 介面 → 編輯器才認 `rule.employeeId()`
-2. `Rule.register('employeeId', EmployeeIdValidator)` → 執行時才有這個工廠
+這時在腳本里應能寫 `new EmployeeIdValidator().optional()`，編輯器不再報「沒有 optional」。類上漏了 `declare public optional` 等宣告時，`.optional()` 之後型別不對、補全也會消失。
+
+## 註冊成 rule.employeeId()
+
+業務程式碼裡更希望寫 `rule.employeeId()`，而不是每次 `new EmployeeIdValidator()`。需要兩處都做：
+
+1. `declare module '@aomex/common'` 增強 `Rule` 介面，編輯器才認 `rule.employeeId()`
+2. `Rule.register('employeeId', EmployeeIdValidator)`，執行時才有這個工廠
+
+把下面這段接到同一個檔案末尾：
 
 ```typescript
 import { Rule } from '@aomex/common';
@@ -128,21 +165,24 @@ declare module '@aomex/common' {
 Rule.register('employeeId', EmployeeIdValidator); // [!code highlight]
 ```
 
-::: warning
-只寫了類、沒 `register`：型別可能僥倖對了（若你手動增強了模組），執行時 `rule.employeeId is not a function`。  
-只 `register`、沒 `declare module`：能跑，但補全沒有、容易寫成 any。
-:::
+`Rule.register` 掛上的是無參工廠。需要「另一種模式」時，用鏈式方法或預設配置，不要指望 `rule.employeeId('v2')`。內建的 `rule.uuid('v4')` 是寫在 `Rule` 上的，不是 `register` 出來的。
 
-註冊是 **side-effect**：在任何 `rule.employeeId()` 之前就要執行。習慣做法是在 schema 檔案頂部 `import '@/validators/employee-id.validator'`，或在 `web.ts` / `cli.ts` 入口統一 import 一次。
+只寫了類、沒有 `register`：若你手動增強了模組，型別也許看起來對，執行時會報 `rule.employeeId is not a function`。只 `register`、沒有 `declare module`：能跑，但補全沒有，欄位容易變成寬鬆型別。
 
-## 第四步：補 OpenAPI 形狀
+註冊要在任何 `rule.employeeId()` 之前執行。習慣做法是在 schema 檔案頂部寫 `import '@/validators/employee-id.validator'`，或在 `src/web.ts` / `src/cli.ts` 入口統一 import 一次。用到之前沒有執行 `Rule.register`，或 schema 沒 import 驗證器檔案，同樣會報 `is not a function`。
 
-覆蓋 `toDocument()`，生成文件時才有 `pattern` / `example`。不寫的話，文件裡幾乎就是普通 string。
+## 補上 OpenAPI 形狀
+
+生成介面文件時，框架會向驗證器要一份欄位說明。覆蓋 `toDocument()`，文件裡才會出現 `pattern` 和示例。不寫的話，文件裡幾乎就是普通 `string`。
+
+`OpenAPI` 從 `@aomex/common` 引入。若你專案裡的匯出路徑和跳轉不一致，以編輯器跳轉為準。
+
+在類里加上：
 
 ```typescript
 import type { OpenAPI } from '@aomex/common';
 
-protected override toDocument(): OpenAPI.SchemaObject {
+protected override toDocument(): OpenAPI.SchemaObject { // [!code focus:7]
   return {
     type: 'string',
     pattern: '^E\\d{6}$',
@@ -151,9 +191,13 @@ protected override toDocument(): OpenAPI.SchemaObject {
 }
 ```
 
-（若你專案裡 `OpenAPI` 從 `@aomex/common` 匯出路徑與型別提示不一致，以編輯器跳轉為準。）
+欄位上再寫 `.docs({ description: '員工工號' })` 時，說明會和這裡的形狀合在一起。`toDocument()` 隻影響文件，不改變執行時誰能通過。
 
-## 第五步：掛到 schema / 路由
+`pattern` 寫成和執行時正則不一致，文件允許的值會被介面 422，聯調會對不上。沒覆蓋 `toDocument()`，或生成文件時沒掃到用了該規則的路由，文件裡仍是普通 string。
+
+## 掛到 schema 和路由
+
+新建 `src/schemas/staff.schema.ts`：
 
 ```typescript
 // src/schemas/staff.schema.ts
@@ -166,26 +210,48 @@ export const staffSchema = schema({
 });
 ```
 
+再掛到路由。開啟或新建 `src/routers/staff.router.ts`：
+
 ```typescript
-import { body } from '@aomex/web';
+// src/routers/staff.router.ts
+import { body, Router } from '@aomex/web';
 import { staffSchema } from '@/schemas/staff.schema';
 
-router.post('/staff', {
+export const router = new Router();
+
+router.post('/staff', { // [!code focus:6]
   mount: [body(staffSchema)],
   action: async (ctx) => {
-    // ctx.body.employeeId 已是 string
-    ctx.send({ id: ctx.body.employeeId });
+    ctx.send(201, { id: ctx.body.employeeId });
   },
 });
 ```
 
-這時再試：合法工號進 action；`employeeId=abc` 應 422，且文案來自你的 `deny`。
+啟動服務（例如 `pnpm start`）後：
 
-## 第六步（可選）：專屬鏈式方法
+```bash
+curl -i -X POST http://localhost:3000/staff \
+  -H 'Content-Type: application/json' \
+  -d '{"employeeId":"E123456","name":"Ada"}'
+```
 
-例如允許小寫 `e`。模式與內建 `trim` / `min` 相同：`copy()` → 改 `config` → `return`。
+成功時狀態碼 **201**，正文類似 `{ "id": "E123456" }`。
 
-先在 `Options` 里加欄位，再實現方法：
+再試非法工號：
+
+```bash
+curl -i -X POST http://localhost:3000/staff \
+  -H 'Content-Type: application/json' \
+  -d '{"employeeId":"abc","name":"Ada"}'
+```
+
+應得到 **422**，文案來自你在 `deny` 裡寫的句子。若專案生成了 OpenAPI，該欄位應帶 `pattern` 和示例。合法工號仍 422 時，先查正則和真實工號是否一致，以及請求體欄位名是不是 `employeeId`。
+
+## 再加一條專屬鏈
+
+若還要允許小寫 `e`，可以加一條自己的鏈，寫法和內建的 `trim` / `min` 一樣：先 `copy()` 出新例項，改配置，再返回。
+
+先在 `Options` 里加欄位，再實現方法，並讓 `validateValue` 讀這個開關：
 
 ```typescript
 export declare namespace EmployeeIdValidator {
@@ -194,8 +260,7 @@ export declare namespace EmployeeIdValidator {
   }
 }
 
-// 類裡：
-allowLowerE(is: boolean = true): this {
+allowLowerE(is: boolean = true): this { // [!code focus:5]
   const validator = this.copy();
   validator.config.allowLowerE = is;
   return validator;
@@ -210,25 +275,27 @@ protected validateValue(value: unknown, _key: string, label: string) {
 }
 ```
 
-用法：`rule.employeeId().allowLowerE()`。
+用法：`rule.employeeId().allowLowerE()`。不呼叫時仍只接受大寫 `E`。
 
-`Rule.register` 掛的是**無參工廠**；需要「模式」時用鏈式或預設 config，別指望 `rule.employeeId('v2')`（內建 `rule.uuid('v4')` 是寫在 Rule 類上的，不是 register 出來的）。
+專屬方法裡直接改 `this.config` 而不 `copy()`，同一條規則被兩處引用時會互相改到。鏈式方法裡始終先克隆再改。
 
-## 報錯文案要走產品語言包時
+## 報錯文案走產品語言包
 
-`deny` 裡可以 `import { i18n } from '@/i18n'` 再 `i18n.t('errors.badEmployeeId')`。框架 `language` 管的是內建校驗文案，和業務包是兩套——見 [業務國際化](/zh-TW/advanced/i18n)。
+`deny` 裡可以引入專案自己的文案包：
 
-## 完整檔案對照
+```typescript
+import { i18n } from '@/i18n';
 
-把上面步驟收在一個檔案裡時，順序建議是：namespace Options → class（declare 鏈 + validateValue + toDocument + 專屬鏈）→ `declare module` → `Rule.register`。
+return ValidateResult.deny(i18n.t('errors.badEmployeeId'));
+```
 
-同套路可參考：
+框架的 `language` 管的是內建校驗文案。產品句子是另一套，見 [業務國際化](/zh-TW/advanced/i18n)。
 
-- [rule.file()](/zh-TW/validators/rules/file)（`@aomex/web`，帶 maxSize 等）
+## 檔案怎麼排
+
+收在一個檔案裡時，順序建議是：`namespace Options` → 類（鏈式宣告、`validateValue`、`toDocument`、專屬鏈）→ `declare module` → `Rule.register`。
+
+同類寫法還可以對照：
+
+- [rule.file()](/zh-TW/validators/rules/file)（`@aomex/web`，帶 `maxSize` 等）
 - [Mongoose](/zh-TW/orm/mongoose) 的 `rule.mongoObjectId()`
-
-## 相關
-
-- 日常用法：[驗證器：快速上手](/zh-TW/validators/)
-- 通用鏈：[通用鏈式](/zh-TW/validators/chain)
-- 腳本里驗：[手動校驗](/zh-TW/validators/validate)

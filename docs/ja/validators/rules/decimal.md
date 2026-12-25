@@ -4,28 +4,28 @@ outline: deep
 
 # rule.decimal()
 
-**decimal.js** で金額、為替、税率を検証——0.1 + 0.2 のような浮動小数誤差を避ける。
+金額、為替、税率は精度に敏感です。普通の number では `0.1 + 0.2` のような浮動小数誤差に当たります。`rule.decimal()` は [decimal.js](https://mikemcl.github.io/decimal.js/) で `Decimal` インスタンスに収めます。既定では `string` / `number` を `Decimal` に変換します。加減算は引き続き `Decimal` の上で計算します。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+普通の評価点や比率は [number](./number) で足ります。任意は [共通チェーン](../chain)。このルールの `default` は文字列 / 数値を `Decimal` に包みます。意味は引き続きそのページを見てください。[リクエストボディ](/ja/web/body) に載せたあと、不正な数字や範囲外はふつう **422** です。
+
+OpenAPI / フロントは金額を string と見なしがちです。応答の前に `.toString()` してから出します。メソッド付きの `Decimal` オブジェクトをそのまま JSON に入れると、内部フィールドの塊になります。
+
+この断片を `src/schemas/pay.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const paySchema = schema({
-  amount: rule.decimal().min('0.01').max('50000'), // [!code highlight]
+export const payBody = schema({
+  amount: rule.decimal().min('0.01').max('50000'),
 });
-// body: { amount: '19.99' } → Decimal 实例
 ```
 
-- 成功後の実行時は多くが Decimal（decimal.js）で、number ではない。
-- default('0') は文字列/数値を Decimal に包んでデフォルトにする。
-- JSON レスポンス前はだいたい .toString()；メソッド付きオブジェクトをそのまま JSON.stringify しない。
+- `{ amount: '19.99' }` → `Decimal` インスタンス
+- `{ amount: '0' }` または `'abc'` → 422
 
-OpenAPI / フロント型はしばしば string；実行時 Decimal は業務境界で変換。
+## min(value, inclusive?: boolean)
 
-### min(value, inclusive?: boolean)
-
-**いつ使うか：** 最小支払額、残高非負；value は string / number / Decimal 可。
+最小値を制限します。`value` は string、number、または `Decimal` です。第二引数の既定は `true` です。最低支払額、残高を負にできないときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -34,9 +34,11 @@ rule.decimal().min('0.01');
 rule.decimal().min(0, false);
 ```
 
-### max(value, inclusive?: boolean)
+`min('0.01')` では `'0.01'` が通り、`'0'` → 422。
 
-**いつ使うか：** 単筆上限、割引 1 以下。
+## max(value, inclusive?: boolean)
+
+最大値を制限します。引数の形は `min` と同じです。一件あたりの上限、割引が 1 を超えないときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,26 +46,16 @@ import { rule } from '@aomex/common';
 rule.decimal().min('0.01').max('50000');
 ```
 
-### default(value)
+`'50000'` は通り、`'50000.01'` → 422。
 
-**いつ使うか：** 新規口座残高 0 から、任意送料デフォルト 0（Decimal に包まれる）。
+## strict(is?: boolean)
 
-```typescript
-import { rule } from '@aomex/common';
-
-rule.decimal().default('0');
-```
-
-### strict(is?: boolean)
-
-**いつ使うか：** 内部で Decimal インスタンスを渡す；外向け HTTP はデフォルトの文字列受け入れのまま。
+開くと、string / number を `Decimal` へ変換せず、すでに `Decimal` の値だけを受けます。内部関数同士ですでに `Decimal` を渡しているときに開けます。対外 HTTP はふつう既定のままにします。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.decimal().strict();'1.5' → 失败
+rule.decimal().strict();
 ```
 
-検証通過後の加減算も Decimal 上で；表示層と保存層で裸 number を混ぜない。
-
-共通チェーンは [共通チェーン](../chain)；[number](./number)、[int](./int)、[bigint](./bigint)。
+strict では `'1.5'` → 422。

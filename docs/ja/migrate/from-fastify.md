@@ -4,28 +4,22 @@ outline: deep
 
 # Fastify から移行
 
-Fastify はプラグイン包み、JSON Schema 検証、フックのライフサイクルを重視する。aomex へ移すとき：
+[Fastify](https://fastify.dev/) は、プラグインのカプセル化、JSON Schema による検証、フックによるリクエストのライフサイクルを重視します。aomex へ移すときは、先にこれらの名前を合わせられます。
 
-| Fastify                            | aomex                                               |
-| ---------------------------------- | --------------------------------------------------- |
-| `fastify.get` / `route`            | `Router` + `action` + `ctx.send`                    |
-| ルートの `schema.querystring` / `body` | mount の `query()` / `body()` + `rule`          |
-| `preHandler` / `onRequest`         | 同層または外側の `mount` ミドルウェア               |
-| `fastify-plugin` + `decorate`      | `middleware.web<{…}>` または [サービス層](/ja/core/service) |
-| `setErrorHandler`                  | [formatError](/ja/web/errors)                       |
-| `register` プラグイン木            | `WebApp.mount` の順 + ルートディレクトリ            |
+| Fastify | aomex |
+| --- | --- |
+| `fastify.get` / `route` | `Router` + `action` + `ctx.send` |
+| ルート上の `schema.querystring` / `body` | mount 上の `query()` / `body()` + `rule` |
+| `preHandler` / `onRequest` | 同じ層、または外側の `mount` ミドルウェア |
+| `fastify-plugin` + `decorate` | ミドルウェアで ctx に載せるか、[サービス層](/ja/core/service) に置く |
+| `setErrorHandler` | [formatError](/ja/web/errors) |
+| `register` のプラグイン木 | `WebApp` の `mount` の順番 + ルートディレクトリ |
 
-共通の心構えは [移行ガイド概要](/ja/migrate/)。まだ aomex プロジェクトがなければ先に [クイックインストール](/ja/starting/installation)。
+先に [クイックインストール](/ja/starting/installation) で aomex のプロジェクトを作り、トップで `Hello World` が見え、Docker が動いていることを確認します。リポジトリ全体の順番は [移行ガイドの概要](/ja/migrate/) を見てください。それから元の Fastify プロジェクトを開き、先に schema 付きの GET を一本選びます。スキャフォールドはすでに `src/web.ts` を書いてあります。移すときは先にルートファイルを足し、`mount` の末尾がまだ `routers('./src/routers')` であることを確認してください。
 
-## このページでやること
+## アプリの入口を WebApp に合わせる
 
-1. `Fastify()` + `listen` の代わりに `WebApp` で起動する
-2. schema 付きルートを `rule` + mount にする
-3. `preHandler` と三層 mount を対照する
-4. プラグインの decorate をミドルウェアまたは services へ
-5. `reply.send` / エラー処理と OpenAPI を揃える
-
-## アプリケーション入口
+Fastify:
 
 ```typescript
 import Fastify from 'fastify';
@@ -38,17 +32,17 @@ await app.register(userRoutes, { prefix: '/users' });
 await app.listen({ port: 3000, host: '0.0.0.0' });
 ```
 
-aomex：
+aomex は [`Logger`](/ja/core/logger) のインスタンスを渡す必要があります。スキャフォールドはすでに `src/services/logger.service.ts` を生成しています。下は対照用だけで、スキャフォールドのファイルを上書きしないでください。
 
 ```typescript
+// 対照用だけ。普段はスキャフォールドが生成した src/web.ts を直す。
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:8]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  logger, // [!code focus:7]
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [cors(), routers('./src/routers')],
 });
@@ -56,19 +50,19 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Fastify                   | aomex                                                           |
-| ------------------------- | --------------------------------------------------------------- |
-| 組み込み `logger: true`   | 必須の [`Logger`](/ja/core/logger) インスタンス（スキャフォールドが生成） |
-| `trustProxy`              | `proxyIP`（本番は `specify`）                                   |
-| `register(plugin)`        | `mount` 内のミドルウェア / `routers`；業務プラグインはパッケージまたはローカル middleware |
-| register オプションの `prefix` | `Router({ prefix })`                                         |
-| `close` フック            | アプリシャットダウン + Service `onDestroy`                      |
+| Fastify | aomex |
+| --- | --- |
+| 組み込みの `logger: true` | 必須の Logger インスタンス（スキャフォールドが生成済み） |
+| `trustProxy` | `proxyIP`。ローカルは `detect` でよく、本番は `specify` に替える |
+| `register(plugin)` | `mount` のミドルウェアまたは `routers`。再利用する能力は `@aomex/*` パッケージかローカルのミドルウェアに替える |
+| `register` 時の `prefix` | `Router({ prefix })` |
+| `close` フック | アプリのシャットダウン + Service の解放 |
 
-[Web アプリケーション入口](/ja/web/)。
+`pnpm start` のあと、トップはまだ `Hello World` です。[Web アプリのエントリ](/ja/web/) を見てください。
 
-## ルート登録
+## ルートを Router ファイルにし、明示的に send する
 
-Fastify は関数形と `route` オブジェクトの両方：
+Fastify は戻り値を直接返すことも、`route` オブジェクトも使えます。
 
 ```typescript
 app.get('/users', async () => {
@@ -94,7 +88,9 @@ app.route({
 });
 ```
 
-aomex——**戻り値は自動でレスポンスボディにならない**。`ctx.send` が要る；schema は mount へ：
+aomex は戻り値を自動では応答ボディにせず、必ず `ctx.send` します。検証は mount に書きます。
+
+`src/routers/user.router.ts` を新しく作ります。
 
 ```typescript
 // src/routers/user.router.ts
@@ -109,8 +105,7 @@ router.get('/', {
   },
 });
 
-router.post('/', {
-  // [!code focus:12]
+router.post('/', { // [!code focus:11]
   mount: [
     body({
       username: rule.string().length({ min: 2, max: 32 }),
@@ -123,23 +118,36 @@ router.post('/', {
 });
 ```
 
-| Fastify                            | aomex                               |
-| ---------------------------------- | ----------------------------------- |
-| `return data` / `reply.send(data)` | `ctx.send(data)`                    |
-| `reply.code(201).send(data)`       | `ctx.send(201, data)`               |
-| `method: ['GET','HEAD']`           | それぞれ登録、またはフレームワークが支えるメソッド API |
-| ルートを包む plugin                | 一つの `src/routers/*.router.ts` ファイル |
+自分で確かめる:
 
-[HTTP ルート](/ja/web/router)。
+```bash
+curl -i http://localhost:3000/users
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a"}'
+```
 
-## JSON Schema → バリデータ
+前の二本は成功するはずで、ユーザー名が短すぎると 422 です。
 
-Fastify は AJV + JSON Schema で、型は別途 TypeScript インターフェースを書くことが多い。aomex の `rule` は**同時に**実行時検証と型推論を担い、OpenAPI にも乗る。
+| Fastify | aomex |
+| --- | --- |
+| `return data` / `reply.send(data)` | `ctx.send(data)` |
+| `reply.code(201).send(data)` | `ctx.send(201, data)` |
+| 同じパスに複数のメソッドを登録 | `router.get` / `router.post` をそれぞれ書く |
+| ルートを包む plugin | 一つの `src/routers/*.router.ts` ファイル |
 
-クエリ文字列の対照：
+action の中で配列だけ `return` すると、クライアントは JSON を受け取れません。[API ルート](/ja/web/router) を見てください。
+
+## JSON Schema をバリデータに替える
+
+Fastify は JSON Schema で実行時の検証をし、TypeScript の型はよくインターフェイスをもう一枚書く必要があります。aomex の `rule` は検査と型の推論を同時に受け持ち、OpenAPI にも参加します。
+
+Fastify のクエリ文字列:
 
 ```typescript
-// Fastify
 app.get('/users', {
   schema: {
     querystring: {
@@ -156,14 +164,13 @@ app.get('/users', {
 });
 ```
 
+`src/routers/user.router.ts` の `GET /` を次に替えます。
+
 ```typescript
 import { rule } from '@aomex/common';
-import { query, Router } from '@aomex/web';
+import { body, query, Router } from '@aomex/web';
 
-export const router = new Router({ prefix: '/users' });
-
-// [!code focus:13]
-router.get('/', {
+router.get('/', { // [!code focus:13]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -178,29 +185,31 @@ router.get('/', {
 });
 ```
 
-| JSON Schema                       | aomex `rule`                                           |
-| --------------------------------- | ------------------------------------------------------ |
-| `type: 'integer'`                 | `rule.int()`                                           |
-| `type: 'number'`                  | `rule.number()`                                        |
-| `type: 'string', format: 'email'` | `rule.email()`                                         |
-| `minLength` / `maxLength`         | `.length({ min, max })` など                           |
-| `minimum` / `maximum`             | `.min` / `.max`                                        |
-| `default`                         | `.default(…)`                                          |
-| 任意プロパティ                    | `.optional()`                                          |
-| `type: 'object', properties`      | `rule.object({ … })` または `schema({ … })`            |
-| `type: 'array'`                   | `rule.array(…)`；ルート級配列ボディは [リクエストボディ](/ja/web/body) |
-| `oneOf` / `anyOf`                 | `rule.oneOf` / `rule.anyOf`                            |
+```bash
+curl -i "http://localhost:3000/users?page=2&size=10"
+curl -i "http://localhost:3000/users?page=abc"
+```
 
-再利用フィールド表は `src/schemas/*.schema.ts`。[バリデータ](/ja/validators/) · [schema](/ja/validators/schema)。
+正当なリクエストでは `page`、`size` はすでに number、`page=abc` は 422 です。
 
-パスパラメータ：
+| JSON Schema | aomex の `rule` |
+| --- | --- |
+| `type: 'integer'` | `rule.int()` |
+| `type: 'number'` | `rule.number()` |
+| `type: 'string', format: 'email'` | `rule.email()` |
+| `minLength` / `maxLength` | `.length({ min, max })` |
+| `minimum` / `maximum` | `.min` / `.max` |
+| `default` | `.default(…)` |
+| 省略できる属性 | `.optional()` |
+| `type: 'object', properties` | `rule.object({ … })` または `schema({ … })` |
+| `type: 'array'` | `rule.array(…)`。ルートが配列の本文は [リクエストボディ](/ja/web/body) を見てください |
+| `oneOf` / `anyOf` | `rule.oneOf` / `rule.anyOf` |
+
+再利用するフィールド表は `src/schemas/*.schema.ts` に置きます。[バリデータ](/ja/validators/) · [schema](/ja/validators/schema) を見てください。
+
+パスパラメータ:
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-
-export const router = new Router({ prefix: '/users' });
-
 router.get('/:id', {
   mount: [params({ id: rule.int().min(1) })], // [!code highlight]
   action: async (ctx) => {
@@ -209,20 +218,28 @@ router.get('/:id', {
 });
 ```
 
-Fastify の `schema.response` は [response()](/ja/web/response) へ：`ctx.send` を制約し OpenAPI に書く。実際の送信の代わりにはならない。
+ファイル先頭に `params` の import を足すことを忘れないでください。`/users/1` は `{"id":1}` を返すはずです。
 
-## フック → mount
+Fastify の `schema.response` は [response()](/ja/web/response) に対応します。`ctx.send` を縛り、OpenAPI に書き込みますが、代わりに本当の応答を送りはしません。
 
-| Fastify フック                 | aomex でのやり方                                  |
-| ------------------------------ | ------------------------------------------------- |
-| `onRequest`                    | `WebApp.mount` または Router mount の手前のミドルウェア |
-| `preParsing` / `preValidation` | だいたい `body()`/`query()` で足りる；さらに分けることは少ない |
-| `preHandler`（認証、ユーザー代入） | ルート / Router の `mount`                      |
-| `preSerialization` / `onSend`  | `await next()` のあと、または envelope            |
-| `onResponse`                   | アクセスログなど；[アクセスログ](/ja/web/middleware/access-log) |
-| `onError` / `setErrorHandler`  | [formatError](/ja/web/errors)                     |
+## フックを mount に替える
 
-`preHandler` でログイン検証するときは [`@aomex/auth`](/ja/web/auth/)。`authorization` / 独自ロールヘッダを手書きで読まない：
+| Fastify のフック | aomex ではどうするか |
+| --- | --- |
+| `onRequest` | `WebApp` または Router の mount で、前寄りのミドルウェア |
+| `preParsing` / `preValidation` | 普通は `body()` / `query()` をそのまま使い、もう一層に分けなくてよい |
+| `preHandler`（認証、ユーザーを載せる） | ルートまたは Router の `mount` |
+| `preSerialization` / `onSend` | ミドルウェアの `await next()` のあと、または envelope |
+| `onResponse` | アクセスログなど。[アクセスログ](/ja/web/middleware/access-log) を見てください |
+| `onError` / `setErrorHandler` | [formatError](/ja/web/errors) |
+
+`preHandler` でログインを検査するときは、[`@aomex/auth`](/ja/web/auth/) を使います。`authorization` ヘッダを読む処理を手書きしないでください。スキャフォールドは既定で Bearer を付けます。作成時に「なし」を選んだ場合:
+
+```bash
+pnpm add @aomex/auth
+```
+
+すぐ確かめられるように、先に開発トークンを使います。
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -233,8 +250,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false; // false → 401
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
@@ -247,8 +266,7 @@ import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
 });
 
@@ -259,11 +277,17 @@ router.get('/stats', {
 });
 ```
 
-戦略と `authorize` は [認証](/ja/web/auth/) · [Bearer ストラテジー](/ja/web/auth/auth-bearer-strategy)。
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## プラグインと decorate
+それぞれ 401 と 200 になるはずです。ストラテジーの詳細は [認証](/ja/web/auth/) · [Bearer ストラテジー](/ja/web/auth/auth-bearer-strategy) を見てください。
 
-Fastify：
+## decorate を ctx かサービス層に載せ替える
+
+Fastify:
 
 ```typescript
 app.decorate('db', db);
@@ -274,73 +298,75 @@ app.addHook('onRequest', async (req) => {
 });
 ```
 
-aomex でよくある二つの落とし先：
+今回のリクエストに関係するフィールドは、ミドルウェアで ctx に載せます。ログイン状態は前の節の `@aomex/auth` を使います。プロセス単位のクライアント（データベース、Redis）は [サービス層](/ja/core/service) に置くか、スキャフォールドがすでに生成した `cache` / `prisma` を使います。
 
-1. **リクエスト関連フィールド** → `middleware.web<{ … }>` で ctx に載せる（ログイン状態は前節の `@aomex/auth`。手書きで二重にしない）
-2. **プロセス級クライアント**（DB、Redis）→ [サービス層](/ja/core/service) または `registerLifecycle`
+リクエスト番号の例。`src/middleware/request-id.md.ts` を新しく作ります。
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
 
-`fastify-plugin` で包んだ再利用能力：プロジェクト内 `src/middleware` か独立 npm にし、ミドルウェア工場を export して `mount` で呼ぶ——Fastify の `register` 形を残す必要はない。
+それから `src/web.ts` の `mount` で、`routers(...)` の前に `withRequestId` を足します。サイト全体に載せたあと、ファイル末尾の `declare module '@aomex/web'` を残してください。
 
-## レスポンスとエラー
+`fastify-plugin` で包んだ再利用できる能力は、プロジェクト内の `src/middleware` にするか、独立したパッケージにしてミドルウェア関数をエクスポートし、`mount` で呼びます。Fastify の `register` の包み方を残す必要はありません。Fastify のプラグインも、そのまま aomex の `mount` には置けません。
 
-| Fastify                     | aomex                                       |
-| --------------------------- | ------------------------------------------- |
-| `return data`               | `ctx.send(data)`                            |
-| `reply.send(data)`          | `ctx.send(data)`                            |
-| `reply.code(404).send(...)` | `ctx.throw(404, '…')`                       |
-| `reply.redirect('/x')`      | `ctx.redirect('/x')`                        |
-| `setErrorHandler`           | `formatError`                               |
-| 検証エラーの既定形          | フレームワーク 422；対外封筒は formatError / language |
+## 応答とエラーの書き方
+
+| Fastify | aomex |
+| --- | --- |
+| `return data` | `ctx.send(data)` |
+| `reply.send(data)` | `ctx.send(data)` |
+| `reply.code(404).send(...)` | `ctx.throw(404, '…')` |
+| `reply.redirect('/x')` | `ctx.redirect('/x')` |
+| `setErrorHandler` | `formatError` |
+| 検証エラーの既定の形 | フレームワークが 422 を返す。外向けの封筒は formatError と language |
+
+id でユーザーを取る処理を、確かめられる版にします。下の内容を `src/routers/user.router.ts` にまとめます。
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-import { services } from '@/services';
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-const router = new Router({ prefix: '/users' });
-
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
-    const user = await services.user.findById(ctx.params.id);
+    const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, 'ユーザーが見つかりません');
     }
     ctx.send(user);
   },
 });
 ```
 
-## 静的ファイル、レート制限、圧縮
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-| Fastify エコシステム  | aomex                                |
-| --------------------- | ------------------------------------ |
-| `@fastify/static`     | [静的ファイル](/ja/web/middleware/serve-static) |
-| `@fastify/cors`       | [CORS](/ja/web/middleware/cors)             |
-| `@fastify/rate-limit` | [レート制限](/ja/web/security/rate-limit) |
-| `@fastify/compress`   | [Compress](/ja/web/middleware/compress)     |
-| `@fastify/swagger`    | [OpenAPI を生成](/ja/openapi/) + UI パッケージ |
+それぞれ 200、404、422 になるはずです。
 
-`WebApp.mount` に掛けるとき順に注意：CORS / ログは手前、`routers` は後ろ。
+## 静的リソース、レート制限、圧縮
 
-## 次のステップ
+| Fastify の生態 | aomex |
+| --- | --- |
+| `@fastify/static` | [静的ファイル](/ja/web/middleware/serve-static) |
+| `@fastify/cors` | [CORS](/ja/web/middleware/cors) |
+| `@fastify/rate-limit` | [リクエストのレート制限](/ja/web/security/rate-limit) |
+| `@fastify/compress` | [圧縮](/ja/web/middleware/compress) |
+| `@fastify/swagger` | [OpenAPI を生成](/ja/openapi/) + ドキュメント UI のパッケージ |
 
-1. [バリデータ](/ja/validators/) — JSON Schema の二重保守の代替
-2. [HTTP ルート](/ja/web/router) — `route` / プラグイン内ルートの代替
-3. [ミドルウェア](/ja/core/middleware) — preHandler チェーンの代替
-4. [サービス層](/ja/core/service) — decorate したプロセス級クライアントの代替
-5. [OpenAPI を生成](/ja/openapi/) — rule / response から導出
-6. [移行ガイド概要](/ja/migrate/)
+`WebApp` の `mount` に載せるときは、CORS とログを前に、`routers` を後ろに置きます。本番の IP ごとのレート制限と圧縮は、普通 Node プロセスより Nginx を優先します。検証規則は [バリデータ](/ja/validators/) を見てください。ほかのフレームワークの対照は [移行ガイドの概要](/ja/migrate/) を見てください。

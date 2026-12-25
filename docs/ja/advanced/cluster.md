@@ -2,121 +2,156 @@
 outline: deep
 ---
 
-# マルチプロセスとスケールアウト
+# マルチプロセスとスケール
 
-単一プロセスで多核を使い切れない、あるいは QPS を上げたいときは Node を複数起動します。やり方は三種だけ——**三択のどれか一つ**。重ねるとプロセス数が掛け算になります（例：`pm2-runtime` のうえに `clusterListen`、あるいはすでに PM2 cluster のサービスに K8s `replicas` を重ねる）：
+一台のマシンの Node は、既定では**一つのプロセス**だけを動かし、ふつうは CPU の一コアしか使い切れません。API が増え、コアが余っているときは、Node を同時に何本か動かします。広げ方は三種だけで、**そのうち一種だけを選びます**。重ねるとプロセス数が掛け算になります。たとえばコンテナの中ですでに `pm2-runtime` で 4 プロセスを起こし、外側でさらに `--scale` 3 份のコンテナを立てると、実際は 12 プロセスになり、ポート、メモリ、データベース接続が乱れます。
 
-| 選ぶ道              | 誰が fork / レプリカを立てるか                                                                       | アプリのエントリ                                                                                      |
-| ------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **`pm2-runtime`**   | コンテナ内 PM2 が `instances` で fork                                                                | 普通の単一プロセス `listen`（イメージ `CMD` は `pm2-runtime`）                                        |
-| **`clusterListen`** | アプリ内の Node 標準 `cluster`                                                                       | エントリを `clusterListen({ listen })` に——**別のプロセスマネージャを重ねない**                       |
-| **replicas**        | Compose / K8s / マネージド / PaaS / リバプロ複数 upstream / systemd 複数 unit… が独立プロセスを N 本 | 各本は普通の単一プロセス `listen`；イメージ / unit で **`pm2-runtime` も `clusterListen` も重ねない** |
+初めてスケールするときは、いまの入口が普通の `app.listen(...)` で、サービスが単プロセスで動くことを先に確認します。入口の書き方は [Web アプリ入口](/ja/web/) を見てください。そのあと下の表から道を一つ選び、このページの対応する節を最後までやります。
 
-二層の役割：
+| 選ぶ道 | 複数プロセスを誰が起こすか | アプリ入口に何を書くか |
+| --- | --- | --- |
+| [`pm2-runtime`](#コンテナで-pm2-runtime-を使って複数プロセスを起動する) | コンテナ内の [PM2](https://pm2.keymetrics.io/) が設定に従って fork | 引き続き単プロセスの `listen`。イメージの `CMD` を `pm2-runtime` に切り替える |
+| [`clusterListen`](#clusterlisten) | アプリ内で Node 付属の [cluster](https://nodejs.org/api/cluster.html) | 入口を `clusterListen({ listen })` に変える。外側でプロセス管理器を重ねない |
+| [オーケストレーションのレプリカ](#オーケストレーションで単プロセスを複数起動する) | [Docker Compose](https://docs.docker.com/compose/)、[Kubernetes](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)、クラウドのマネージド、手前の [Nginx](https://nginx.org/en/docs/) | 各インスタンスは普通の単プロセス `listen`。イメージの中で `pm2-runtime` や `clusterListen` を動かさない |
 
-| 層                                     | 役割                                                                                                                 |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| **誰がプロセス／レプリカを管理するか** | 三択のうち選んだ側：起動数・再起動・ローリング                                                                       |
-| **アプリのエントリに何を書くか**       | replicas または `pm2-runtime`：**1 プロセスで `app.listen` は 1 回**；`clusterListen` を選んだときだけエントリを包む |
+二層の分担を先に分けます。
 
-メモリ上のレート制限、memory キャッシュ、プロセス内 Map は**プロセス間で共有されません**。複数レプリカではカウントと session は Redis など外部ストアへ。 [レート制限](/ja/web/security/rate-limit) · [キャッシュ](/ja/core/cache) を参照。
+- **プロセス / レプリカを誰が管理するか**：何份起こすか、落ちたら起こすか、ローリング公開するかは、選んだ側に任せる。
+- **アプリ入口に何を書くか**：オーケストレーションのレプリカまたは `pm2-runtime` を選んだときは、一份のプロセスの中で `app.listen` を一度だけする。`clusterListen` を選んだときだけ、入口を一層包む。
 
-## 選び方
+メモリ上のレート制限、memory キャッシュ、プロセス内の Map は、プロセスをまたいで**共有されません**。複数プロセスのときは、カウントと session を Redis などの外置きストレージへ替えます。[レート制限](/ja/web/security/rate-limit)、[キャッシュ](/ja/core/cache) を見てください。
 
-| 方式                            | 向いている場面                                                                                                                                                                |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`pm2-runtime`（コンテナ内）** | すでにコンテナ化。**1 コンテナ多プロセス**（cluster）を PID 1 で回したいとき                                                                                                  |
-| **`clusterListen`**             | 単機 / VM。Node 標準 `cluster` を使い、別プロセスマネージャなし                                                                                                               |
-| **replicas**                    | 単一プロセスを横に N 本：Compose `scale` / Swarm、K8s `replicas` / HPA、マネージドレプリカ、PaaS インスタンス数；ベアメタルならリバプロ複数 upstream または systemd 複数 unit |
+## 先に道を選ぶ
 
-以下、シナリオ別に展開します。replicas の各形は同じ原則（エントリは単一プロセス、拡縮は外任せ）。クラウドコンソールの「レプリカ / instances」はベンダーごとに繰り返しません。
+| 方式 | 向いていること |
+| --- | --- |
+| `pm2-runtime`（コンテナ内） | すでに [Docker](https://docs.docker.com/) で梱包していて、**一つのコンテナの中**で Node を複数本動かし、このマシンのコアを使い切りたい |
+| `clusterListen` | 単機または仮想マシンで、PM2 を入れたくなく、Node 付属の `cluster` を使う |
+| オーケストレーションのレプリカ | 横に N 份の単プロセスを起こす：Compose の `scale`、K8s の `replicas`、クラウドのマネージドレプリカ。ベアメタルなら Nginx の後ろに複数ポート、または systemd の複数 unit |
 
-## 単一プロセスのエントリ（replicas と pm2-runtime で共通）
+ローカル開発は単プロセスのままで足ります。本番は上の表に従って切り替えます。スキャフォールドでプロジェクトを作るとき、`--cluster=pm2` は PM2 の設定と Dockerfile を生成し、`--cluster=cluster-listen` は入口を変えます。既定は単プロセスです。
 
-**replicas** または **`pm2-runtime`** を選んだとき、エントリは普通の単一プロセス listen。イメージの `CMD`、systemd の `ExecStart`、リバプロ背後の各 Node はこのファイルを指せばよい（`pm2-runtime` もこのエントリを走らせ、コンテナ内でだけ fork）。`clusterListen` を選んだ場合は次節の書き方にし、この素の `listen` と混ぜない：
+## オーケストレーションのレプリカと pm2-runtime が共有する入口
+
+オーケストレーションのレプリカまたは `pm2-runtime` を選んだときは、`src/web.ts` を普通の単プロセス listen のままにします。イメージの `CMD`、systemd の `ExecStart`、Nginx の後ろの各 Node は、この入口を指せば足ります。`pm2-runtime` もこの入口を動かします。違うのは、PM2 がコンテナの中で複数份 fork する点だけです。`clusterListen` を選んだときは後ろの節を使い、この裸の `listen` と混ぜないでください。
 
 ```typescript
+// src/web.ts
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
-app.on('exit', (code) => {
-  process.exit(code);
-});
-app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
+
+app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
 ```
 
-シャットダウンは [グレースフルシャットダウン](/ja/web/#shutdown) と揃えます。オーケストレータやプロセスマネージャが `SIGTERM` を送り、接続を捌いて `exit` が発火したあと、エントリで `process.exit(code)` します。
+手前に Nginx があるときは、Node のキープアライブをリバースプロキシより少し長くすることがよくあります。[Web アプリ入口](/ja/web/) を見てください。オーケストレーションやプロセス管理器が `SIGTERM` を送ると、アプリは接続を排出します。[shutdown](/ja/web/#shutdown) を見てください。`pm2-runtime` とオーケストレーションが起こす各インスタンスは、この単プロセス入口です。`clusterListen` でもう一層包む必要はありません。
 
-## pm2-runtime（コンテナ内）
+`proxyIP` は正しく合わせます。手前にリバースプロキシが一層あると、限流キーや監査ログは、そうしないとクライアントではなくプロキシのアドレスを見ます。[proxyIP](/ja/web/#proxyip) を見てください。
 
-三択のうちこれ：すでにコンテナ化していて、**1 コンテナ内**で複数 Node を回したい（多核を使い切る）ときは **`pm2-runtime`**。フォアグラウンド PID 1 向け（`SIGTERM` を受け、コンテナ寿命に追従）。業務エントリは上の単一プロセス `listen` のまま。インスタンス数は `ecosystem.config.mjs`。スキャフォールド `--cluster=pm2` がこの設定と Dockerfile `CMD` を出す。
+## コンテナで pm2-runtime を使って複数プロセスを起動する
 
-```js
+[PM2](https://pm2.keymetrics.io/) は Node のプロセス管理器です。コンテナではそのフォアグラウンドモード [`pm2-runtime`](https://pm2.keymetrics.io/docs/usage/docker-pm2-nodejs/) を使います。PID 1 として向き、`SIGTERM` を受けられ、コンテナのライフサイクルに合わせます。クラスタモードは [Cluster Mode](https://pm2.keymetrics.io/docs/usage/cluster-mode/) を見てください。
+
+この道を選ぶとき：すでにコンテナ化していて、一つのコンテナの中で Node を複数本動かしたい。業務の入口は、前節の単プロセス `listen` のままです。インスタンス数は `ecosystem.config.mjs` に書きます。
+
+**プロジェクトルート**で PM2 を入れます（パッケージに `pm2-runtime` が含まれます）。
+
+```bash
+pnpm add pm2
+```
+
+プロジェクトルートに `ecosystem.config.mjs` を新規作成します。スキャフォールドの `--cluster=pm2` なら、このファイルはだいたい既にあるので、対照して直せば足ります。
+
+```javascript
 // ecosystem.config.mjs
 export const apps = [
   {
     name: 'api',
     script: 'src/web.js',
-    instances: 'max', // または具体的な数、例: 4
+    instances: 'max', // [!code highlight]
     exec_mode: 'cluster',
     node_args: '--config-file=node.config.json --env-file-if-exists=.env',
   },
 ];
 ```
 
+`script` は**ビルド後の**入口を指します。スキャフォールドの TypeScript プロジェクトでは、ビルド後によく `src/web.js` です。成果物のパスが違うときは、実際のファイルに合わせて変えます。`instances: 'max'` はだいたい CPU のコア数です。具体的な数字（たとえば `4`）のほうが制御しやすいです。`exec_mode: 'cluster'` にして初めて、`instances` に従って複数份 fork し、ポートを共有します。
+
+Dockerfile がまだなければ、先に既存の単プロセスイメージを動かします。そのあと `node src/web.js` は書かず、`pm2-runtime` をフォアグラウンドプロセスにします。
+
 ```dockerfile
-# Dockerfile：コンテナ内で PID 1。ホストで pm2 start しない
+# Dockerfile
 CMD ["./node_modules/.bin/pm2-runtime", "ecosystem.config.mjs"]
 ```
 
-依存に `pm2`（`pm2-runtime` を提供）。`instances: 'max'` はだいたい CPU 相当。数値の方が制御しやすい。この道を選んだら **`clusterListen` を重ねない**。同じサービスに replicas（`compose --scale` / K8s 複数レプリカ）も**重ねない**——三択、重ねるとプロセス数が掛け算になる。ローカル開発は単一プロセス `node src/web.ts` のままでよい。本番はイメージ内の `pm2-runtime`。
+ローカル開発は引き続き `pnpm start` または `node --import tsx/esm --watch src/web.ts` で、単プロセスのままです。本番はイメージの中の `pm2-runtime` を使います。ホストでさらに `pm2 start` しないでください。コンテナがすでに PID 1 として動いています。
+
+ビルドして起動したあと、コンテナのログに複数の listen が出るか見て、curl で API を叩きます。
+
+```bash
+docker build -t aomex-api .
+docker run --rm -p 3000:3000 aomex-api
+```
+
+別の端末で：
+
+```bash
+curl -s http://localhost:3000/hello
+```
+
+単プロセスのときに見た JSON が、引き続き返るはずです。`CMD` を間違えた、または `script` が存在しないファイルを指していると、コンテナはすぐ終了し、ログに入口が見つからないことが出ます。
+
+この道を選んだら、`clusterListen` を重ねず、同じサービスにオーケストレーションのレプリカ（`compose --scale`、K8s の複数レプリカ）も足さないでください。重ねるとプロセス数が掛け算になります。
 
 ## clusterListen
 
-三択のうちこれ：`pm2-runtime` もオーケストレーション / systemd 複数レプリカも使わず、単機で Node 標準 `cluster` を使うときは `@aomex/web` の `clusterListen`：primary は `fork` とシグナル受信のみ、**実際の `listen` は worker だけ**。`WebApp.listen` 自体は変えず、worker 内は従来どおりのシャットダウン経路です。
+PM2 を入れたくなく、オーケストレーションや systemd の複数レプリカも使わず、一台のマシンで Node 付属の [cluster](https://nodejs.org/api/cluster.html) を使いたいときは、`@aomex/web` の `clusterListen` を使います。主プロセス（primary）は fork と、ワーカーがシグナルを受けることだけを担当します。本当の `listen` はワーカー（worker）の中だけで走ります。`WebApp.listen` 自体は変えなくてよく、worker の中では元のシャットダウン経路のままです。
 
-App の構築と `listen` を `listen` コールバックに入れ、primary で業務初期化を無駄に走らせないようにします。**各 worker** は `WebApp` の `exit` を購読し自分で `process.exit(code)` する（フレームワークは自動終了しない）：
+App の作成と `listen` を `listen` コールバックへ入れ、主プロセスが業務の初期化を空回りしないようにします。各 worker は `WebApp` の `exit` を監視し、自分で `process.exit(code)` する必要があります。
+
+`src/web.ts` を開き、元の `app.listen(...)` を次に差し替えます。
 
 ```typescript
+// src/web.ts
 import { clusterListen, routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 clusterListen({
-  // [!code focus:18]
-  workers: 'max', // または具体的な数、例：4
+  workers: 'max', // [!code highlight]
   listen: async () => {
     const app = new WebApp({
       logger,
-      language: { mode: 'fixed', language: 'zh-CN' },
+      language: { mode: 'fixed', language: 'ja-JP' },
       proxyIP: { mode: 'detect' },
       mount: [routers('./src/routers')],
     });
     app.on('exit', (code) => {
       process.exit(code);
     });
-    app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
+    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
   },
 });
 ```
 
-`workers: 'max'` は `os.availableParallelism()` を使用。`Math.min(4, availableParallelism())` で上限をかけることもできます。primary が `SIGINT` / `SIGTERM` を受けると各 worker を `disconnect` し、終了を待ってから（タイムアウトで `SIGKILL`）`process.exit` します。
+`workers: 'max'` は、このマシンで使えるコア数を使います。先に上限を付け、たとえば `4` と書くこともできます。プロジェクトルートで起動したあと、端末に複数のプロセスが見えるはずです（`ps` で Node を見られます）。ブラウザまたは curl で元のアドレスへアクセスすると、応答は単プロセスのときと同じはずです。
 
-既定では worker が**予期せず落ちると再 fork** します（`respawn: true`）。ローカルで「1 個落ちたら止めたい」、本番で再起動回数を制限したいときは同じ設定に書き込みます。`onListening` / `onExit` は **primary** だけで動き、ログに向きます：
+主プロセスが `SIGINT` / `SIGTERM` を受けると、各 worker を切断し、終了を待ち（タイムアウトすると強制終了）、それから自分も終了します。
+
+既定では、worker が**予期せず終了すると再び fork** します（`respawn: true`）。ローカルで「一つ落ちたら止める」デバッグ、または本番で再起動回数を制限したいときは、同じ設定に方針を書きます。`onListening` / `onExit` は主プロセスでだけ走り、ログを出すのに便利です。
 
 ```typescript
 clusterListen({
-  // [!code focus:14]
-  workers: 4,
+  workers: 4, // [!code focus:13]
   respawn: true,
-  respawnDelay: 2_000, // 再 fork 前の待ち（ミリ秒）；既定 1000
-  maxRespawns: 10, // 予期しない再起動の上限；超過で primary はコード 1 終了。未設定なら無制限
-  shutdownTimeout: 10_000, // シャットダウン待ち、超過で強制終了；既定 5000、WebApp shutdown.timeout 以上推奨
+  respawnDelay: 2_000,
+  maxRespawns: 10,
+  shutdownTimeout: 10_000,
   onListening: (worker, address) => {
     logger.info(`worker ${worker.process.pid} listening ${address.port}`);
   },
@@ -128,57 +163,61 @@ clusterListen({
   listen: async () => {
     const app = new WebApp({
       logger,
-      language: { mode: 'fixed', language: 'zh-CN' },
+      language: { mode: 'fixed', language: 'ja-JP' },
       proxyIP: { mode: 'detect' },
       mount: [routers('./src/routers')],
     });
     app.on('exit', (code) => {
       process.exit(code);
     });
-    app.http({ keepAliveTimeout: 61_000 }).listen(process.env.PORT || 3000);
+    app.http({ keepAliveTimeout: 65_000 }).listen(process.env.PORT || 3000);
   },
 });
 ```
 
-自動再起動を完全に止める：`respawn: false`。意図的シャットダウンや `disconnect` による終了は** respawn されません**；予期しないクラッシュだけが上記ポリシーで再起動されます。
+自動で起こしたくないときは `respawn: false` と書きます。能動的なシャットダウンや切断による終了は、**再び起こしません**。予期せず落ちたときだけ、上の方針で起こします。
 
-| オプション               | 役割                                                       | デフォルト                                     |
-| ------------------------ | ---------------------------------------------------------- | ---------------------------------------------- |
-| `workers`                | 数、または `'max'`                                         | （必須）                                       |
-| `listen`                 | **worker のみ**で呼ぶ：App 構築と `listen`                 | （必須）                                       |
-| `respawn`                | worker が予期せず落ちたあと再 `fork` するか                | `true`                                         |
-| `respawnDelay`           | 再 fork 前の待ち（ミリ秒）                                 | `1000`                                         |
-| `maxRespawns`            | 意図しない再起動の上限；超過で primary がコード `1` で終了 | 制限なし                                       |
-| `shutdownTimeout`        | シャットダウン待ち、超過で強制終了                         | `5000`（WebApp `shutdown.timeout` と同じ既定） |
-| `onListening` / `onExit` | primary で worker の listen / 終了を観察                   | —                                              |
+| オプション | 何をするか | 既定 |
+| --- | --- | --- |
+| `workers` | 数、または `'max'` | 必須 |
+| `listen` | worker の中だけで呼ぶ：App を作り `listen` する | 必須 |
+| `respawn` | worker が予期せず終了したあと、再び fork するか | `true` |
+| `respawnDelay` | 再び fork する前に待つミリ秒 | `1000` |
+| `maxRespawns` | 予期せぬ再起動回数の上限。超えると主プロセスがコード `1` で終了 | 制限なし |
+| `shutdownTimeout` | シャットダウンを何ミリ秒待つか。超えると強制終了。単位はミリ秒 | `5000` |
+| `onListening` / `onExit` | 主プロセスで worker の listen / 終了を観察する | 書かなければこれらのログは出ない |
 
-::: warning
-三択：すでに `pm2-runtime` または replicas（リバプロ複数インスタンス、systemd 複数 unit、Docker / マネージド / K8s / PaaS）を選んでいるときは **`clusterListen` を重ねない**。意図的シャットダウンや `disconnect` による終了は respawn されない。予期しないクラッシュだけが上記ポリシーで再起動される。
-:::
+`shutdownTimeout` は、WebApp の `shutdown.timeout`（既定 5 秒）以上がよいです。短すぎると、遅いリクエストが排出される前に強制終了されます。
 
-## Nginx をどこに置くか（replicas）
+すでに `pm2-runtime` またはオーケストレーションのレプリカ（リバースプロキシの複数インスタンス、systemd の複数 unit、Docker、クラウドのマネージド、K8s、PaaS）を選んでいるときは、`clusterListen` を重ねないでください。
 
-**replicas** を選ぶと、前段にリバースプロキシ（Nginx / Caddy / HAProxy…）を置いて流量を振り分けることが普通です。プロキシが Node に対して**どの位置**にあるかで、upstream / バックエンドの書き方が変わります。位置を間違えると繋がらないか、常に 1 台にしか当たりません。
+## オーケストレーションで単プロセスを複数起動する
 
-先に対照してから下を写してください。
+オーケストレーションのレプリカとは、外側で N 份の**入れ子にしない** Node を起こし、各インスタンスが普通の単プロセス `listen` である、という意味です。スケールとローリング公開は外側に任せます。リポジトリの入口で `clusterListen` や `pm2-runtime` を動かさないでください。
 
-| Nginx（プロキシ）の位置 | 各レプリカへのつなぎ方 |
-| ----------------------- | ---------------------- |
-| **同一ホスト**ベアメタル / systemd 複数ポート | upstream に `127.0.0.1:3001`、`3002`… を手書き |
-| **複数ホスト** / 複数 VM | 各機の `IP:PORT` を upstream に |
-| **Compose / Swarm 同一スタック** | `server web:3000;` を 1 行。Docker DNS が全レプリカ IP を返す |
-| **ホスト** Nginx → **コンテナ**内 Node | まず Nginx も同じ Docker ネットワークへ（上一行）。ホストに残すならコンテナごとに**別のホストポート**を publish して upstream に列挙（`--scale` とは相性が悪い。同一スタックの方が楽） |
-| **Kubernetes** | Ingress（またはクラウド LB）→ **Service** → Pod。Pod IP を**手書きしない** |
+レプリカの手前には、ふつうリバースプロキシが一層あり、トラフィックを分けます。リバースプロキシが Node に対して**立つ位置が違う**と、バックエンドアドレスの書き方も違います。位置を写し間違えると、つながらないか、いつも一台だけに当たります。
 
-どれでも WebApp の [proxyIP](/ja/web/) を正しく。でないとレート制限キーや監査ログにプロキシアドレスが出ます。Caddy / HAProxy / Traefik も同じで、位置が「IP 列挙・サービス名・Service」のどれかを決めます。
+| リバースプロキシの位置 | 各レプリカへのつなぎ方 |
+| --- | --- |
+| 同機のベアメタル / systemd の複数ポート | upstream に `127.0.0.1:3001`、`3002`… を手書きする |
+| マシンをまたぐ / 複数の仮想マシン | upstream に各機の `IP:PORT` を書く |
+| Compose / Swarm の同一ネットワーク | 一行の `server web:3000;`。Docker DNS が複数レプリカを解決する |
+| ホストの Nginx → コンテナ内の Node | できれば Nginx も同じ Docker ネットワークへ入れる。ホストに残す必要があるときは、各コンテナへ違うホストポートをマップし、upstream に手書きする |
+| Kubernetes | Ingress（またはクラウドのロードバランサ）→ Service → Pod。Pod の IP を手書きしない |
 
-### 同一ホスト：ポート手書き
+どれでも、WebApp は [proxyIP](/ja/web/#proxyip) を正しく合わせます。Caddy、HAProxy、Traefik に替えても同じです。位置が、IP を書くか、サービス名を書くか、Service に任せるかを決めます。
 
-ベアメタルや systemd 複数 unit：Node ごとに `PORT`。Nginx が同じホストなら upstream にローカルポートを並べます。
+### 同機：Nginx がポートで振り分ける
+
+[Nginx](https://nginx.org/en/docs/) はよくあるリバースプロキシとロードバランサです。同じマシンで複数の Node を起こし、それぞれ違うポートで listen するときは、[upstream](https://nginx.org/en/docs/http/ngx_http_upstream_module.html) でリクエストを分けます。
+
+先に三份のプロセスを起こし、ポートはそれぞれ 3001、3002、3003 にします。systemd の書き方は次の小節です。一時的なデバッグなら、三つの端末を開き、それぞれ `PORT=3001` などを設定して入口を起動しても構いません。
+
+それから Nginx の設定を書きます（パスはディストリビューションによる。よくあるのは `/etc/nginx/conf.d/aomex.conf`）。
 
 ```nginx
 upstream aomex {
-  least_conn;
+  least_conn; # [!code highlight]
   server 127.0.0.1:3001;
   server 127.0.0.1:3002;
   server 127.0.0.1:3003;
@@ -196,29 +235,56 @@ server {
 }
 ```
 
-拡張＝プロセスを増やして upstream を直す。ヘルスチェックと drain はプロキシかデプロイ脚本。複数ホストなら `127.0.0.1` を各機のプライベート IP に差し替え、`location` はそのまま。
+変えたあと、検査して reload します。
 
-systemd 複数 unit は同一ホストの定番（起動時自動、journal）。インスタンスごとに `PORT`、手前は上の Nginx：
+```bash
+nginx -t
+nginx -s reload
+```
+
+`nginx -t` は syntax is ok と出すはずです。そのあと `http://このマシン/`（または設定したドメイン）へリクエストすると、後ろの Node に届くはずです。upstream にどれかの台を書き漏らす、または Node が対応ポートで listen していないと、たまに 502 が出ます。マシンをまたぐときは `127.0.0.1` を各機の内部 IP に替え、`location` の段は変えなくて構いません。
+
+WebApp の手前に Nginx があるときは、`proxyIP` を転送ヘッダを読むようにし、`X-Forwarded-For` を付けます。さもないと、ログの IP が `127.0.0.1` になります。
+
+### systemd の複数 unit
+
+[systemd](https://www.freedesktop.org/software/systemd/man/systemd.service.html) は、Linux 上の起動時自動起動とサービスを管理します。同機の複数プロセスでよくある着地は、各インスタンスに一つの `PORT` を付け、手前には前節の Nginx を載せる、です。
+
+`/etc/systemd/system/aomex@.service` を新規作成します（`%i` は起動時に書いたポートになります）。
 
 ```ini
-# /etc/systemd/system/aomex@.service の抜粋
+[Unit]
+Description=aomex web %i
+After=network.target
+
 [Service]
-Environment=PORT=%i
+WorkingDirectory=/opt/aomex
+Environment=PORT=%i # [!code highlight]
 ExecStart=/usr/bin/node /opt/aomex/dist/main.js
 Restart=on-failure
 KillSignal=SIGTERM
 TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
 ```
 
+`ExecStart` は実際の入口に合わせて変えます。`TimeoutStopSec` は、アプリの `shutdown.timeout` を覆う必要があります。ここでは `clusterListen` や `pm2-runtime` を重ね**ない**でください。
+
+三份を有効にします。
+
 ```bash
+systemctl daemon-reload
 systemctl enable --now aomex@3001 aomex@3002 aomex@3003
 ```
 
-`TimeoutStopSec` はアプリの `shutdown.timeout` を上回るように。`ExecStart` に `clusterListen` や `pm2-runtime` を**重ねない**でください。
+`systemctl status aomex@3001` は active と出すはずです。三份がすべて起きてから、Nginx が三台へトラフィックを分けられます。スケールは、もう一つの unit を起こし、upstream を変えることです。
 
-### Compose 同一スタック：サービス名 1 本
+### Compose 同一スタック：サービス名一行
 
-イメージ内は**1 プロセス 1 回の `app.listen`**。レプリカ数は Compose / Swarm。Nginx と `web` が**同じ compose ネットワーク**なら 80/443 だけ公開し、サービス名でプロキシ — Docker DNS が**同名サービスの全レプリカ**を解決するので、`3001`/`3002`/`3003` の手書きは**不要**。
+[Docker Compose](https://docs.docker.com/compose/) は、一份のファイルで複数のコンテナを記述します。イメージの中は引き続き**一つのプロセス、一つの `app.listen`** で、レプリカ数は Compose または [Swarm](https://docs.docker.com/engine/swarm/) に任せます。Nginx と `web` が同じ compose ネットワークにいるときは、外へ出すのは 80/443 だけで、リバースプロキシはサービス名を書きます。Docker は同名サービスの複数レプリカを解決するので、`3001` / `3002` を手書きする必要はありません。
+
+プロジェクトルートの `compose.yaml` は次のように書けます。
 
 ```yaml
 # compose.yaml
@@ -227,7 +293,6 @@ services:
     build: .
     environment:
       PORT: '3000'
-    # ホストに publish しない；compose ネットワークのみ
     deploy:
       replicas: 3 # [!code highlight]
 
@@ -241,21 +306,24 @@ services:
       - web
 ```
 
+`web` はポートを外へ `publish` せず、compose ネットワークにだけ入れます。
+
+`deploy` は Swarm の意味です。`docker stack deploy` にして初めて、ファイルどおり複数レプリカを起こします。普通の `docker compose up` は、よく `deploy` を無視します。このマシンに Swarm がなく、一時的にレプリカを試したいとき：
+
 ```bash
-docker stack deploy -c compose.yaml aomex
-# ローカルに Swarm なし、一時的なレプリカ試験：
-# docker compose up --scale web=3 -d
+docker compose up --scale web=3 -d
+# Swarm があるとき：
+# docker stack deploy -c compose.yaml aomex
 ```
 
-`deploy` は Swarm 意味論。`docker stack deploy`（または互換ツール）だけがファイルどおり複数レプリカを起動。普通の `docker compose up` は **`deploy` を無視しがち**なので、`--scale web=3` で試せます。
+プロジェクトルートの `nginx.conf`（コンテナ内の Nginx 用）：
 
 ```nginx
-# nginx.conf（web と同じネットワーク）
 events {}
 
 http {
   upstream aomex {
-    server web:3000; # [!code highlight]
+    server web:3000;
   }
 
   server {
@@ -272,24 +340,24 @@ http {
 }
 ```
 
-OSS Nginx は既定で**起動 / reload 時**にホスト名を解決してキャッシュします。レプリカ起動後に Nginx を起動（`depends_on: web`）ならラウンドロビンできます。その後 `scale` で増減したら **`nginx -s reload`**（または Nginx コンテナ再起動）で再解決。reload しないと peer 一覧が古いままです。
+ブラウザで `http://localhost/` を開くと、アプリの応答が見えるはずです。`docker compose ps` では `web` に 3 つのコンテナがあるはずです。
 
-スケール後も **reload なし**で追従したい場合は Docker DNS（`resolver 127.0.0.11`）+ 変数形式の `proxy_pass`（`set $upstream web; proxy_pass http://$upstream:3000;`）で `valid` 周期に再解決。多くの同一スタックでは upstream + スケール後 reload で十分です。
+オープンソースの Nginx は、既定で**起動 / reload のとき**にホスト名を解決してキャッシュします。レプリカがすでに起きてから Nginx を起こす（`depends_on: web`）ときは、上の設定でラウンドロビンできます。あとでさらに `scale` してレプリカを増減したら、`nginx -s reload`（または Nginx コンテナの再起動）で再解決する必要があります。reload しないと、バックエンド一覧は古いままです。
 
-Traefik / Caddy など Docker provider 付きはラベルでレプリカを発見し、手 reload が不要なことが多いです。
+スケールしたあと reload しなくても追従してほしいなら、Docker 付属の DNS（`resolver 127.0.0.11`）と変数形式の `proxy_pass` を使います。多くの同一スタック配置は、upstream + スケール後の reload で足ります。Traefik、Caddy など Docker の発見を持つゲートウェイは、スケール時に手で reload しなくてよいことが多いです。
 
-### ホスト Nginx → コンテナ Node
+### ホストの Nginx からコンテナ内の Node へつなぐ
 
-Nginx がホスト、Node がコンテナのとき、ホストは既定で compose サービス名 `web` に**届きません**。楽なのは Nginx も同一スタックへ（前節）。ホストに残すなら：
+Nginx がホストに入り、Node がコンテナで動いているとき、ホストは既定では compose のサービス名 `web` に入れません。より手間が少ないのは、Nginx を同じスタックへ入れることです（前の小節）。ホスト上の Nginx を使わなければならないときは：
 
-1. コンテナごとに**別のホストポート**をマップ（例 `3001:3000`、`3002:3000`）し、upstream に `127.0.0.1:3001`… — 「同一ホスト：ポート手書き」と同じ。
-2. 1 本の `ports: ["3000:3000"]` に `--scale web=3` を普通の Compose で掛けても、区別できるホストポートが自動では増えません。Swarm ingress 公開は別物で設定も重いです。
+1. 各コンテナへ**違うホストポート**をマップし（たとえば `3001:3000`、`3002:3000`）、upstream に `127.0.0.1:3001` を書きます。これは「同機でポートを手書きする」と同じやり方です。
+2. 一行の `ports: ["3000:3000"]` のあと `--scale web=3` すれば、普通の Compose で自動的に三份の区別できるホストポートになる、とは期待しないでください。
 
-`docker network connect` でホスト Nginx をアプリネットワークへ入れれば、`server web:3000` に戻せます（同一スタック相当）。
+ホストの Nginx を、アプリがいる Docker ネットワークへ入れれば、`server web:3000` に戻すこともでき、同一スタックと同等です。
 
-### Kubernetes：Ingress → Service
+### Kubernetes：Ingress を Service へ向ける
 
-同じく **replicas**：Pod 内単一プロセス、レプリカ数は Deployment。経路は **Ingress（またはクラウド LB）→ Service → Endpoints（Pod）**。Ingress には Service 名だけ。Pod IP を Nginx に**書かない**。
+[Kubernetes](https://kubernetes.io/) は [Deployment](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) で N 個の Pod を維持します。Pod の中は引き続き単プロセスです。トラフィックの経路は Ingress（またはクラウドのロードバランサ）→ [Service](https://kubernetes.io/docs/concepts/services-networking/service/) → Pod です。Ingress には Service 名だけを書き、Pod の IP を設定へ書かないでください。
 
 ```yaml
 apiVersion: apps/v1
@@ -323,7 +391,6 @@ spec:
     - port: 80
       targetPort: 3000
 ---
-# ingress-nginx 利用時：バックエンドは Service のみ
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -343,18 +410,22 @@ spec:
                   number: 80
 ```
 
-プローブと `terminationGracePeriodSeconds` はアプリの `shutdown.timeout` より大きく（少なくともカバー）。でないとオーケストレータが先に強制終了します。HPA は CPU / カスタムメトリクスで `replicas` を増減し、アプリコードも Ingress バックエンド名も変更不要です。
+`your-registry/aomex-web:latest` を、あなたのイメージに替えます。適用したあと：
 
-マネージドコンテナ（AWS ECS/Fargate、Google Cloud Run、Azure Container Apps、Alibaba ACK/SAE など）は「レプリカ、ローリング、プローブ、前面 LB」をコンソールまたは Terraform に集約。届けるのは**単一プロセスイメージ**、スケールと公開はプラットフォームへ。Nomad なども「job レプリカ × 単一プロセスタスク」は同じモデルです。
+```bash
+kubectl get pods -l app=aomex-web
+```
 
-replicas を選んだら、イメージエントリで **`clusterListen` や `pm2-runtime` を走らせない**（それらは別の二択）。シャットダウンは `SIGTERM` と [グレースフルシャットダウン](/ja/web/#shutdown) に合わせる。
+3 つの Running が見えるはずです。プローブと `terminationGracePeriodSeconds` は、アプリの `shutdown.timeout` より大きい（または少なくとも覆う）必要があります。さもないと、オーケストレーションが先に強制終了します。[HPA](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/) は CPU または独自メトリクスで `replicas` を増減し、アプリコードと Ingress のバックエンド名は変えなくて構いません。
 
-## PaaS 水平スケール
+Ingress の `ingressClassName` は、クラスタの実際のコントローラに合わせて変えます。Ingress がないときは、先に `kubectl port-forward` または LoadBalancer 型の Service で確認できます。
 
-同じく **replicas**：Fly.io Machines、Render services、Heroku dynos などは「インスタンス数」で拡張。プラットフォームが複数プロセスを起動してトラフィック分配。リポジトリのエントリは単一プロセス `listen` のまま、プラットフォームの scale / instances 設定で数を調整し、`pm2-runtime` や `clusterListen` を重ねない。
+マネージドのコンテナサービス（ECS / Fargate、Cloud Run、Azure Container Apps、Alibaba Cloud ACK / SAE など）は、レプリカ、ローリング、プローブ、入口のロードバランサをコンソールへ収めます。あなたは引き続き**単プロセスのイメージ**を渡し、スケールと対外入口はプラットフォームに任せます。Nomad などのスケジューラも、「タスクのレプリカ × 単プロセス」という同じモデルです。
 
-## 次のステップ
+オーケストレーションのレプリカを選んだら、イメージの入口で `clusterListen` や `pm2-runtime` を動かさないでください。シャットダウンは `SIGTERM` と [グレースフルシャットダウン](/ja/web/#shutdown) に合わせます。
 
-- [アプリケーションエントリ](/ja/web/)：`listen` / `shutdown` / proxyIP
-- [レート制限](/ja/web/security/rate-limit)：複数レプリカでは共有 store
-- [キャッシュ](/ja/core/cache)：session と Redis アダプタ
+## PaaS はインスタンス数で広げる
+
+Fly.io Machines、Render、Heroku などは「インスタンス数」で広げ、これもオーケストレーションのレプリカです。プラットフォームが複数份のプロセスを起こし、トラフィックを分けます。リポジトリの入口は単プロセスの `listen` のままにし、プラットフォームのドキュメントにある scale / instances の設定で数を変えれば足ります。`pm2-runtime` や `clusterListen` を重ねないでください。
+
+レート制限とキャッシュを共有ストレージへ替える細部は、[レート制限](/ja/web/security/rate-limit)、[キャッシュ](/ja/core/cache) を見てください。`listen` / `shutdown` / `proxyIP` は [Web アプリ入口](/ja/web/) を見てください。

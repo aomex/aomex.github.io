@@ -4,26 +4,13 @@ outline: deep
 
 # Koa から移行
 
-Koa のオニオンミドルウェアと `ctx` は aomex にいちばん近い：すでに `await next()` に慣れている。移すときの要点は「新しい ctx を学び直す」ことではなく——
+[Koa](https://koajs.com/) はオニオン型のミドルウェアと `ctx` で HTTP を扱います。すでに `await next()` に慣れていれば、ミドルウェアの層は見覚えがあるはずです。aomex へ移すときは、応答を `ctx.send` に替えます。検証はルートの mount に置きます。ctx にフィールドを載せるときはジェネリクスを書きます。ルートは `routers('./src/routers')` でファイル単位に載せ、手書きの `app.use(router.routes())` の名簿の代わりにします。
 
-- レスポンスは `ctx.send`。もう `ctx.body = …` しない
-- 検証はルート mount へ。action 内で `Number(ctx.query.page)` しない
-- ctx にフィールドを載せるときは `middleware.web<{ … }>` ジェネリクスを書き、型が action へ流れるようにする
-- `routers('./src/routers')` でファイル単位にルートを掛け、手書きの `app.use(router.routes())` 一覧をやめる
+先に [クイックインストール](/ja/starting/installation) で aomex のプロジェクトを作り、トップが `Hello World` であること、Docker が動いていることを確認します。それから元の Koa プロジェクトを開き、先にログイン不要の GET を一本選びます。スキャフォールドはすでに `src/web.ts` の logger、language、proxyIP を書いてあるので、先に消さないでください。リポジトリ全体の順番は [移行ガイドの概要](/ja/migrate/) を見てください。
 
-共通の心構えは [移行ガイド概要](/ja/migrate/)。まだ aomex プロジェクトがなければ先に [クイックインストール](/ja/starting/installation)。
+## アプリの入口を WebApp に合わせる
 
-## このページでやること
-
-1. `new Koa()` を必須項目付きの `WebApp` に換える
-2. `@koa/router` を aomex `Router` + ディレクトリ走査へ
-3. ミドルウェアの掛け層と Props 型を対照する
-4. 手書き parse を `query` / `body` / `params` に換える
-5. `ctx.throw` / レスポンス書き方を揃え、グローバルエラー封筒を扱う
-
-## アプリケーション入口
-
-Koa：
+Koa:
 
 ```typescript
 import Koa from 'koa';
@@ -35,35 +22,35 @@ app.use(bodyParser());
 app.listen(3000);
 ```
 
-aomex：
+aomex のスキャフォールドが生成した `src/web.ts` には、下の必須項目がすでに入っています。移すときは、先に `mount` の末尾に `routers('./src/routers')` があることを確認してください。
 
 ```typescript
+// 対照用だけ。普段はスキャフォールドが生成した src/web.ts を直す。
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:5]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
-  proxyIP: { mode: 'detect' }, // 本地；生产常用 mode: 'specify'
+  logger, // [!code focus:5]
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
 
 app.listen(3000);
 ```
 
-| Koa                           | aomex                                 | 説明                                                                         |
-| ----------------------------- | ------------------------------------- | ---------------------------------------------------------------------------- |
-| `app.proxy = true`            | `proxyIP`                             | `detect` はローカル向き；本番はリバースプロキシ段数に合わせ `specify` + `header` + `hops` |
-| `koa-bodyparser` / `koa-body` | ルートの [body()](/ja/web/body)       | エンドポイントごとに宣言；サイト全体上限は `body.payload.maxSize`            |
-| `app.on('error', …)`          | `app.on('error')` + 既定で `logger` へ | 対外エラー JSON は [formatError](/ja/web/errors)。error イベントだけで body を書き換えない |
-| SIGTERM を自分で管理          | アプリのシャットダウン連鎖            | [Web アプリケーション入口](/ja/web/)                                         |
+| Koa | aomex | 説明 |
+| --- | --- | --- |
+| `app.proxy = true` | `proxyIP` | `detect` はローカル向き。本番はリバースプロキシの層数に合わせて `specify` にし、`header` と `hops` を書く |
+| `koa-bodyparser` / `koa-body` | ルート上の [body()](/ja/web/body) | API ごとに宣言する。サイト全体の上限は `body.payload.maxSize` |
+| `app.on('error', …)` | 未処理のエラーは既定で `logger` に出る | 外向けのエラー JSON を変えるのは [formatError](/ja/web/errors)。error イベントだけで応答ボディを変えない |
+| SIGTERM を自分で扱う | アプリのシャットダウンの流れ | [Web アプリのエントリ](/ja/web/) を見てください |
 
-`language` が決めるのは検証失敗など**フレームワーク文言**であり、業務 i18n ではない——業務語彙は [アプリケーション i18n](/ja/advanced/i18n)。
+`language` が司るのは検証失敗などのフレームワークの案内で、業務の多言語は [業務の国際化](/ja/advanced/i18n) を見てください。`pnpm start` のあと、トップがまだ `Hello World` なら、入口はまだ上がります。
 
-## ルート登録
+## `@koa/router` を Router ファイルにまとめる
 
-`@koa/router`：
+`@koa/router`:
 
 ```typescript
 import Router from '@koa/router';
@@ -81,7 +68,9 @@ router.get('/:id', async (ctx) => {
 app.use(router.routes()).use(router.allowedMethods());
 ```
 
-aomex——ファイルごとに `Router` を export。レスポンスは必ず `ctx.send`：
+aomex では各ファイルが一つの `Router` をエクスポートし、応答は必ず `ctx.send` します。パスパラメータは先に `params()` で検査します。
+
+`src/routers/user.router.ts` を新しく作ります。
 
 ```typescript
 // src/routers/user.router.ts
@@ -96,8 +85,7 @@ router.get('/', {
   },
 });
 
-router.get('/:id', {
-  // [!code focus:8]
+router.get('/:id', { // [!code focus:6]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
@@ -105,47 +93,57 @@ router.get('/:id', {
 });
 ```
 
-アプリへ掛ける：
+`src/web.ts` に次があることを確認します。
 
 ```typescript
 mount: [routers('./src/routers')],
 ```
 
-| `@koa/router`                                     | aomex                                    |
-| ------------------------------------------------- | ---------------------------------------- |
-| `prefix` オプション                               | `Router({ prefix })`                     |
-| `router.use(middleware)`                          | `Router({ mount: [...] })`               |
-| 単一 `router.get(path, mw1, mw2, handler)`        | オブジェクト形：`mount: [mw1, mw2]` + `action` |
-| `allowedMethods()`                                | 未許可メソッドはフレームワークが処理；別層は不要 |
-| 複数ルート `app.use(a.routes()); app.use(b.routes())` | ディレクトリ走査、または `routers([a, b])` |
+自分で確かめる:
 
-詳細は [HTTP ルート](/ja/web/router)。
+```bash
+curl -i http://localhost:3000/users
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/abc
+```
 
-## ミドルウェア：よく似ているが、型は宣言する
+前の二本は 200 の JSON、`/users/abc` は 422 になるはずです。
 
-署名はやはり `(ctx, next)`。`await next()` を忘れない。Koa とのいちばんのエンジニアリング差は **Props ジェネリクス**——代入だけでジェネリクスを書かないと、実行時にフィールドがあっても TypeScript は存在しないとみなす。
+| `@koa/router` | aomex |
+| --- | --- |
+| `prefix` オプション | `Router({ prefix })` |
+| `router.use(middleware)` | `Router({ mount: [...] })` |
+| 一本の `router.get(path, mw1, mw2, handler)` | オブジェクト形式: `mount: [mw1, mw2]` + `action` |
+| `allowedMethods()` | 許されないメソッドはフレームワークが扱う。もう一層載せる必要はない |
+| 複数の `app.use(a.routes())` | ディレクトリ走査。テスト時は `routers([a, b])` |
+
+`ctx.body = …` とだけ書いても、aomex は Koa の習慣どおりには応答を送りません。一律 `ctx.send` / `ctx.throw` / `ctx.redirect` に替えてください。細則は [API ルート](/ja/web/router) を見てください。
+
+## ミドルウェアの署名は似ているが、型は宣言する
+
+署名はまだ `(ctx, next)` で、`await next()` を忘れないでください。Koa とのいちばん大きな違いは、ctx に代入するだけでジェネリクスを書かないと、実行時にはこのフィールドがあるのに、TypeScript はまだ存在しないものとして扱うことです。
+
+`src/middleware/request-id.md.ts` を新しく作ります。
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
 
-掛け層と Koa の対照：
-
-| Koa                             | aomex                           |
-| ------------------------------- | ------------------------------- |
-| `app.use(...)`                  | `WebApp.mount`                  |
-| `router.use(...)`               | `Router({ mount: [...] })`      |
+| Koa | aomex |
+| --- | --- |
+| `app.use(...)` | `WebApp` の `mount` |
+| `router.use(...)` | `Router({ mount: [...] })` |
 | `router.get(path, mw, handler)` | そのルートオブジェクトの `mount` + `action` |
 
-サイト全体の例：
+`src/web.ts` を開き、`routers('./src/routers')` の前に `withRequestId` を足し、import を補います。スキャフォールドがすでに持っている項目は消さないでください。最小の対照:
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
@@ -155,26 +153,23 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:4]
-    cors(),
+    cors(), // [!code focus:4]
     withRequestId,
     routers('./src/routers'),
   ],
 });
 ```
 
-グローバル mount が ctx にフィールドを載せたら、入口で `declare module '@aomex/web'` も書き、サイト全体の型に見えるようにする——[Web アプリケーション入口](/ja/web/) の注意。ミドルウェア専門ページ：[ミドルウェア](/ja/core/middleware)。
+サイト全体の mount が ctx にフィールドを載せたときは、`src/web.ts` に `declare module '@aomex/web'` を残してください。[Web アプリのエントリ](/ja/web/) を見てください。ミドルウェアの専用ページ: [ミドルウェア](/ja/core/middleware)。
 
-::: tip
-「header を読む・ログを書く・`ctx.body` を代入しない」Koa ミドルウェアなら、移すときはだいたい：フィールド名（`ctx.request.headers`）+ `middleware.web` として export、で足りる。本当に手間なのは action に散らばった検証を `rule` に収めること。
-:::
+「ヘッダを読むだけ、ログを書く、応答ボディは変えない」Koa ミドルウェアがすでにあるなら、移すときはたいてい二箇所を替えます。フィールドの読みを `ctx.request.headers` に替え、aomex のミドルウェアとしてエクスポートします。本当に手間がかかるのは、action に散らばった検証を `rule` にまとめることです。Koa のミドルウェアはそのまま aomex の `mount` には入れられません。公式の CORS、圧縮、Helmet、レート制限は、対応する `@aomex/*` パッケージを使ってください。
 
-## 入力検証：action 内で parse しない
+## パラメータを action の中で解析しない
 
-Koa でありがちな書き方：
+Koa でよくある書き方:
 
 ```typescript
 router.get('/', async (ctx) => {
@@ -192,16 +187,14 @@ router.post('/', async (ctx) => {
 });
 ```
 
-mount 上のバリデータへ：
+mount 上のバリデータに替えます。`src/routers/user.router.ts` の一覧と作成を次のように変えます。
 
 ```typescript
+// これらの import を src/routers/user.router.ts に足す
 import { rule } from '@aomex/common';
-import { body, query, Router } from '@aomex/web';
+import { body, params, query, Router } from '@aomex/web';
 
-export const router = new Router({ prefix: '/users' });
-
-// [!code focus:12]
-router.get('/', {
+router.get('/', { // [!code focus:12]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -226,56 +219,69 @@ router.post('/', {
 });
 ```
 
-このとき `ctx.query.page` は number；`default(1)` で欠落時も型上は必須 number。`query()` を掛けていないときは広い `ctx.request.query` しかなく、信頼できる入力にしない。
+自分で確かめる:
 
-| ニーズ      | ドキュメント                      |
-| ----------- | --------------------------------- |
-| クエリ文字列 | [クエリ文字列](/ja/web/query)    |
-| JSON / フォーム | [リクエストボディ](/ja/web/body) |
-| `:id`       | [パスパラメータ](/ja/web/params)  |
-| アップロード | [ファイルアップロード](/ja/web/attach) |
-| フィールド表の再利用 | [schema](/ja/validators/schema) |
+```bash
+curl -i "http://localhost:3000/users?page=2"
+curl -i "http://localhost:3000/users?page=0"
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+```
 
-## レスポンスとエラー
+`default(1)` により、page を送らなくても型のうえでは必須の number のままです。`query()` を載せていないときは、広い `ctx.request.query` しかなく、信頼できる入力としては使わないでください。`page=0` は 422 になるはずです。クエリ文字列は [クエリ文字列](/ja/web/query)、JSON / フォームは [リクエストボディ](/ja/web/body)、`:id` は [パスパラメータ](/ja/web/params)、アップロードは [ファイルアップロード](/ja/web/attach)、再利用するフィールド表は [schema](/ja/validators/schema) を見てください。
 
-| Koa                                 | aomex                                       |
-| ----------------------------------- | ------------------------------------------- |
-| `ctx.body = data`                   | `ctx.send(data)`                            |
-| `ctx.status = 201; ctx.body = data` | `ctx.send(201, data)`                       |
-| `ctx.status = 204`                  | `ctx.send(204)`                             |
-| `ctx.throw(404, 'msg')`             | `ctx.throw(404, 'msg')`（そのまま）         |
-| `ctx.redirect('/x')`                | `ctx.redirect('/x')`                        |
-| `ctx.set('X-Foo', '1')`             | レスポンス API / ミドルウェアでヘッダ設定（型ヒントに従う） |
-| `app.on('error')` で JSON を組む    | 優先して [formatError](/ja/web/errors)      |
+## 応答とエラーの対応
+
+| Koa | aomex |
+| --- | --- |
+| `ctx.body = data` | `ctx.send(data)` |
+| `ctx.status = 201; ctx.body = data` | `ctx.send(201, data)` |
+| `ctx.status = 204` | `ctx.send(204)` |
+| `ctx.throw(404, 'msg')` | `ctx.throw(404, 'msg')`（そのまま） |
+| `ctx.redirect('/x')` | `ctx.redirect('/x')` |
+| `ctx.set('X-Foo', '1')` | `ctx.response.setHeader(...)` を使う（エディタの型ヒントを正とする） |
+| `app.on('error')` の中で JSON を組み立てる | 優先は [formatError](/ja/web/errors) |
+
+id でユーザーを取る処理を、貼れる版にします。下の内容を `src/routers/user.router.ts` にまとめ、元の `GET /:id` を置き換えます。
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-const router = new Router({ prefix: '/users' });
-
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, 'ユーザーが見つかりません');
     }
     ctx.send(user);
   },
 });
 ```
 
-::: warning
-`ctx.body = …` だけでは aomex では Koa の習慣どおりに**出ない**。`ctx.send` / `ctx.throw` / `ctx.redirect` に統一して、型と OpenAPI が付いてくる。
-:::
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-成功体の形をドキュメントに載せるなら [response()](/ja/web/response)；サイト全体で `{ code, data }` に包むなら [envelope](/ja/web/envelope)。
+それぞれ 200、404、422 になるはずです。成功時のボディの形をドキュメントに入れるときは [response()](/ja/web/response) を使います。サイト全体を `{ code, data }` で包むときは [envelope](/ja/web/envelope) です。
 
-## 状態・セッション・認証
+## ログインを `@aomex/auth` に載せ替える
 
-Koa の `koa-session` や自作 JWT ミドルウェアは [`@aomex/auth`](/ja/web/auth/)（Bearer / Session / JWT / API Key）へ。手書きトークン検証を `app.use` し続けない：
+Koa の `koa-session` や自前の JWT ミドルウェアは、[`@aomex/auth`](/ja/web/auth/)（Bearer / Session / JWT / API Key）に対応します。スキャフォールドは既定で Bearer を付けます。作成時に「なし」を選んだ場合:
+
+```bash
+pnpm add @aomex/auth
+```
+
+すぐ確かめるため、下は先に開発トークン `dev-token` を認めます。ユーザー表につないだら `onLoaded` を替えます。
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -286,8 +292,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
@@ -295,44 +303,65 @@ export const auth = new Auth({
 ```
 
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
+});
+
+router.get('/stats', {
+  action: async (ctx) => {
+    ctx.send({ user: ctx.auth.bearer.data });
+  },
 });
 ```
 
-CORS、圧縮、Helmet、レート制限などは対応する `@aomex/*`。掛け方は Koa の `app.use(cors())` に似るが、インスタンスは aomex パッケージから——任意の `npm` Koa ミドルウェアではない。
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## サービス層
+それぞれ 401 と 200 になるはずです。ストラテジーの詳細は [認証](/ja/web/auth/) を見てください。
 
-Koa ではデータアクセスがルートファイルや `ctx.state` に直書きされがち。aomex では `Service` + `combineServices` に収め、Console / Cron からも `await services.user.find` できるようにする：
+## データベースの呼び出しをサービス層にまとめる
+
+Koa のプロジェクトは、データのアクセスをルートファイルや `ctx.state` に直接書くことが多いです。aomex に移したあとは Service にまとめ、`combineServices` で登録することを勧めます。そうすれば Console / Cron も同じメソッドを呼べます。
+
+先にデータベースにつながない例を置き、動かせるようにします。`src/services/user.service.ts` を新しく作ります。
 
 ```typescript
-import { Router } from '@aomex/web';
+// src/services/user.service.ts
+import { Service } from '@aomex/common';
+
+export default class UserService extends Service {
+  async findAll() {
+    return [{ id: 1, name: 'Ada' }];
+  }
+}
+```
+
+`src/services/index.ts` を開き、既存の `combineServices({ ... })` に一行足します（元のキーは残し、`passport` などは消さない）。
+
+```typescript
+user: () => import('./user.service.js'),
+```
+
+それからルートを直します。
+
+```typescript
+// src/routers/user.router.ts の GET /
 import { services } from '@/services';
 
-export const router = new Router({ prefix: '/users' });
-
 router.get('/', {
-  action: async (ctx) => {
-    // [!code focus:3]
+  action: async (ctx) => { // [!code focus:4]
     const items = await services.user.findAll();
     ctx.send(items);
   },
 });
 ```
 
-[サービス層](/ja/core/service) を参照。
-
-## 次のステップ
-
-1. [Web アプリケーション入口](/ja/web/) — logger / language / proxyIP / シャットダウン
-2. [HTTP ルート](/ja/web/router) — メソッド級・ルート級 mount
-3. [バリデータ](/ja/validators/) — 手書き parse の代替
-4. [ミドルウェア](/ja/core/middleware) — Props、skip、dependsOn
-5. [サービス層](/ja/core/service) — Web / Console 共有
-6. [移行ガイド概要](/ja/migrate/)
+ブラウザでもう一度 `/users` を開くと、ユーザーの配列が見えるはずです。[サービス層](/ja/core/service) を見てください。自分で `new UserService()` して登録しないと、シャットダウン時にフレームワークはこのインスタンスを扱えません。本番のコードの遅延ロードの工場は、`() => import('./user.service.js')` この書き方のままにしてください。ほかのフレームワークの対照は [移行ガイドの概要](/ja/migrate/) を見てください。

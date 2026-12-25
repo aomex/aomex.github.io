@@ -4,57 +4,78 @@ outline: deep
 
 # rule.file()
 
-Проверяет **многочастную загрузку** (`@aomex/web`): аватары, фотографии для удостоверений личности, импорт CSV (выводит внушительный файловый объект).
+Аватар, фото документа, импорт CSV клиент загружает через **multipart**. `rule.file()` после успеха даёт файловый объект formidable (временный путь, размер, тип, MD5 и т.д.), а не `Buffer`.
 
-Для общих методов цепочки см. [Общие цепочки](../chain); ниже — только **специфичные для rule** API.
+`rule.file()` регистрирует [`@aomex/web`](/ru/web/). Если импортировать только `import { rule } from '@aomex/common'`, в редакторе `file()` может ещё не быть видно. После `import` `@aomex/web` в файле маршрута его уже можно использовать. Полный поток загрузки — [загрузка файлов](/ru/web/attach). На [теле запроса](/ru/web/body): это не файл, размер больше лимита или MIME не из списка — обычно **422**. Если само тело больше лимита приложения, сначала может прийти **413**.
+
+Публичные общие цепочки у этого правила в основном `optional()` / `required()` / `transform()` / `docs()`. Если в подсказках типов нет `default()` / `nullable()` / `refine()`, ориентируйтесь на редактор. Байты base64 в JSON — [buffer](./buffer).
+
+Чтобы `rule.file()` был доступен в типах, в начале `src/schemas/user.schema.ts` добавьте импорт `@aomex/web`:
 
 ```typescript
-import { rule } from '@aomex/web';
+import { rule, schema } from '@aomex/common';
+import '@aomex/web';
 
-export const avatarField = rule.file().maxSize('2mb').mimeTypes('image/jpeg', 'image/png');
+export const createUserBody = schema({
+  name: rule.string().trim().length({ min: 1, max: 32 }),
+  avatar: rule.file().maxSize('2mb').mimeTypes('image/jpeg', 'image/png'), // [!code highlight]
+});
 ```
 
-Не используйте `file` для загрузки JSON браузера — используйте multipart и [Загрузка файлов](/ru/web/attach).
+Клиент шлёт `multipart/form-data`: `name` — обычное поле, `avatar` — файл. После успеха часто берут `filepath`, `size`, `mimetype`, `hash`, `originalFilename`.
 
-- После проверки вы получаете внушительный файловый объект (путь, размер, mimetype и т. д.), а не `Buffer`.
-- Это правило часто имеет **нет** `nullable` / `default` — следуйте этой странице и вводите подсказки.
-- Когда `mimeTypes` и магические байты не совпадают, поведение зависит от `fallbackToMimetype`.
+- загрузили JPEG меньше 2MB → проходит
+- файл не выбрали, пришла обычная строка, больше 2MB или тип не JPEG / PNG → 422
 
-### maxSize(byte: number | string)
+После ответа временный файл удаляется. До возврата перенесите файл или загрузите в объектное хранилище. Несколько файлов в одном поле: `rule.array(rule.file()).length({ max: 5 })`.
 
-**Когда использовать:** блокировать огромные файлы, заполняющие диск; `'20kb'` / `'2mb'` или необработанные байты.
+## maxSize(byte: number | string)
+
+Ограничивает максимальный размер этого поля. Число — байты; строка может быть `'15kb'`, `'2mb'`. Чтобы одно изображение не заполнило диск. Вместе с лимитом `formData` на уровне приложения действует более строгая сторона.
 
 ```typescript
-import { rule } from '@aomex/web';
+import { rule } from '@aomex/common';
+import '@aomex/web';
 
 rule.file().maxSize('2mb');
 rule.file().maxSize(500_000);
 ```
 
-### mimeTypes(...токены | токены[])
+Больше лимита → 422.
 
-**Когда использовать:** только изображения аватаров, импорт только CSV; когда подписи существуют, выигрывает контент.
+## mimeTypes(...tokens или tokens[])
+
+Ограничивает разрешённые типы медиа. Можно писать расширение (`'.png'`, `'png'`) или MIME (`'image/jpeg'`, `'image/*'`). Если тип узнаётся по содержимому файла, опираются на содержимое. Аватар только картинка, импорт только CSV — для этого.
 
 ```typescript
-import { rule } from '@aomex/web';
+import { rule } from '@aomex/common';
+import '@aomex/web';
 
 rule.file().mimeTypes('.png', 'image/jpeg');
 rule.file().mimeTypes(['image/*']);
 rule.file().mimeTypes('.csv', 'text/csv');
 ```
 
-### FallbackToMimetype(включить?: логическое значение)
+Неизвестное расширение даст ошибку на этапе конфигурации, чтобы список разрешённых тихо не опустел.
 
-**Когда использовать:** CSV/HTML/обычный текст без стабильной магии — по умолчанию `true` возвращается к клиенту `Content-Type` вместо `mimeTypes`.
+Если сигнатуру файла узнать нельзя, **по умолчанию отказ**. У чистого текста, HTML, CSV нет устойчивой шапки файла — тогда ещё вызовите `fallbackToMimetype()`.
+
+## fallbackToMimetype(enable?: boolean)
+
+Если сигнатуру узнать нельзя, берётся `Content-Type`, который заявил клиент, и сверяется с `mimeTypes()`. Аргумент по умолчанию `true`. Без вызова неизвестная сигнатура — отказ.
+
+Включайте, когда действительно нужно принимать чистый текст, CSV, Markdown, CSS, JSON, HTML и часть SVG. Для публичного аватара обычно не включайте: клиент может заявить любой тип.
 
 ```typescript
-import { rule } from '@aomex/web';
+import { rule } from '@aomex/common';
+import '@aomex/web';
 
 rule.file()
   .mimeTypes('.html', 'text/plain', 'text/csv')
-  .fallbackToMimetype();
+  .fallbackToMimetype(); // [!code highlight]
 ```
 
-Временные файлы очищаются после ответа — `rename` или сразу же загружаются в хранилище объектов в действии.
+- после включения CSV и другие файлы без узнаваемой сигнатуры судятся по типу, который заявил клиент
+- без включения такой файл даже с расширением `.csv` может дать 422
 
-Для общих цепочек см. [Общие цепочки](../chain); см. также [buffer](./buffer), [stream](./stream).
+Содержимое, начинающееся с `<?xml`, может быть распознано как `application/xml`. Если ограничение — `image/svg+xml`, несовпадение даст отказ.

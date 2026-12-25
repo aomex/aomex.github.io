@@ -4,37 +4,39 @@ outline: deep
 
 # rule.number()
 
-Validates **finite numbers (including decimals)**: ratings, ratios, lat/lng components, progress—not money decimals.
+Scores, ratios, coordinates, and completion can include decimals. `rule.number()` accepts a **finite number**: `Infinity`, `NaN`, and non-numbers fail. The query string `'3.5'` becomes `3.5` by default. After a pass the type is number.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+Do not rely on ordinary floats for amounts and exchange rates; use [decimal](./decimal). Integers only should use [int](./int). Optional fields and defaults are on [Common chains](../chain). After mounting on [Request body](/en/web/body), illegal values usually return **422**.
+
+A rating field lives in `src/schemas/rating.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const ratingSchema = schema({
-  score: rule.number().min(0).max(5).precision(1), // [!code highlight]
+export const ratingBody = schema({
+  score: rule.number().min(0).max(5).precision(1),
 });
-// body: { score: 4.56 } → toFixed(1) then range check, often 4.6
 ```
 
-- Infers as `number` (not `Decimal`; money uses [decimal](./decimal)).
-- Query `'3.5'` coerces to `3.5` by default; `strict()` accepts only `number`.
-- `precision(n)` changes output decimal places; type stays `number`.
+- `{ score: 4.56 }` → first keep 1 decimal, then check the range; a common result is `4.6`
+- `{ score: 6 }` or `{ score: 'abc' }` → 422
 
-### min(n, inclusive?: boolean)
+## min(n, inclusive?: boolean)
 
-**When to use:** non-negative weights, progress, discount lower bounds.
+Limit the minimum. The second argument defaults to `true` (inclusive). `false` means the value must be greater than n. Use it when weight or progress cannot be negative, or a coefficient must be greater than 0.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.number().min(0);
-rule.number().min(0, false); // must be > 0
+rule.number().min(0, false);
 ```
 
-### max(n, inclusive?: boolean)
+With `min(0)`, `0` passes. With `min(0, false)`, `0` → 422.
 
-**When to use:** five-star cap, ratio ≤ 1, longitude range.
+## max(n, inclusive?: boolean)
+
+Limit the maximum. The second argument defaults to `true`. Use it for a five-star cap, or a ratio that cannot exceed 1.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -42,9 +44,11 @@ import { rule } from '@aomex/common';
 rule.number().min(0).max(5);
 ```
 
-### precision(decimals: number)
+`5` passes; `5.1` → 422.
 
-**When to use:** slider with long tails, API “at most two decimals”; `toFixed` then `min`/`max`.
+## precision(decimals: number)
+
+Keep a given number of decimal places: drop extra digits with `.toFixed()`, **then** apply min / max. After a pass the type is still number, but the runtime value may already be rounded. Use it when a slider sends a long decimal, or the API contract is “at most two places”.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -53,17 +57,16 @@ rule.number().precision(2);
 rule.number().min(0).max(100).precision(1);
 ```
 
-`precision` uses `toFixed` before `min`/`max`—if that disagrees with banker’s rounding in your domain, handle it in `transform` or the action.
+`4.56` under `precision(1)` commonly becomes `4.6`. If the business needs banker's rounding or another rule, handle it in [transform](../chain) or the business layer. Ledger precision should not rely on `number().precision(2)`; use [decimal](./decimal).
 
-### strict(is?: boolean)
+## strict(is?: boolean)
 
-**When to use:** JSON body is already `number`; keep query loose by default.
+When on, strings are no longer converted to numbers. You can turn it on when a JSON body is guaranteed to already be a number. Query should stay loose by default.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.number().strict();
-// '1.5' → fail
 ```
 
-For shared chains see [Common chains](../chain); see also [int](./int), [decimal](./decimal), [bigint](./bigint).
+`1.5` passes; `'1.5'` → 422.

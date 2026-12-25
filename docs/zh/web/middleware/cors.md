@@ -4,17 +4,26 @@ outline: deep
 
 # 跨域 CORS
 
-让浏览器里的前端页面能合法请求你的 API：开发时前后端分端口要过预检；生产时要收紧「允许哪几个 origin」，需要 Cookie 时还要配上 credentials。
+前端页面跑在 `http://localhost:5173`，接口在 `http://localhost:3000`。你用 `curl` 能拿到 JSON，浏览器里页面脚本却读不到——控制台常见 `blocked by CORS policy`。原因是浏览器的同源策略：脚本默认只能读**自己这个源**（协议、主机、端口都一样）返回的内容。
+
+[CORS](https://developer.mozilla.org/zh-CN/docs/Web/HTTP/Guides/CORS)（Cross-Origin Resource Sharing，跨源资源共享）是服务端用一组 `Access-Control-*` 响应头告诉浏览器：这个源可以读这份响应。对 POST、带自定义头这类「非简单」请求，浏览器还会先发一次 **预检**（OPTIONS），问能不能用这个方法和这些请求头。
+
+`@aomex/cors` 的 `cors()` 负责写这些头，并处理预检。先保证 [Web 应用](/zh/web/) 能起来；没有 [接口路由](/zh/web/router) 时跨域头仍能写上，你只能看到 404。
+
+在项目根目录执行：
 
 ```bash
 pnpm add @aomex/cors
 ```
 
-## 挂在 routers 之前
+## 挂在路由前面，再用 curl 看响应头
 
-`cors()` 在中间件阶段写 Access-Control-* 响应头，让浏览器允许跨源读响应体。必须挂在 `routers` **之前**，全站响应（含 4xx/5xx）才会带头，否则预检过了、业务报错时前端却读不到错误体。
+`mount` 就是把中间件或路由按顺序挂到应用上。`cors()` 要放在 `routers(...)` **前面**：成功响应、404、校验失败 422 都会带上 CORS 头。挂到路由后面时，业务已经报错结束，预检和错误体可能缺头，前端只会看到「跨域失败」，把真正的 422 盖住。
+
+打开 `src/web.ts`，保留原来的 `logger` / `language` / `proxyIP`，只改 import 和 `mount`：
 
 ```typescript
+// src/web.ts
 import { cors } from '@aomex/cors';
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
@@ -23,50 +32,117 @@ const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  // [!code focus:4]
   mount: [
-    cors(), // [!code highlight]
+    cors(), // [!code focus:2]
     routers('./src/routers'),
   ],
 });
+
+app.listen(3000);
 ```
 
-::: warning
-CORS 挂在 routers **后面** 时，404 和校验 422 可能缺头，浏览器报「跨域」会把真因盖住。
-:::
+本地前后端不同端口、**请求不带 Cookie** 时，无参 `cors()` 会把请求头里的 `Origin` 回写到 `Access-Control-Allow-Origin`，一般够用。业务照常 `ctx.send`。
 
-本地前后端不同端口、**又不带 Cookie** 时，无参 `cors()` 会反射请求头里的 Origin，一般够用。一旦要跨域带 Cookie（[Session](/zh/web/auth/auth-session-strategy)），就必须把线上域名写进 `origin`（本机可用 `allowLocalhost` 加成），见下一节。
+脚手架用 `pnpm start`。没有这个脚本时，在项目根目录执行：
 
-cors() 返回普通 WebMiddleware，不往 ctx 上挂新字段；业务 action 里照常写，跨域由响应头解决。浏览器里成功时能看到 Access-Control-Allow-Origin；带 Cookie 的场景还要 Access-Control-Allow-Credentials: true，且 **不能** 用 origin: '*'。`Origin: null` 一律不授予 CORS（沙箱可伪造该值）。
+```bash
+node --import tsx/esm --watch src/web.ts
+```
 
-## Cookie 登录：必须显式允许来源
+另开一个终端，假装浏览器带上 Origin：
 
-`credentials: true`（或函数返回 `true`）时：
+```bash
+curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+```
 
-- **必须**显式配置允许来源：线上域名写在 `origin`（具体域名、白名单 / 通配、或返回具体来源的函数）；本机开发再加 `allowLocalhost: true`，不必把 localhost 塞进业务白名单。两者都没有会抛错
-- **禁止**依赖无参 cors() 的默认反射——漏配会在创建或请求阶段直接抛错
-- **禁止** `origin: '*'`（浏览器也不认这种组合）
+成功时响应头里能看到类似：
 
-前端还要带 `Authorization`、`x-csrf-token` 时，用 `allowHeaders` 放行；要让前端脚本读到 `X-Request-Id` 等自定义头，用 `exposeHeaders`。
+```http
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+```
+
+浏览器打开前端页去调这个接口，Network 里该请求也应有 `Access-Control-Allow-Origin`。
+
+再模拟一次预检：
+
+```bash
+curl -i -X OPTIONS \
+  -H "Origin: http://localhost:5173" \
+  -H "Access-Control-Request-Method: POST" \
+  http://localhost:3000/users
+```
+
+成功时状态码是 **204**，并带上 `Access-Control-Allow-Origin` 和 `Access-Control-Allow-Methods`。没有 `Access-Control-Request-Method` 的 OPTIONS **不算**预检，会继续往下走，多半得到 404。
+
+浏览器报跨域时，先核对 `cors()` 是否写在 `routers('./src/routers')` 前面。挂载顺序的通用规则见 [中间件](/zh/core/middleware)。
+
+请求没有 `Origin`（终端直接打开地址、服务端互相调用）时，中间件**不会**写 `Access-Control-Allow-Origin`。`Origin: null`（沙箱 iframe 等）一律不授予 CORS。无参 `cors()` 等于任意网页都能读你的响应，本机联调可以，**生产请改成白名单**。
+
+## Cookie 登录必须写明允许哪几个源
+
+`credentials` 表示这次跨域要不要允许浏览器带上凭证（Cookie、`Authorization` 头、客户端证书）。默认 `false`。前端 `fetch` 要写成 `credentials: 'include'`（或 XHR 的 `withCredentials`），两边都开才带得上 Cookie。
+
+前端和 API **不同源**，又要用 [Session](/zh/web/auth/auth-session-strategy) 这类 Cookie 登录时，改成 `true`。只把 token 放在 `Authorization` 头、不依赖 Cookie 时，通常保持默认即可。
+
+开了 `credentials: true` 之后，必须配 `origin` 或打开 `allowLocalhost`，否则应用起不来；也不能再靠无参回写，也不能写 `origin: '*'`。规范和浏览器都不接受「任意源 + 凭证」。
+
+把 `src/web.ts` 里的 `cors()` 换成：
+
+```typescript
+// src/web.ts 的 mount 里
+cors({
+  origin: 'https://app.example.com', // [!code highlight]
+  credentials: true, // [!code highlight]
+  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'],
+  exposeHeaders: ['X-Request-Id'],
+}),
+```
+
+```bash
+curl -i -H "Origin: https://app.example.com" http://localhost:3000/users
+```
+
+成功时除了 `Access-Control-Allow-Origin: https://app.example.com`，还会有 `Access-Control-Allow-Credentials: true`。名单外的 Origin（例如 `https://evil.example`）这两项都不会出现，页面脚本读不到 body。
+
+`credentials` 也可以写成函数。返回 `true` 时同样必须已经配好允许来源；漏配会在**请求阶段**抛错：
 
 ```typescript
 cors({
-  origin: 'https://app.example.com', // [!code highlight]
-  credentials: true,
-  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'],
-  exposeHeaders: ['X-Request-Id'],
-});
+  origin: 'https://app.example.com',
+  credentials: (ctx) => { // [!code highlight]
+    return ctx.request.pathname.startsWith('/api/');
+  },
+}),
 ```
 
-::: warning
-开了 credentials 却既不写 `origin` 也不开 `allowLocalhost`，或把 origin 写成 `*`，应用起不来或一请求就抛错——这是有意拦住「反射任意 Origin + Cookie」的危险默认。
-:::
+Session 还要挂 [CSRF](/zh/web/security/csrf)，并让前端 `fetch` 使用 `credentials: 'include'`。只开 CORS 凭证、不挂 CSRF 时，别的网站仍可能借用浏览器里的登录 Cookie 发写请求。`allowHeaders`、`exposeHeaders` 的用法见后面「预检允许哪些方法、哪些请求头」。
 
-Session 还要挂 [CSRF](/zh/web/security/csrf)，并让前端 `fetch` 使用 `credentials: 'include'`。完整链路见 [Session 策略](/zh/web/auth/auth-session-strategy)。
+## 允许哪些前端：`origin`
 
-## 多套前端白名单
+`origin` 决定响应头 `Access-Control-Allow-Origin` 写成什么，也就是**哪些页面源可以读你的 API**。
 
-App 与管理端分域名时，`origin` 可以直接给数组；命中才回写请求里的 Origin，未命中等于不启用 CORS。字符串与数组共用同一套匹配：无 `*` 时按完整 Origin **精确**匹配（会做 URL 规范化，再比 `url.origin`）。
+| 写法 | 不配或这样写会怎样 | 什么时候用 |
+| --- | --- | --- |
+| 不写 `origin`，也不开 `allowLocalhost` | 未开凭证时，回写请求里的 `Origin` | 本机联调、不带 Cookie 的公开接口 |
+| 字符串，一个具体源 | 只有这个源能过 | 生产只有一个前端域名 |
+| 字符串数组 | 只有名单里的源能过 | App、管理端各一个域名 |
+| 带 `*` 的模式 | 按后面的通配规则匹配 | 多环境子域共用一个父域 |
+| 函数 | 按请求算出允许的源 | 名单在数据库里，或要按路径区分 |
+| `'*'` | 写死 `Access-Control-Allow-Origin: *` | 完全公开、**不开**凭证的只读接口 |
+| `''` | 显式关闭 CORS | 某套环境要关掉跨域 |
+
+没有 `*` 时，条目必须和浏览器发来的 Origin **整串一致**：协议、主机、端口都要对上，不要带路径，不要带末尾 `/`。写成 `HTTPS://App.Example.com` 或 `https://app.example.com:443`，对不上 `https://app.example.com`，就不会放行。
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+}),
+```
+
+命中后回写的是**请求里的 Origin**。没命中时不写 CORS 头，请求仍会进路由；浏览器那边表现为跨域失败。
+
+App 和管理端分域名时：
 
 ```typescript
 const allowlist = ['https://app.example.com', 'https://admin.example.com'];
@@ -75,12 +151,16 @@ cors({
   origin: allowlist, // [!code highlight]
   credentials: true,
   allowHeaders: ['Content-Type', 'x-csrf-token'],
-});
+}),
 ```
 
-也可用函数按请求返回具体 origin（命中白名单才回写；未命中返回 `undefined` 表示不启用 CORS）：
+`https://app.example.com.evil.com` 这种「后面多一截」的源不应命中。空数组 `origin: []` 表示任何业务源都过不了；若同时还开了 `allowLocalhost`，只有本机源能过。
+
+名单要按请求现算时，用函数。返回具体源表示允许；`undefined` 表示这次不启用 CORS；`''` 表示显式关闭。函数可以是 `async`。
 
 ```typescript
+const allowlist = ['https://app.example.com', 'https://admin.example.com'];
+
 cors({
   origin: (ctx) => {
     const origin = ctx.request.headers['origin'];
@@ -90,110 +170,191 @@ cors({
     return undefined;
   },
   credentials: true,
-});
+}),
 ```
 
-## 子域通配符
+开了凭证时，不要「不管是谁，把请求 Origin 原样返回」。返回值必须是规范 Origin；`HTTPS://app.example.com` 这种写法不会授予 CORS。
 
-多环境前端共用父域时，不必把每个子域写进白名单。`origin` 字符串或数组里可用 `*`，且 `*` 必须**独占一个标签**（两侧是边界），匹配除 `.` 以外的连续字符——例如 `*.example.com` 能放行 `https://app.example.com`，但**不会**命中 apex `https://example.com`，也**不会**命中多级 `https://a.b.example.com`（要多级就写 `*.*.example.com`）。
+## 子域通配、写死 `*`、显式关掉
 
-- 模式**不含** `://`：只比 hostname（任意协议 / 端口，只要主机对上）
-- 模式**含** `://`：比完整 Origin（协议、端口都要对上）
-- `*example.com` 这类粘连写法永不命中；字面量 `*` 仍是写死 `Access-Control-Allow-Origin: *`，开凭证时禁用
+多套前端共用父域时，字符串或数组里可以写 `*`。`*` 必须**单独占一段**（左右是 `.`、`/`、`:` 或字符串两端），并且只匹配**不含点**的一段字符。
 
-```typescript
-// [!code focus:4]
-cors({
-  origin: ['https://app.example.com', '*.example.com'], // [!code highlight]
-  credentials: true,
-});
-```
-
-只写通配字符串也可以（命中后同样回写请求 Origin）：
+- `*.example.com` 能放行 `https://app.example.com`，也能放行 `http://bar.example.com:8080`。
+- **不能**放行主域 `https://example.com`，也**不能**放行 `https://a.b.example.com`。要放行两级就写 `*.*.example.com`。
+- 模式**不含** `://`：只比主机名。模式**含** `://`：协议、端口都要对上。
+- `*example.com`、`ex*mple.com` 这种粘连写法永远不命中。
+- `origin: ['*']` **不是**「允许全部」，也永远不命中。要写死 `*`，必须用字符串 `origin: '*'`，并且不能开凭证。
 
 ```typescript
 cors({
-  origin: '*.example.com', // [!code highlight]
+  origin: ['https://app.example.com', '*.example.com'],
   credentials: true,
-});
+}),
 ```
 
-## 本机开发 allowLocalhost
-
-线上域名仍写在 `origin`；不想把 `http://localhost:5173` 塞进业务白名单时，再开 **`allowLocalhost`**（默认 `false`）。开启后，hostname 为 `localhost`、`*.localhost`、`127.0.0.1`、`::1`（仅 `http:` / `https:`，任意端口）的 Origin 会回写。它是本机加成，**不是**线上 `origin` 的替代——生产域名漏配、只靠本机开关，跨域 Cookie 在真环境会挂。
-
-生产务必关掉本机开关——用环境变量区分（`process.env` 请用下标访问）：
+只写通配字符串也可以：
 
 ```typescript
-// [!code focus:5]
+cors({
+  origin: '*.example.com',
+  credentials: true,
+}),
+```
+
+前端是 `https://example.com`、你只写了 `*.example.com` 时，预检会失败。用 `curl` 带上真实 Origin 看有没有允许头。
+
+完全公开、不带 Cookie 的只读接口可以 `origin: '*'`，这时不要求请求带 Origin。开了 `credentials` 再写 `*`，创建时就会抛错。某套环境要彻底关掉跨域，写 `origin: ''`；即使同时开了 `allowLocalhost`，本机 Origin 也不会被放行。
+
+```typescript
+cors({
+  origin: '*',
+}),
+```
+
+```typescript
+cors({
+  origin: '',
+}),
+```
+
+## 本机开发：`allowLocalhost`
+
+线上域名写在 `origin` 里，本机前端却是 `http://localhost:5173`。打开 `allowLocalhost` 后，主机是 `localhost`、`*.localhost`、`127.0.0.1` 或 `::1`，且协议是 `http:` 或 `https:` 时放行，任意端口都可以。默认 `false`。
+
+只开这一项、不写 `origin` 时，只放行本机，不会回写任意外网站点。它代替不了生产 `origin`。生产务必关掉：
+
+```typescript
 cors({
   origin: ['https://app.example.com', '*.example.com'],
   allowLocalhost: process.env['NODE_ENV'] !== 'production', // [!code highlight]
   credentials: true,
-});
+}),
 ```
 
-`origin: ''`（或函数返回空串）是显式禁用，不会再叠加 allowLocalhost。
+```bash
+curl -i -H "Origin: http://localhost:5173" http://localhost:3000/users
+```
 
-## 预检缓存与允许的方法
+应看到 `Access-Control-Allow-Origin: http://localhost:5173`。带 `https://evil.com` 则没有这行。`origin: ''` 或函数返回空串时，本机开关也不会再生效。
 
-**`maxAge`** 对应 `Access-Control-Max-Age`：浏览器可把预检结果缓存多久，单位**秒**，默认 `3600`。本地改 CORS 配置后若 OPTIONS 仍像「旧的」，可设 `-1` 关掉预检缓存，让每次跨域写请求都重新 OPTIONS：
+## 预检允许哪些方法、哪些请求头
+
+### `allowMethods`
+
+预检会问接下来要用的方法允不允许。`allowMethods` 写进 `Access-Control-Allow-Methods`。默认 `GET,HEAD,QUERY,PUT,POST,DELETE,PATCH`。数组或逗号字符串都可以。写成 `allowMethods: undefined` 时，预检响应里**不会**带这个头。
+
+```typescript
+cors({
+  origin: ['https://app.example.com', 'https://admin.example.com'],
+  credentials: true,
+  allowMethods: ['GET', 'POST', 'OPTIONS'], // [!code highlight]
+  allowHeaders: ['Content-Type', 'x-csrf-token'],
+}),
+```
+
+```bash
+curl -i -X OPTIONS \
+  -H "Origin: https://app.example.com" \
+  -H "Access-Control-Request-Method: POST" \
+  http://localhost:3000/users
+```
+
+这里只影响浏览器预检。预检允许了 DELETE，不代表没挂鉴权的删除接口就安全了。一般保持默认即可；只有明确不想声明方法列表时才写 `undefined`：
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  allowMethods: undefined,
+}),
+```
+
+### `allowHeaders`
+
+预检还会问要带哪些请求头。`allowHeaders` 写进 `Access-Control-Allow-Headers`。不配时，把浏览器预检里的 `Access-Control-Request-Headers` 原样抄回去。Session + CSRF 时通常要放行 `Content-Type` 和 `x-csrf-token`；Bearer 再加 `Authorization`。
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  credentials: true,
+  allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token'], // [!code highlight]
+}),
+```
+
+```bash
+curl -i -X OPTIONS \
+  -H "Origin: https://app.example.com" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: x-csrf-token" \
+  http://localhost:3000/users
+```
+
+漏写 `x-csrf-token` 时，浏览器预检失败，真正的 POST 发不出去，看起来像 CSRF 或登录坏了。
+
+### `exposeHeaders`
+
+浏览器默认只让页面脚本读少数安全响应头。接口若返回 `X-Request-Id`，前端 `response.headers.get('X-Request-Id')` 默认是 `null`，除非服务端写了 `Access-Control-Expose-Headers`。默认不设置。说明见 [MDN：Access-Control-Expose-Headers](https://developer.mozilla.org/zh-CN/docs/Web/HTTP/Reference/Headers/Access-Control-Expose-Headers)。
+
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  exposeHeaders: ['X-Request-Id', 'Content-Encoding'],
+}),
+```
+
+带 Origin 的 GET 响应里能看到这个头。只在 Network 里能看到自定义头、前端代码却读不到，就是漏了这一项。
+
+### `maxAge`
+
+预检成功后，浏览器可以把允许的方法和头缓存一段时间。`maxAge` 对应 `Access-Control-Max-Age`，单位是**秒**，也可以写成 `'3600'`。默认 `3600`。只出现在预检响应里。本地刚改完配置却还按旧结果走，可临时设 `-1`；生产可以拉长到一天 `86400`。改完允许的头或方法后，已缓存的浏览器要等到过期才会看到新规则。
 
 ```typescript
 cors({
   origin: 'http://localhost:5173',
   credentials: true,
   maxAge: -1, // [!code highlight]
-});
+}),
 ```
-
-生产把预检缓存拉长一点，少打 OPTIONS：
 
 ```typescript
 cors({
   origin: 'https://app.example.com',
   credentials: true,
   maxAge: 86_400, // [!code highlight]
-});
+}),
 ```
 
-只开放读 + 提交时，用 **`allowMethods`** 收紧（默认含 GET/HEAD/QUERY/PUT/POST/DELETE/PATCH）。传数组或逗号串均可：
+对 OPTIONS 看 `Access-Control-Max-Age`。本地改了 `allowHeaders` 却不生效，先把 `maxAge` 设成 `-1`，或清掉浏览器缓存再试。
+
+## 跨源隔离和内网访问
+
+普通 JSON API、普通管理后台不要开下面两项。
+
+`secureContext` 给需要 `SharedArrayBuffer` 的页面加上跨源隔离头：`Cross-Origin-Opener-Policy: same-origin` 和 `Cross-Origin-Embedder-Policy: require-corp`。默认 `false`。误开后，跨域图片、脚本若没配合适的 CORP 头会加载失败。见 [SharedArrayBuffer](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer)。
 
 ```typescript
 cors({
-  origin: allowlist,
-  credentials: true,
-  allowMethods: ['GET', 'POST', 'OPTIONS'], // [!code highlight]
-  allowHeaders: ['Content-Type', 'x-csrf-token'],
-});
-```
-
-## 隔离上下文与 Private Network Access
-
-需要 SharedArrayBuffer 一类「跨源隔离」页面时，打开 **`secureContext`**（会加 `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`）。公网页面要访问用户内网设备上的 API（Chrome Private Network Access）时，再开 **`privateNetworkAccess`**。普通业务 API **不必**开这两项。
-
-```typescript
-cors({
-  // [!code focus:5]
   origin: 'https://app.example.com',
   credentials: true,
-  secureContext: true,
-  privateNetworkAccess: true,
-});
+  secureContext: true, // [!code highlight]
+}),
 ```
 
-| 环境                | 建议                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------ |
-| 本地（不带 Cookie） | 无参 `cors()`                                                                                          |
-| 本地（Session）     | `origin` 写线上域名 + `allowLocalhost: true`（或临时写死 localhost origin）；调 CORS 时可 `maxAge: -1` |
-| 生产                | `origin` 明示域名 / 通配 / 白名单；`allowLocalhost` 关掉；开凭证时绝不用默认反射                       |
+`privateNetworkAccess` 处理 Chrome 的 [Private Network Access](https://wicg.github.io/private-network-access/)：公网页访问用户内网接口时，预检会带 `Access-Control-Request-Private-Network`。打开后回 `Access-Control-Allow-Private-Network: true`。默认 `false`。
 
-只改 Web API、忘了文档站 / Swagger / 管理端的 origin 时，预检会在这些域名上失败。
+```typescript
+cors({
+  origin: 'https://app.example.com',
+  credentials: true,
+  privateNetworkAccess: true, // [!code highlight]
+}),
+```
 
-## 下一步
+```bash
+curl -i -X OPTIONS \
+  -H "Origin: https://app.example.com" \
+  -H "Access-Control-Request-Method: GET" \
+  -H "Access-Control-Request-Private-Network: true" \
+  http://localhost:3000/users
+```
 
-- Cookie 登录整条链：[Session 策略](/zh/web/auth/auth-session-strategy)
-- 写请求防伪造：[CSRF](/zh/web/security/csrf)
-- 挂载顺序与洋葱模型：[中间件](/zh/core/middleware)
-- 安全响应头（常与 CORS 同排）：[Helmet](/zh/web/security/helmet)
-- 全站观测：[HTTP 访问日志](/zh/web/middleware/access-log)
+打开后预检应有该允许头；普通 GET 不会带。把**所有**会在浏览器里调这个 API 的源都写进 `origin`，包括文档站和管理端。本地 Session 把线上域名写进 `origin` 并打开 `allowLocalhost`；生产关掉本机开关。安全响应头见 [Helmet](/zh/web/security/helmet)。

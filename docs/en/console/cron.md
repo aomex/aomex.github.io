@@ -4,21 +4,31 @@ outline: deep
 
 # Cron scheduled tasks
 
-Run existing commands on a schedule in the Console process: manual `aomex report:daily` and cron triggers use the **same** action and `options()`. `crons()` starts the scheduler and control HTTP port; `cron()` on a command’s mount declares the schedule. Multiple replicas need a shared store or jobs fire repeatedly.
+Cron runs Console commands you already wrote **on a schedule**: you type `pnpm aomex report:daily` by hand during the day, and at the scheduled time the framework runs the same command with the same [`options()`](/en/console/options). The scheduler lives in the Console process. The HTTP entry still serves Web only.
+
+The two APIs split the work:
+
+- **`crons({ … })`**: attached on `ConsoleApp` `mount`. It starts the scheduler, opens a local control port, and registers control commands such as `cron:start`.
+- **`cron(…)`**: attached on one command’s `mount`. It declares when that command should run.
+
+First confirm you can run `pnpm aomex …` from the [Console app entry](/en/console/), and that `src/cli.ts` wraps `run` / `exit` in `import.meta.main`. A scheduled task reuses the same `action`. If you write a second business function only for Cron, the manual run and the scheduled run will disagree. If the command takes arguments, attach `options()` first as on [Input options](/en/console/options). The `args` you pass to Cron must use the same field names.
+
+When you are done, one command has a daily schedule, `pnpm aomex cron:start` keeps the scheduler running, and you know how to set each public option.
+
+## Install the package and mount crons() on the entry
+
+In the **project root**:
 
 ```bash
 pnpm add @aomex/cron
 ```
 
-## Mount `crons()` on ConsoleApp
+`@aomex/cron` depends on Console. Confirm the project already has `@aomex/console`. If the scaffold already installed Cron, you can skip the install.
 
-`crons()` starts the scheduler in the Console process: it scans commands under `commanders` that have `cron()`, and at schedule time runs the action through the same path as the CLI. It also exposes a local HTTP control port (`port` is required). **Console only**—do not mount on WebApp.
-
-::: warning
-Mounting on `WebApp.mount` mixes HTTP and scheduled entrypoints—keep them separate.
-:::
+Open `src/cli.ts`. Attach both `crons({ … })` and `commanders('./src/commanders')` in `mount`. Both directories must point at the same place, or the scheduler cannot find commands that attached `cron()`.
 
 ```typescript
+// src/cli.ts
 import { commanders, ConsoleApp } from '@aomex/console';
 import { crons } from '@aomex/cron';
 import { logger } from '@/services/logger.service';
@@ -26,175 +36,509 @@ import { logger } from '@/services/logger.service';
 const app = new ConsoleApp({
   logger,
   language: 'en-US',
-  // [!code focus:7]
   mount: [
-    crons({
-      commanders: './src/commanders', // [!code highlight]
+    crons({ // [!code focus:4]
+      commanders: './src/commanders',
       port: 9786,
     }),
     commanders('./src/commanders'),
   ],
 });
+
+if (import.meta.main) {
+  const code = await app.run();
+  await app.exit(code);
+}
+
+declare module '@aomex/console' {
+  namespace ConsoleApp {
+    type T = ConsoleApp.Infer<typeof app>;
+    interface Props extends T {}
+  }
+}
 ```
 
-`commanders` must be the **same directory** as `commanders()` below so the scheduler can find `cron()`. `port` is for local status and stop (valid range 1–65535).
+`crons()` runs with this minimal config first. Add `store` and `child` later if you need them.
 
-Child tasks **inherit** the scheduler process’s `process.execArgv` as-is (`--config-file`, `--env-file`, `--import`, etc.); the framework no longer auto-adds flags based on `node.config.json` in cwd. Pass the Node flags you need when starting the Cron process in scripts / launch commands so children get them too. Heap limits and thread pools for a child process itself go through `child` below—changing the scheduler’s flags will not isolate one command.
+**commanders** tells the scheduler which directory (or set of paths) to scan for `cron()` declarations in command files. It is required. The string `'./src/commanders'` is the usual form; keep it the same as `commanders('./src/commanders')` below. If the directory is wrong, or it is not the same place as `commanders()`, `cron:start` may find no schedules, the process ends quickly, and your command never runs at the scheduled time.
 
-Declare the schedule on the command (same file as [command routing](/en/console/commander) is fine):
+**port** is the local control port. `cron:stats` and `cron:stop` connect to this port to list running tasks or tell the scheduler to stop. It is also required, and the valid range is **1–65535**. Pick a free high port on the machine, for example `9786`. Do not share one port across environments or processes. If you write `0`, `70000`, or a decimal, starting `cron:start` reports that Cron is using an invalid server port, and the process does not start. If the port is already taken, the scheduler also fails to start.
+
+**store** is how processes race for “who runs this round”. If you omit it, the default is in-memory on the current process, which only covers this machine and this one scheduler process. If this machine runs a single Console scheduler, you can leave it out. After you run multiple replicas (several Pods, several machines), switch to a store every process can reach. Otherwise every replica runs the job when the time comes. See [Shared store for multiple replicas](#shared-store-for-multiple-replicas) later.
+
+**child** sets Node flags for task child processes (heap limit, thread pool, and so on). It does not change the `cron:start` scheduler process itself. The defaults are usually enough; you can leave it out. Set it when one machine runs many child processes in parallel, or one task uses a lot of memory. Each field is covered under [Child process flags child](#child-process-flags-child).
+
+`crons()` belongs on `ConsoleApp` only. Attaching it to `WebApp` mixes HTTP with the scheduled-task entry.
+
+## Add a daily report at 9:00
+
+`cron()` goes on the command’s `mount`. Manual runs and scheduled runs share the same `action`. The example below sends a daily report at 9:00. Open or create `src/commanders/report.cmd.ts`:
 
 ```typescript
+// src/commanders/report.cmd.ts
 import { Commander } from '@aomex/console';
 import { cron } from '@aomex/cron';
+import { logger } from '@/services/logger.service';
 
 export const commander = new Commander();
 
-// [!code focus:6]
-commander.create('report:daily', {
-  mount: [cron('0 9 * * *')], // [!code highlight]
+commander.create('report:daily', { // [!code focus:7]
+  docs: { summary: 'Send the daily report' },
+  mount: [cron('0 9 * * *')],
   action: async (ctx) => {
-    await sendReport();
+    logger.info(`daily report at ${ctx.cron.scheduleTime.toISOString()}`);
   },
 });
 ```
 
-String form equals `{ time: '...' }` (five fields from minute, or six with seconds). Use field objects when you do not want to memorize full expressions (omitted fields default to `*` / second field defaults to `0`):
+`cron('0 9 * * *')` is the string form, the same as `{ time: '0 9 * * *' }`. You can check what each field of a cron expression means on [crontab.guru](https://crontab.guru).
+
+`ctx.cron` is also readable on a manual run: the three times are all close to “now”, and `isAlive()` / `isCurrentEpoch()` are `true`. That way the same command can be run by hand while debugging, or handed to the scheduler. The fields on `ctx.cron` are covered later.
+
+If a command with several names, such as `create(['flush', 'clear'])`, also attaches `cron()`, the scheduled run uses the first name in the list. Scheduled scripts should use that name.
+
+## Confirm the schedule, then start the scheduler
+
+`crons()` registers these control commands (use `pnpm aomex -h` locally as the source of truth):
+
+| Command       | What it does                          |
+| ------------- | ------------------------------------- |
+| `cron:start`  | Start the scheduler; the process stays up |
+| `cron:stats`  | Show tasks that are running now       |
+| `cron:stop`   | Ask the scheduler to stop             |
+| `cron:eject`  | Print the list of collected schedules |
+
+First confirm the schedule was collected:
+
+```bash
+pnpm aomex cron:eject
+```
+
+On success the terminal prints a line similar to this (normalized time expression first, then the command name):
+
+```text
+0 9 * * * aomex report:daily
+```
+
+If nothing prints, check that `cron()` is on an exported Commander, that the directory matches `crons({ commanders })`, and that `disabled` did not turn the command off. When there are no schedules, `cron:start` ends immediately instead of waiting.
+
+Open a terminal you will leave running, and start the scheduler from the project root:
+
+```bash
+pnpm aomex cron:start
+```
+
+On success that terminal stays there and does not return to the prompt: the scheduler is waiting for the next time. `await app.run()` in `src/cli.ts` waits until the scheduler stops, then `app.exit()`. That is expected.
+
+Open another terminal and check status:
+
+```bash
+pnpm aomex cron:stats
+```
+
+If the scheduler is not running, you see something like `cron not started with port: 9786`. If the scheduler is running and no task is active, you see an empty table or only the header. While a task is running, you see columns such as PID, command name, and schedule expression. Press Ctrl+C in this terminal when you are done looking. The scheduler process keeps running.
+
+To stop the scheduler, run this in another terminal:
+
+```bash
+pnpm aomex cron:stop
+```
+
+You can also press Ctrl+C in the terminal that is running `cron:start`. A long-running loop should check liveness inside the loop; see `isAlive()` later.
+
+While debugging you can still run the same business command by hand, without waiting for the next hour:
+
+```bash
+pnpm aomex report:daily
+```
+
+## How to write the time
+
+### String time
+
+Declare the schedule with one cron expression. It must be **5 fields** (starting at minutes) or **6 fields** (seconds first). One field too few or too many is rejected.
+
+```typescript
+commander.create('report:daily', {
+  mount: [cron({ time: '0 9 * * *' })], // [!code highlight]
+  action: async () => {
+    logger.info('send daily report');
+  },
+});
+```
+
+Replace the log line with your own service method. Five fields, `0 9 * * *`, means every day at 9:00. If you need seconds, write six fields, for example `'0 0 9 * * *'`.
+
+If you write a too-short expression such as `'*/2'` or `'* *'`, collecting schedules reports that the Cron expression is invalid, and the scheduler does not start.
+
+### Split into fields
+
+If you do not want to remember the whole expression, combine object fields. Omitted fields: seconds default to `0`; the rest default to `*` (any value for that field).
+
+| Field        | Meaning | Range in the type hints |
+| ------------ | ------- | ----------------------- |
+| `second`     | Second  | 0–59                    |
+| `minute`     | Minute  | 0–59                    |
+| `hour`       | Hour    | 0–23                    |
+| `dayOfMonth` | Day     | 1–31                    |
+| `month`      | Month   | 1–12; `1` is January, `12` is December |
+| `dayOfWeek`  | Weekday | 0–6; `0` is Sunday, `1` is Monday |
+
+Weekdays from 9:00 to 17:00, every 15 minutes:
 
 ```typescript
 commander.create('heartbeat', {
+  docs: { summary: 'Heartbeat during work hours' },
   mount: [
-    cron({
-      // [!code focus:4]
+    cron({ // [!code focus:5]
       minute: '*/15',
       hour: '9-17',
-      dayOfWeek: '1-5', // Mon–Fri, every 15 minutes during work hours
+      dayOfWeek: '1-5',
     }),
   ],
   action: async () => {
-    await ping();
+    logger.info('heartbeat');
   },
 });
 ```
 
-When the same schedule may **overlap runs** (for example throughput-style exports), raise `concurrent` or set `'infinity'`:
+Add `second` only when you need seconds, for example every 10 seconds: `second: '*/10'`. Months follow crontab and start at 1. Do not use JavaScript `Date` numbering (0–11). If you are unsure, use the string `time` and check it on [crontab.guru](https://crontab.guru/).
+
+## Pass arguments with args
+
+A scheduled run can pass command-line arguments, the same as typing those flags by hand. If the command attached `options()`, the scheduled run must supply the same fields. `args` is an array of strings or numbers, in the order you would type them in the terminal.
+
+```typescript
+// src/commanders/export.cmd.ts
+import { Commander, options } from '@aomex/console';
+import { cron } from '@aomex/cron';
+import { rule } from '@aomex/common';
+import { logger } from '@/services/logger.service';
+
+export const commander = new Commander();
+
+commander.create('export', {
+  docs: { summary: 'Export CSV' },
+  mount: [
+    cron({
+      time: '0 2 * * *',
+      args: ['--out', '/data/nightly.csv', '--limit', '1000'], // [!code highlight]
+    }),
+    options({
+      out: rule.string(),
+      limit: rule.int().min(1).default(100),
+    }),
+  ],
+  action: async (ctx) => {
+    logger.info(`export out=${ctx.options.out} limit=${ctx.options.limit}`);
+  },
+});
+```
+
+When the time comes, the child process runs the equivalent of:
+
+```bash
+pnpm aomex export --out /data/nightly.csv --limit 1000
+```
+
+If `args` says `--output` while `options()` declared `out`, validation fails, this round of the task fails, and the scheduler still waits for the next run. Keep field names the same as the manual command. The production directory `/data` must already exist, and the process must have write permission.
+
+## Prevent overlap with concurrent
+
+`concurrent` limits how many copies of the same schedule can run at once. The default is `1`. If the previous round is still running, a new trigger races for a slot. If it cannot get one, it waits at most **1 minute**, and if the next trigger still cannot get a slot it gives up this round, so two copies do not stack. When the task finishes, the slot is released immediately.
+
+If tasks at different times may overlap (for example a high-throughput export), set `concurrent` to a number greater than `1`. To remove the limit, write `'infinity'`.
+
+```typescript
+commander.create('reconcile', {
+  docs: { summary: 'Reconcile' },
+  mount: [
+    cron({
+      time: '*/5 * * * *',
+      concurrent: 1, // [!code highlight]
+    }),
+  ],
+  action: async () => {
+    logger.info('reconcile');
+  },
+});
+```
+
+If the previous round often runs a little long, and you want a new trigger to retry within 1 minute, keep the default `1`.
+
+Allow the same schedule to overlap:
 
 ```typescript
 cron({
   time: '0 * * * *',
-  concurrent: 'infinity', // [!code highlight]
+  concurrent: 'infinity',
 });
 ```
 
-Operation: the process often runs as a long-lived service; you can still run the same command through the `aomex` CLI for troubleshooting. `crons()` also registers control subcommands (such as `cron:stats`, `cron:stop`, etc.—see package `--help`).
+At one scheduled instant, the whole cluster runs at most `concurrent` copies. The wait for a slot is fixed. How long a single run may last is `stuckTimeout` below.
 
-## Long jobs: `ctx.cron`
+If a long loop can still be running at the next trigger, the next round races for a slot that has already been freed. The loop should still stop inside this round’s window with [`isCurrentEpoch()`](#iscurrentepoch-finish-inside-this-window).
 
-Scheduled actions share Console context with manual CLI runs. In long-running jobs, **ctx.cron** gives you this round’s schedule times and two different “still alive” checks—**use them separately**, do not mash them into one loop condition.
+## Stuck timeout: stuckTimeout
 
-- `scheduleTime` / `executionTime` / `nextScheduleTime`: logging and audit
-- `isAlive()`: respond to ops stop
-- `isCurrentEpoch()`: whether this schedule window has not expired yet
+If a child process runs too long and still does not exit (an infinite loop, stuck on an `await`, a loop that never checks whether it should stop), the scheduler ends it at this limit: first it asks the process to stop; if it still does not exit, it kills the process.
 
-Each call to `isAlive()` / `isCurrentEpoch()` also **restarts** the stuck-timeout countdown from now (the return value does not affect renewal)—semi-permanent loops that keep checking will not be killed by the default stuck timeout by mistake.
+The value must be greater than 0. You can write milliseconds, or a duration with a unit such as `'10m'` or `'1 hour'`. The clock starts when the **child process starts**.
 
-For audit logs in cron tasks, read the three `Date` values directly (on manual CLI runs they are usually all close to `now`):
+If you know this report takes about 40 minutes at most, set an explicit cap so a zombie process does not keep a slot:
 
 ```typescript
-import { logger } from '@/services/logger.service';
-
-commander.create('report:daily', {
-  mount: [cron('0 9 * * *')],
-  action: async (ctx) => {
-    logger.info({
-      scheduleTime: ctx.cron.scheduleTime.toISOString(),
-      executionTime: ctx.cron.executionTime.toISOString(),
-      nextScheduleTime: ctx.cron.nextScheduleTime.toISOString(),
-    });
-    await sendReport();
+commander.create('report:hourly', {
+  docs: { summary: 'Hourly report' },
+  mount: [
+    cron({
+      time: '0 * * * *',
+      stuckTimeout: '45m', // [!code highlight]
+    }),
+  ],
+  action: async () => {
+    logger.info('heavy report');
   },
 });
 ```
 
-### `isAlive()`: semi-permanent loops listen for stop
+If you omit `stuckTimeout`, there is still an automatic cap:
 
-Queue draining, polling external state—“run until someone says stop”—use `while (ctx.cron.isAlive())`. After ops runs `cron:stop` it becomes `false` and the loop should exit; without checks the child may spin until you kill it manually or stuck timeout fires.
+| Situation | Behavior |
+| --- | --- |
+| Schedule interval is under 20 minutes | Stop the task only after it has been stuck for more than **20 minutes** from start |
+| Schedule interval is ≥ 20 minutes | Request stop **before the next trigger**; if it still has not exited at the next trigger, force-stop |
+| The next trigger has already arrived | This round does not start a new child process |
+| After start, the task called `isAlive()` or `isCurrentEpoch()` (and you still did not write `stuckTimeout`) | The countdown restarts from now at **20 minutes** |
+
+In a long loop, every call to `isAlive()` or `isCurrentEpoch()` restarts the stuck countdown from now (true or false does not change that renewal). So as long as the loop keeps checking, the default 20 minutes will not kill it by mistake. The countdown only runs out when the loop stops checking, or when it is stuck on an `await` and no longer calls:
+
+```typescript
+commander.create('queue:drain', {
+  docs: { summary: 'Keep draining the queue' },
+  mount: [
+    cron({
+      minute: '*',
+      stuckTimeout: '10m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    while (ctx.cron.isAlive()) {
+      // Every isAlive call renews; if this round of work takes more than 10 minutes, it is still stopped
+      logger.info('drain queue');
+    }
+  },
+});
+```
+
+If you write `0` or a negative number, collecting schedules reports that the stuck timeout is invalid, and the scheduler does not start.
+
+If the business `action` has already returned but the process still does not exit because a connection or timer is open, the scheduler waits a short extra time, then warns and force-stops. That is a separate path from the stuck timeout. In the normal case, let `action` finish and let the process exit on its own.
+
+## Use ctx.cron in a long task
+
+A scheduled run and a manual CLI run share the Console context. In a long task, use **`ctx.cron`** to see this round’s times, and to tell two liveness checks apart. The two checks have different jobs; pick the one that matches the task.
+
+When you run the same command by hand, the three times are usually close to now, and both checks are `true`. A manual debug run will not exit just because it is outside a scheduler window.
+
+### Three times: logs and audit
+
+- `scheduleTime`: when this round was scheduled
+- `executionTime`: when this round actually started
+- `nextScheduleTime`: when the next round is scheduled
+
+`logger.info` takes a string. Put the times into the message:
+
+```typescript
+commander.create('report:daily', {
+  mount: [cron('0 9 * * *')],
+  action: async (ctx) => {
+    logger.info( // [!code highlight]
+      `schedule=${ctx.cron.scheduleTime.toISOString()} execution=${ctx.cron.executionTime.toISOString()} next=${ctx.cron.nextScheduleTime.toISOString()}`,
+    );
+    logger.info('send daily report');
+  },
+});
+```
+
+### isAlive(): a long loop must be able to stop
+
+For work that keeps going until someone asks it to stop, such as draining a queue or polling an external status, use `while (ctx.cron.isAlive())`. After ops run `cron:stop`, this becomes `false`, and the loop should exit. If you never check, the child process can spin until you kill it by hand, or until the stuck timeout force-stops it.
 
 ```typescript
 action: async (ctx) => {
   while (ctx.cron.isAlive()) {
-    // [!code highlight]
-    await drainQueue();
+    logger.info('drain queue');
   }
 };
 ```
 
-### `isCurrentEpoch()`: finish inside this window
+### isCurrentEpoch(): finish inside this window
 
-Work that must wrap up before the next scheduled trigger (reconcile, table scan)—check `isCurrentEpoch()` before each step: while still `true`, the next schedule has not arrived; when `false`, stop and leave the remainder for the next round to avoid overlapping with the next cron run.
+When a batch of work must finish before the next scheduled time (reconcile, scan a table), check `isCurrentEpoch()` before each step. While it is still `true`, the next schedule has not arrived. When it becomes `false`, stop and leave the rest for the next round, so the two rounds do not overlap.
 
 ```typescript
 action: async (ctx) => {
+  const chunks = [1, 2, 3];
   for (const chunk of chunks) {
-    if (!ctx.cron.isCurrentEpoch()) {
-      // [!code highlight]
+    if (!ctx.cron.isCurrentEpoch()) { // [!code highlight]
       break;
     }
-    await processChunk(chunk);
+    logger.info(`process chunk ${chunk}`);
   }
 };
 ```
 
-## Overlap control: `concurrent`
+## Which start flags a child process inherits
 
-Long jobs default to **`concurrent: 1`**: while a run is still active, a new tick tries to take an execution slot. It waits at most **1 minute**, and **never past the next trigger**—if the slot is still busy then, the tick is dropped. When a run finishes, the slot is released immediately; the next tick does not wait out a leftover lease. Raise `concurrent` or set `'infinity'` when overlaps across schedule times are OK.
+When a scheduled task fires, a separate Node process is started to run that command. The behavior you need to know:
 
-At one schedule instant the cluster runs at most `concurrent` times; once that quota is claimed it is not refunded. Wait time for a slot is not configurable; runtime limits stay under [stuck timeout `stuckTimeout`](#stuck-timeout-stucktimeout) below.
+1. The child first inherits the scheduler’s Node flags as-is. When you start with `pnpm aomex cron:start`, flags from the script such as `--config-file` and `--env-file-if-exists=.env` are passed to the child.
+2. The framework does not add flags just because `node.config.json` exists in the project root. Flags the scheduler itself did not have will not appear on the child. Put the Node flags you need on the start command (the `aomex` script in `package.json`).
+3. Then, according to `child`, extra flags are appended for the child. If a flag exists on both, the child’s value wins.
+4. Heap limit and thread pool for one task are overridden field by field with `child`. Changing only the scheduler’s flags cannot control one task on its own.
 
-When the previous run often finishes slightly late, keep the default so the new tick can retry within that minute:
+The `package.json` script is on [Console app entry](/en/console/).
+
+## Child process flags child
+
+`child` can go on `crons({ child: { … } })` as the default for every task, or on one `cron({ child: { … } })`. If both are set, fields override: a field written on the task uses the task value; a field not written still uses the value from `crons()`.
+
+If you omit `child`, the child still gets a more memory-sparing default set, so one machine can run several tasks at once.
+
+| Field | Default when omitted | How to think about it |
+| --- | --- | --- |
+| `optimizeForSize` | `true` | Prefer lower memory per process; execution can be slower |
+| `maxOldSpaceSize` | No extra limit | Heap limit is left to Node; if the scheduler already has a heap-limit flag, the child inherits it |
+| `uvThreadpoolSize` | `2` | Thread pool size for async file I/O, compression, some crypto, and `dns.lookup()` |
+| `v8PoolSize` | `1` | Thread pool size for background compile and garbage collection |
+| `mallocArenaMax` | `2` | Limits Linux glibc memory arenas, which reduces slow memory growth on long-running processes |
+
+If the defaults are enough, you do not need to write `child`.
+
+If a number or percentage is illegal, mounting `crons()` / `cron()` throws, and the process does not start. The terminal shows the field name and the reason.
+
+### optimizeForSize
+
+When this is on, the child prefers smaller memory, and execution is slower. The default stays `true`. If one task is CPU-heavy, uses a lot of regex, or is sensitive to single-run time, set `false` on that task only.
 
 ```typescript
-commander.create('reconcile', {
-  mount: [
-    cron({
-      time: '*/5 * * * *',
-      concurrent: 1,
-    }),
-  ],
-  action: async (ctx) => {
-    await reconcile();
+cron({
+  time: '0 3 * * *',
+  child: {
+    optimizeForSize: false,
   },
 });
 ```
 
-If a semi-permanent loop may run past the next trigger, the next tick can take the freed slot instead of skipping the whole round because the previous run still “owned” the quota. The loop should still stop in-window with `isCurrentEpoch()`—the scheduler will not trim business work for you.
+To skip this default and follow the scheduler process completely, write `'system'`: this flag is no longer set extra. If the scheduler was started with the matching flag, the child still inherits it.
 
-## Child process flags: `child`
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    optimizeForSize: 'system',
+  },
+});
+```
 
-Each scheduled run `spawn`s its own Node child to execute the action. `child` applies only to those children, not to the `cron:start` scheduler. Even if you omit `child`, this library still applies a more memory-tight default set—when many jobs run in parallel, a little less RSS per process lets the machine host more of them.
+### maxOldSpaceSize
 
-| Option | Library default if omitted | Maps to |
-| --- | --- | --- |
-| `optimizeForSize` | `true` | `--optimize-for-size` |
-| `maxOldSpaceSize` | not injected | Heap limit left to Node; inherited `--max-old-space-size` / `--max-old-space-size-percentage` from the scheduler still apply |
-| `uvThreadpoolSize` | `2` | env `UV_THREADPOOL_SIZE` (libuv’s own default is 4) |
-| `v8PoolSize` | `1` | `--v8-pool-size=1` (Node is often 4 when unset) |
-| `mallocArenaMax` | `2` | env `MALLOC_ARENA_MAX` (meaningful on Linux glibc) |
+Caps the child’s heap. This value only limits how much heap it may use. The process still uses memory according to what it actually allocates.
 
-If the defaults are enough, skip `child`. To cap heap when many children share one machine, set a global default on `crons()`:
+The default is unset. On a small 1 GiB container, or when one machine runs many child processes in parallel, set an explicit cap so one task cannot take the whole machine. If the task itself needs a large heap, raise the cap.
+
+A number is MiB and must be an integer greater than 0. You can also write a percentage string such as `'15%'`, which must be greater than 0 and at most 100.
+
+Cluster default (in `crons()` in `src/cli.ts`):
 
 ```typescript
 crons({
   commanders: './src/commanders',
   port: 9786,
-  child: { // [!code focus:3]
-    maxOldSpaceSize: 512, // MiB; a 1 GiB container can leave headroom outside the heap
+  child: {
+    maxOldSpaceSize: 512,
   },
 });
 ```
 
-A number is MiB and must be an integer greater than 0. You can also pass a percentage string such as `'15%'` (greater than 0 and at most 100); that injects `--max-old-space-size-percentage`. `0`, a fraction, `'20 %'`, or `'120%'` throws when you mount `crons()` / `cron()`, and the process will not start.
+`512` means 512 MiB. On a 1 GiB container this leaves room outside the heap.
 
-When one command needs different values, put `child` on that `cron()`. Fields **override** the same names on `crons()`; omitted fields keep the global values:
+If one task needs a larger heap, write it on that `cron()` and override the same field from the cluster default:
+
+```typescript
+commander.create('report:heavy', {
+  docs: { summary: 'Heavy report' },
+  mount: [
+    cron({
+      time: '0 3 * * *',
+      child: {
+        maxOldSpaceSize: '50%', // [!code highlight]
+      },
+    }),
+  ],
+  action: async () => {
+    logger.info('heavy report');
+  },
+});
+```
+
+If you write `0`, a decimal, `'20 %'` (a space before the percent sign), or `'120%'`, the process does not start.
+
+### uvThreadpoolSize
+
+Sets the child’s thread pool size for async file I/O, compression, some async crypto, and `dns.lookup()`. HTTP / TCP themselves do not use this pool.
+
+The default is `2`. If the task often does several of those operations at once, change it to `4`. For higher concurrency, raise it to `8` or more based on measurements. The legal range is an integer from **1–1024**.
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    uvThreadpoolSize: 4,
+  },
+});
+```
+
+If you write `'system'`, this value is not changed; if the scheduler already set it, the child still inherits it. If you write `0` or `1025`, the process does not start.
+
+### v8PoolSize
+
+Sets the child’s thread pool size for background compile and garbage collection.
+
+The default is `1`. If startup compiles a lot of modules, or a batch job clearly waits on background compile / collection, change it to `2` or `4`. The legal range is an integer from **1–16**.
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    v8PoolSize: 4,
+  },
+});
+```
+
+If you write `'system'`, this is not set extra; if the scheduler already has the matching flag, the child still inherits it. If you write `0` or `17`, the process does not start.
+
+### mallocArenaMax
+
+On Linux with glibc, limits the number of memory arenas and reduces slow memory growth when several child processes run for a long time.
+
+On Linux glibc, keep the default `2`. If the task starts many worker threads and allocation is clearly slower, change it to `4`. The value must be an integer greater than 0. On Alpine, macOS, and similar environments this value usually does not help; you can keep the default.
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    mallocArenaMax: 4,
+  },
+});
+```
+
+If you write `'system'`, this value is not changed; if the scheduler already set it, the child still inherits it. If you write `0`, the process does not start.
+
+### Override several fields on one task
+
+When a few tasks differ from the cluster default, change only the fields you need:
 
 ```typescript
 commander.create('report:heavy', {
@@ -202,27 +546,21 @@ commander.create('report:heavy', {
     cron({
       time: '0 3 * * *',
       child: { // [!code focus:5]
-        optimizeForSize: false, // CPU-heavy; prefer speed
+        optimizeForSize: false,
         maxOldSpaceSize: '50%',
         uvThreadpoolSize: 4,
       },
     }),
   ],
   action: async () => {
-    await heavyReport();
+    logger.info('heavy report');
   },
 });
 ```
 
-`optimizeForSize: true` (the default) shrinks per-process RSS and slows execution. For heavy regex or latency-sensitive runs, set `false` to inject `--no-optimize-for-size`.
+If `crons()` already set `maxOldSpaceSize: 512`, this task uses `'50%'` instead. `optimizeForSize` and `uvThreadpoolSize` also use the task’s values. Fields you did not write, `v8PoolSize` and `mallocArenaMax`, still use the cluster values (or the defaults if the cluster did not set them either).
 
-`uvThreadpoolSize` must be an integer from 1 to 1024. Raise to 4 when the job often does parallel file I/O, compression, async crypto, or `dns.lookup()`; go to 8 or higher if concurrency is higher. HTTP / TCP do not use this pool.
-
-`v8PoolSize` must be an integer from 1 to 16. Use 2 or 4 when startup compiles many modules, or a batch is clearly stuck on background compile / GC.
-
-`mallocArenaMax` must be an integer greater than 0. On Linux glibc the default 2 holds down RSS growth from many arenas; raise to 4 if the job uses many `worker_threads` and native allocation slows down. On Alpine, macOS, and other non-glibc hosts, changing this usually does nothing useful.
-
-To drop this library’s default and follow the scheduler again, set the field to `'system'`: that flag is not injected / that env var is not overwritten. If the scheduler already has the same flag or env var, the child still inherits it.
+To follow the scheduler process for all four:
 
 ```typescript
 cron({
@@ -236,92 +574,42 @@ cron({
 });
 ```
 
-`child` flags are appended **after** the inherited `execArgv`, so the child’s copy wins for the same Node flag. `UV_THREADPOOL_SIZE` / `MALLOC_ARENA_MAX` also override the values inherited from the scheduler.
+## Shared store for multiple replicas
 
-## Scheduled CLI args
+The default `store` is memory in the current process. That is enough when this machine runs one scheduler. After you run several replicas, each process still fires the job at the scheduled time: two daily-report emails, two reconcile runs. That is usually the cause.
 
-When cron runs need CLI arguments, use **`args`**—they go through the same [options()](/en/console/options) validation as manual runs; field names must align:
+To run several replicas, but have the same schedule race for slots only up to `concurrent` across the cluster, pass a shared [`Caching`](/en/core/cache) (usually Redis) into `crons()`. Scheduling and mutual exclusion are coordinated by that store. You do not add a distributed lock in the business `action`.
+
+If the project does not have a Redis adapter yet, install it in the project root:
+
+```bash
+pnpm add @aomex/cache @aomex/cache-redis-adapter
+```
+
+If the scaffold already has `src/services/cache.service.ts` and it already uses Redis, pass that `cache` as `store`:
 
 ```typescript
-import { cron } from '@aomex/cron';
-import { options } from '@aomex/console';
-import { rule } from '@aomex/common';
+// src/cli.ts
+import { commanders, ConsoleApp } from '@aomex/console';
+import { crons } from '@aomex/cron';
+import { cache } from '@/services/cache.service';
+import { logger } from '@/services/logger.service';
 
-commander.create('export', {
+const app = new ConsoleApp({
+  logger,
+  language: 'en-US',
   mount: [
-    cron({
-      // [!code focus:6]
-      time: '0 2 * * *',
-      args: ['--out', '/data/nightly.csv', '--limit', '1000'], // [!code highlight]
+    crons({
+      commanders: './src/commanders',
+      port: 9786,
+      store: cache, // [!code highlight]
     }),
-    options({
-      out: rule.string(),
-      limit: rule.int().min(1).default(100),
-    }),
+    commanders('./src/commanders'),
   ],
-  action: async (ctx) => {
-    await exportCsv(ctx.options);
-  },
 });
 ```
 
-## Stuck timeout `stuckTimeout`
-
-When a child runs too long without exiting (infinite loop, stuck on an `await`, business code forgot to check `isAlive`), the scheduler forces shutdown per **stuckTimeout**: `SIGTERM` first, then `SIGKILL`. The timer starts when the **child starts**; must be greater than 0; milliseconds or strings like `10m`, `1 hour`.
-
-When you know “this report takes at most 40 minutes”, cap it explicitly so a zombie does not hold the slot:
-
-```typescript
-commander.create('report:hourly', {
-  mount: [
-    cron({
-      // [!code focus:5]
-      time: '0 * * * *',
-      stuckTimeout: '45m', // [!code highlight]
-    }),
-  ],
-  action: async (ctx) => {
-    await heavyReport();
-  },
-});
-```
-
-Each **`isAlive()` / `isCurrentEpoch()`** call in semi-permanent loops resets the stuck countdown from now (return value does not affect renewal). So loops that keep checking alive will not die on the default 20 minutes; when you stop calling or deadlock inside `await` without calling again, the countdown eventually wins:
-
-```typescript
-commander.create('queue:drain', {
-  mount: [
-    cron({
-      minute: '*',
-      stuckTimeout: '10m', // [!code highlight]
-    }),
-  ],
-  action: async (ctx) => {
-    while (ctx.cron.isAlive()) {
-      // [!code highlight]
-      // Each isAlive renews; stuck inside drainQueue > 10m still gets killed
-      await drainQueue();
-    }
-  },
-});
-```
-
-**Without** an explicit `stuckTimeout`, defaults apply:
-
-| Case                                                                           | Behavior                                                                    |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| Schedule interval **less than** 20 minutes                                     | Kill if stuck **more than 20 minutes** from start                           |
-| Schedule interval **≥** 20 minutes                                             | Send `SIGTERM` **before the next trigger**; `SIGKILL` if still running then |
-| Next trigger already reached                                                   | This round no longer takes a slot or starts a child                         |
-| After start, calls `isAlive()` / `isCurrentEpoch()` (no custom `stuckTimeout`) | Reset countdown to **20 minutes** from now                                  |
-
-If the process keeps the event loop alive after business work ends, the scheduler starts another forced-termination path (warn then kill)—separate from stuck timeout; normal actions should finish and let the process exit cleanly.
-
-## Multi-replica: shared store
-
-Default `store` is in-process `Caching` (memory)—fine for a single Console process. With multiple pods / hosts, each replica fires on schedule—duplicate daily reports and double reconcile runs often start here.
-
-For multiple replicas but cluster-wide `concurrent` slots, give `crons()` a **shared `Caching`** (often Redis). Scheduling and mutual exclusion use the store; business actions do not need custom distributed locks.
+You can also `new Caching(...)` inside `crons()`. A single local process does not need Redis.
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -330,24 +618,18 @@ import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 crons({
   commanders: './src/commanders',
   port: 9786,
-  store: new Caching(
-    // [!code highlight]
+  store: new Caching( // [!code highlight]
     new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
   ),
 });
 ```
 
-::: warning
-With multiple replicas on the default in-memory store, the same cron runs **once per** replica. A single local process does not need Redis.
-:::
+Replace `host` / `port` with your Redis address. If it cannot connect, the scheduler cannot race for slots reliably, and multiple replicas may still run the same job twice.
 
-| Approach                           | When                                              |
-| ---------------------------------- | ------------------------------------------------- |
-| In-process `@aomex/cron`           | Shares with `options()`, mutex and control port   |
-| System crontab calling `aomex xxx` | Minimal scheduling; OK without in-process locking |
+If multiple replicas still use the default in-memory store, the same schedule fires once on every replica.
 
-## Next steps
+If you only need a very simple timer and can live without in-process mutual exclusion, the system crontab can run `pnpm aomex some-command` on a schedule. When you need to share `options()`, need mutual exclusion, and need `cron:stats` control, use the in-process Cron on this page.
 
-- Commands and aliases: [Command routing](/en/console/commander)
-- CLI parameters: [Input options](/en/console/options)
-- Console entry: [Console app](/en/console/)
+When you stop the scheduler in a container, leave enough time for shutdown, or a running task may be cut off immediately. For example Docker can wait longer (`docker stop -t 600`); in an orchestrator, raise the graceful-exit time to match.
+
+Commands and prefixes are on [Command routing](/en/console/commander). CLI arguments are on [Input options](/en/console/options). The entry is on [Console app entry](/en/console/).

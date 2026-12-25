@@ -4,21 +4,35 @@ outline: deep
 
 # rule.record()
 
-**`Record<string, V>`** を表す：機能フラグ表、多言語文言、タグ→重み——キー名は固定せず、値の型は統一。
+機能フラグの表、多言語の文言、タグから重みへの写像：キー名は事前に分からないが、各値は同じ型です。TypeScript ではこれを `Record<string, V>` と呼びます。`rule.record(値ルール)` がこの形です。`rule.object().additional({ value: 値ルール })` と同等です。通過後はオブジェクトが得られ、キーは string、値は値ルールが通ったあとの型です。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+ある値がルールに合わないと、そのキーは**結果に出ません**（オブジェクト検証では、余分なキーは「通ったものを残す」です）。「一つの値でも合わなければすぐ 422」にしたいなら、形を [array](./array) のオブジェクト一覧に変えるか、action でもう一度検査します。値全体がオブジェクトでない（たとえば配列が来る）ときは、[リクエストボディ](/ja/web/body) に載せたあとふつう **422** です。
+
+キー名が固定のオブジェクトは [object](./object)。専用チェーンメソッドはありません。任意 / 既定値は [共通チェーン](../chain)。値側の `min`、`optional` などは**値ルール**に書きます。
+
+この断片を `src/schemas/flags.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const flagsSchema = schema({
-  features: rule.record(rule.boolean()), // [!code highlight]
+export const flagsBody = schema({
+  features: rule.record(rule.boolean()),
 });
-// { darkMode: true, beta: false } → 通过
 ```
 
-- `rule.object().additional({ value })` と同等で、推論は「任意の文字列キー + 固定の値型」。
-- 値ルールの min / optional などは **value** 側の rule に載せる。
-- 本ルール専用チェーンなし；optional / default は [共通チェーン](../chain) を参照。
+- `{ features: { darkMode: true, beta: false } }` → 通過
+- `{ features: ['darkMode'] }`（オブジェクトではなく配列）→ 422
+- `{ darkMode: 'yes' }` で `'yes'` が真偽の既定リストにない → そのキーは結果に残らない
 
-共通チェーンは [共通チェーン](../chain)；[object](./object)、[any](./any)、[boolean](./boolean)。
+値はオブジェクトの形にもできます。`rule.record({ id: rule.int() })`。このとき各キーは `{ id: number }` に対応します。非 strict モードでは、整数ルールが `'1'` を `1` に収めます。
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const i18nBody = schema({
+  messages: rule.record(rule.string().trim()),
+});
+```
+
+- `{ messages: { hello: '  Hi  ' } }` → `{ hello: 'Hi' }`
+- `{ messages: 'hello' }` → 422

@@ -4,28 +4,28 @@ outline: deep
 
 # rule.decimal()
 
-用 **decimal.js** 校验金额、汇率、税率——避免 0.1 + 0.2 这类浮点误差。
+金额、汇率、税率对精度敏感：普通 number 会碰到 `0.1 + 0.2` 这类浮点误差。`rule.decimal()` 用 [decimal.js](https://mikemcl.github.io/decimal.js/) 收成 `Decimal` 实例。默认会把 `string` / `number` 转成 `Decimal`。加减请继续在 `Decimal` 上算。
 
-通用链见 [通用链式](../chain)，下文只写**本规则专属**方法。
+普通评分、比例可以用 [number](./number)。可选见 [通用链式](../chain)。本规则的 `default` 会把字符串 / 数字包成 `Decimal`，语义仍见该页。挂到 [请求实体](/zh/web/body) 后，非法数字或超出范围通常 **422**。
+
+OpenAPI / 前端常常把金额看成 string。响应前用 `.toString()` 再发出去。带方法的 `Decimal` 对象直接进 JSON 会变成一堆内部字段。
+
+把这段贴进 `src/schemas/pay.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const paySchema = schema({
-  amount: rule.decimal().min('0.01').max('50000'), // [!code highlight]
+export const payBody = schema({
+  amount: rule.decimal().min('0.01').max('50000'),
 });
-// body: { amount: '19.99' } → Decimal 实例
 ```
 
-- 通过后运行时多为 Decimal（来自 decimal.js），不是 number。
-- default('0') 会把字符串/数字包成 Decimal 再当默认值。
-- 响应 JSON 前一般要 .toString()，别把带方法的对象直接 JSON.stringify。
+- `{ amount: '19.99' }` → `Decimal` 实例
+- `{ amount: '0' }` 或 `'abc'` → 422
 
-OpenAPI / 前端类型常常是 string，和运行时 Decimal 要在业务边界转换。
+## min(value, inclusive?: boolean)
 
-### min(value, inclusive?: boolean)
-
-**什么时候用：** 最小支付额、余额非负、value 可为 string / number / Decimal。
+限制最小值。`value` 可以是 string、number 或 `Decimal`。第二个参数默认 `true`。最小支付额、余额不能为负时用它。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -34,9 +34,11 @@ rule.decimal().min('0.01');
 rule.decimal().min(0, false);
 ```
 
-### max(value, inclusive?: boolean)
+`min('0.01')` 时 `'0.01'` 通过，`'0'` → 422。
 
-**什么时候用：** 单笔封顶、折扣不超过 1。
+## max(value, inclusive?: boolean)
+
+限制最大值。参数形态与 `min` 相同。单笔封顶、折扣不超过 1 时用它。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,26 +46,16 @@ import { rule } from '@aomex/common';
 rule.decimal().min('0.01').max('50000');
 ```
 
-### default(value)
+`'50000'` 通过；`'50000.01'` → 422。
 
-**什么时候用：** 新建账户余额从 0、可选运费默认 0（会包成 Decimal）。
+## strict(is?: boolean)
 
-```typescript
-import { rule } from '@aomex/common';
-
-rule.decimal().default('0');
-```
-
-### strict(is?: boolean)
-
-**什么时候用：** 内部已传 Decimal 实例；对外 HTTP 一般保持默认收字符串。
+打开后，string / number 不再转成 `Decimal`，只收已经是 `Decimal` 的值。内部函数之间已经传 `Decimal` 时可以开。对外 HTTP 一般保持默认。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.decimal().strict();'1.5' → 失败
+rule.decimal().strict();
 ```
 
-校验通过后加减仍应在 Decimal 上算，展示层和存储层别混用裸 number。
-
-通用链见 [通用链式](../chain)；[number](./number)、[int](./int)、[bigint](./bigint)。
+`'1.5'` 在 strict 下 → 422。

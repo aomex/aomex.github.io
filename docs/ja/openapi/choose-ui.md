@@ -4,61 +4,115 @@ outline: deep
 
 # ドキュメント UI の選び方
 
-aomex にはドキュメントページ用プラグインが 3 つある：[Swagger UI](/ja/openapi/swagger-ui)、[Redoc UI](/ja/openapi/redoc-ui)、[Scalar UI](/ja/openapi/scalar-ui)。読み込むのは**同じ** OpenAPI 契約（ファイルに出力した `openapi.json` / yaml、または実行時の `generateOpenapi`）で、違いは**閲覧体験**と**ページ内で試せるか**にある。
+OpenAPI の契約を生成したあと、人が見るページがまだ必要です。aomex はドキュメントページ用のプラグインを3つ用意し、読むのは**同じ**契約です（書き出した `openapi.json` / YAML、または実行時の `generateOpenapi`）。違いは閲覧体験と、ページ内で試せるかどうかです。
 
-本ページは読者とシナリオで選ぶための目安。パッケージの導入、`mount` の掛け方、`uriPrefix` / `enable` などの細部は各 UI 専用ページへ。契約の生成方法は [生成OpenAPI](/ja/openapi/)。
+3つは次のとおりです：
 
-## 一言で比較
+- [Swagger UI](https://swagger.io/tools/swagger-ui/)：古くからある操作台で、Try it out ができます。組み込みは [Swagger UI](/ja/openapi/swagger-ui)。
+- [Redoc](https://redocly.com/docs/redoc)：長文の説明書で、ページ内では試せ**ません**。組み込みは [Redoc UI](/ja/openapi/redoc-ui)。
+- [Scalar](https://github.com/scalar/scalar)：閲覧と試行を同じページに置きます。組み込みは [Scalar UI](/ja/openapi/scalar-ui)。
+
+契約の作り方は [OpenAPI を生成](/ja/openapi/) を見てください。このページは1つ（またはいくつかの共存）を選ぶ手伝いをします。パッケージの導入、接頭辞の変更、本番で閉じる手順は、各 UI の専用ページにあります。まだ契約を生成していないなら、先に [OpenAPI を生成](/ja/openapi/) をしてください。でないとドキュメントページに読む内容がありません。
+
+## 3つの違いはどこか
 
 | | [Swagger UI](/ja/openapi/swagger-ui) | [Redoc UI](/ja/openapi/redoc-ui) | [Scalar UI](/ja/openapi/scalar-ui) |
 | --- | --- | --- | --- |
-| デフォルト接頭辞 | `/swagger` | `/redoc` | `/scalar` |
-| ページ内試行 | あり（Try it out） | **なし** | あり |
-| 閲覧体験 | 操作台寄り、項目が密 | 左ナビ、長文向き | モダンな体裁、閲覧と試行の両立 |
-| 典型的な読者 | 開発、QA 連携 | プロダクト、連携先、引き継ぎ資料 | 読みながら手元で叩きたい人 |
+| 既定の接頭辞 | `/swagger` | `/redoc` | `/scalar` |
+| ページ内で試す | ある（Try it out） | ない | ある |
+| 閲覧体験 | 操作台寄り、フィールドが密 | 左ナビ、長文に優しい | 現代的な組版。読むと試すを両立 |
+| 典型的な読者 | 開発、QA の連携 | プロダクト、連携先、引き継ぎ文書 | 読みたいし、ついでにインターフェースも叩きたい |
 | パッケージ名 | `@aomex/swagger-ui` | `@aomex/redoc-ui` | `@aomex/scalar-ui` |
+| 公式入口 | [Swagger UI](https://swagger.io/tools/swagger-ui/) | [Redoc](https://redocly.com/docs/redoc) | [Scalar](https://github.com/scalar/scalar) |
 
-3 つとも普通の Web ミドルウェアで、掛けるだけでページが出る。業務ルート上の `ctx` の型は**変わらない**。サイト全体で [envelope](/ja/web/envelope) を有効にしている場合、ドキュメントページは自動で `skipEnvelope` され、ラップされない。
+3つとも普通の Web ミドルウェアです。掛けるとページが出て、業務ルート上の `ctx` の型は変えません。サイト全体で [レスポンスのエンベロープ](/ja/web/envelope) を開いているとき、ドキュメントページはエンベロープを飛ばします。
 
-## シナリオ別の選び方
+## いまやりたいことで選ぶ
 
-| いまやっていること | 優先候補 | 理由 |
+| いま何をしているか | 優先して選ぶ | 理由 |
 | --- | --- | --- |
-| ローカル / 社内で開いてすぐ API を叩く | Swagger または Scalar | ページ内から実リクエスト可能。Try it out に慣れたチームなら Swagger、より新しい UI なら Scalar |
-| 連携先に「説明書」URL を渡す | Redoc | 長文・schema の折りたたみが見やすい。ページ内試行は期待しない |
-| 外向け PDF / 週報添付の API 説明 | Redoc | 印刷・スクロール閲覧向き |
-| 新人オンボーディング：先に読んでから試す | Scalar、または Redoc + Swagger を併存 | 1 ページで読んで試す；または「読む」と「叩く」を別 URL |
-| 既存プロジェクトで Swagger しか知らない同僚 | Swagger のまま | 学習コスト最小。見た目の差で作り直す必要はない |
-| 読者が複数（プロダクト + 開発） | **併存**し、`uriPrefix` を分ける | 同じ契約で複数 UI。下文参照 |
+| 手元 / 社内ネットワークで開いてすぐインターフェースを試す | Swagger または Scalar | ページ内で実リクエストを送れる。チームが Try it out に慣れていれば Swagger。もう少し新しい画面なら Scalar |
+| 連携先に説明書の URL を渡す | Redoc | 長文で、フィールドの折りたたみがすっきりする。相手はページ内で試せない |
+| 対外の印刷、またはスクロール閲覧の API 説明 | Redoc | 閲覧体験がよい |
+| 新人が先に読んでから試す | Scalar、または Redoc + Swagger の共存 | 1つのページで読んでから試す。または「読む」と「試す」を二つのリンクに分ける |
+| 既存プロジェクトの同僚が Swagger しか知らない | Swagger のまま | 見た目を替えるために作り直す必要はない |
+| プロダクトは読み、開発は試す | 共存し、接頭辞を分ける | 同じ契約を複数の UI に渡す |
 
-迷ったら：開発期は **Scalar** か **Swagger** のどちらか 1 つで十分。外向け説明には **Redoc** を足す。「3 択 1」に縛られない——契約のソースは 1 つだけ。
+迷ったら、開発中は **Scalar** か **Swagger** のどちらかを掛ければ仕事になります。対外の説明にはさらに **Redoc** を足します。三択必須ではありません——契約は1つです。スキャフォールドの既定は Scalar です。
 
-## 能力の境界（取り違えない）
+## まず1つを掛けて効果を見る
 
-**ページ内試行**＝ブラウザでパラメータ入力・認証付きで実サービス（またはゲートウェイ越し）へ叩く。Swagger と Scalar はあり、Redoc は**なし**。
+選んだら、対応する専用ページでインストールからブラウザを開くまで進めます。ここでは Scalar で最短経路を一度通し、「掛ければ開ける」ことを確認します。
+
+プロジェクト根で：
+
+```bash
+pnpm add @aomex/scalar-ui
+```
+
+プロジェクト根にすでに `openapi.json` があることを確認します（なければ先に `pnpm aomex openapi`）。`src/web.ts` を開きます：
 
 ```typescript
-// Redoc 只负责展示契约——联调请另开 Swagger / Scalar / Postman
+import { scalarUI } from '@aomex/scalar-ui';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  mount: [
+    scalarUI({ openapi: './openapi.json' }), // [!code highlight]
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
+```
+
+```bash
+pnpm start
+```
+
+ブラウザで [http://localhost:3000/scalar](http://localhost:3000/scalar) を開きます。インターフェース一覧が見えれば、契約はすでに UI に読まれています。それから [Scalar UI](/ja/openapi/scalar-ui) で接頭辞をランダムな文字列に変え、環境に合わせて `enable` を足します。
+
+Swagger または Redoc に替えるときは、パッケージを `@aomex/swagger-ui` / `@aomex/redoc-ui` にし、`/swagger` または `/redoc` を開きます。完全な手順は各専用ページに従ってください。
+
+## 試すことと読むことは同じではない
+
+**ページ内で試す**とは、ブラウザでパラメータを埋め、認証を付け、実（またはゲートウェイの後ろの）サービスへ打つことです。Swagger と Scalar にはあり、Redoc には**ありません**。
+
+```typescript
 mount: [
-  redocUI({ openapi: './openapi.json', uriPrefix: '/redoc-…' }),
-  swaggerUI({ openapi: './openapi.json', uriPrefix: '/swagger-…' }),
+  redocUI({
+    openapi: './openapi.json',
+    uriPrefix: '/redoc-a1b2c3d4e5f60718',
+  }),
+  swaggerUI({
+    openapi: './openapi.json',
+    uriPrefix: '/swagger-7c3e9a1f02b48d6e',
+  }),
   routers('./src/routers'),
 ],
 ```
 
 ::: warning
-QA や連携先に Redoc を「Try it out できる Swagger」と思わせない。リンクを間違えると読むだけで叩けず、壊れていると誤解される。
+QA や連携先に、Redoc を Try it out できる Swagger だと思わせないでください。リンクを間違えると、相手は読めるだけで試せず、インターフェースが壊れたと誤解します。
 :::
 
-その他の境界：
+ほかに間違えやすいこと：
 
-- ドキュメント UI は**認可の代わりにならない**。パブリック公開は API の地図を渡すのと同じ（試行できる UI は試行入口も渡す）。
-- デフォルトの `/swagger`、`/redoc`、`/scalar` は当たりやすい——`uriPrefix` には**ランダムな文字列**を入れ、`enable` / 社内網 / ゲートウェイと組み合わせる。細則は各 UI 専用ページ。
-- 動的 `openapi: () => generateOpenapi(...)` では本番と同じ `app` を渡す。そうしないと security / envelope が実環境とずれる。
+- ドキュメント UI は認証の仕組み**ではありません**。公開網に出すと API の地図を渡すのと同じで、試せる UI は試す入口も渡します。
+- 既定の `/swagger`、`/redoc`、`/scalar` は推測しやすいです。`uriPrefix` にはランダムな文字列を付け、`enable`、社内ネットワーク、またはゲートウェイと組み合わせるのがおすすめです。詳細は各 UI の専用ページを見てください。
+- 動的な `openapi: () => { return generateOpenapi(...) }` は、本番と一致する `app` を渡さなければなりません。認証とエンベロープが実環境と食い違わないためです。
 
-## 同一サイトでの併存
+## 同じサイトで共存する
 
-3 つ（または任意の 2 つ）を同じ `WebApp` に載せられる。**接頭辞は必ず分ける**。契約ファイルは共有可能：
+3つ（または任意の2つ）は同じ `WebApp` に掛けられます。**接頭辞は必ず分け**、契約は一つのファイルを共有できます。
+
+必要なパッケージを先に入れ、それから `src/web.ts` の `mount` を変えます：
 
 ```typescript
 import { swaggerUI } from '@aomex/swagger-ui';
@@ -82,37 +136,34 @@ mount: [ // [!code focus:13]
 ],
 ```
 
-本番を社内だけに開く、IP / token で切る場合、3 つの `enable` は同じ判定に揃える（コピーまたは関数化）と、どれか1つだけ開きっぱなしを防げる。
+`pnpm start` のあと、三つの接頭辞をそれぞれ開きます。三ページとも同じ一群のインターフェースを出せるはずです。二つのプラグインを同じ `uriPrefix` にすると、あとから掛けたほうがルートを奪います。
 
-## 「契約生成」との組み合わせ
+本番で社内ネットワークだけに開く、または IP / token で切り替えるときは、3つの `enable` を同じ判断にできます（コピーするか関数に抜き出す）。どれか1つを閉じ忘れるのを防ぐためです。
 
-| 契約の出どころ | UI の読み方 |
+## 契約はどこから来るか
+
+| 契約の出所 | UI はどう読むのが向くか |
 | --- | --- |
-| CI の `pnpm aomex openapi` でファイル出力 | 3 つとも `openapi: './openapi.json'`（または yaml）——ルート変更後は再出力 |
-| 実行時 `generateOpenapi` | `openapi: () => generateOpenapi({ routers, app })`——ファイル不要、同じ `app` に注意 |
-| 連携先向け静的サイトだけ | 多くは Redoc + 出力済みファイル；試行入口は社内 |
+| CI が `pnpm aomex openapi` を実行して書き出す | 3つとも `openapi: './openapi.json'`（または yaml）。ルートを変えたらもう一度書き出す |
+| 実行時の `generateOpenapi` | `openapi: () => { return generateOpenapi({ routers, app, docs }); }`。ファイルを省ける。同じ `app` を渡す必要がある |
+| 連携先に静的サイトだけ渡す | たいてい Redoc + 書き出しファイルで足りる。試す入口は社内ネットワークに置く |
 
-ドキュメントサイトがオンラインで全ルートを毎回スキャンすると CPU を食う。本番の外向けページは多く **ファイル読み込み + UI**。開発期は動的生成の方が楽。出力の手順は [生成OpenAPI](/ja/openapi/)。
+ドキュメントサイトを開くたびにサイト全体のルートを走査すると CPU を食います。本番の対外ページは**書き出し + UI がファイルを読む**ことが多く、開発中は動的生成のほうが手間が少ないです。完全な書き出し手順は [OpenAPI を生成](/ja/openapi/) を見てください。
 
-## 選定クイックリファレンス
+## 選んだあと
 
-| 質問 | 答え |
+| 問い | 答え |
 | --- | --- |
-| 1 つだけ、試行が欲しい | Scalar または Swagger |
-| 1 つだけ、見やすい説明書 | Redoc |
-| プロダクトが読み、開発が叩く | Redoc +（Swagger または Scalar） |
-| チームが Swagger のブックマーク / 録画前提 | いきなり換えず Redoc / Scalar を追加 |
-| パブリックスキャンが心配 | ランダム `uriPrefix` + `enable`、3 つ同様 |
+| 一つだけで、試せること | Scalar または Swagger |
+| 一つだけで、見やすい説明書 | Redoc |
+| プロダクトは読み、開発は試す | Redoc +（Swagger または Scalar） |
+| チームにすでに Swagger のブックマークや録画がある | 先に替えず、Redoc / Scalar を足せばよい |
+| 公開網で走査されるのが心配 | ランダムな `uriPrefix` + `enable`。3つとも同じ扱い |
 
-導入後の設定、本番の `enable`、ランダム接頭辞の例：
+入れたあとの設定、本番の `enable`、ランダム接頭辞の例：
 
 - [Swagger UI](/ja/openapi/swagger-ui)
 - [Redoc UI](/ja/openapi/redoc-ui)
 - [Scalar UI](/ja/openapi/scalar-ui)
 
-## 関連
-
-- [OpenAPI を生成](/ja/openapi/)
-- [タグ](/ja/openapi/tags)
-- [Markdown 記述](/ja/openapi/markdown)
-- [Swagger UI](/ja/openapi/swagger-ui) · [Redoc UI](/ja/openapi/redoc-ui) · [Scalar UI](/ja/openapi/scalar-ui)
+グループと長い説明は [Tags によるグループ分け](/ja/openapi/tags) · [Markdown 記述](/ja/openapi/markdown) を見てください。

@@ -4,28 +4,30 @@ outline: deep
 
 # rule.bigint()
 
-**大整数**（bigint）を検証：チェーン上の wei、Snowflake ID、安全整数超えのカウンタ。
+チェーン上の wei、Snowflake ID、`Number.MAX_SAFE_INTEGER` を超えるカウントには、JavaScript の `bigint` を使います。`rule.bigint()` が通ると bigint が得られます。HTTP JSON にネイティブな bigint はないので、クライアントはよく**文字列**の数字を送ります。既定では `string` と、安全範囲内の `number` を bigint に収めようとします。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+安全範囲内の普通の整数は [int](./int)。任意 / 既定値は [共通チェーン](../chain)。[リクエストボディ](/ja/web/body) に載せたあと、形式が違う、または範囲外なら、ふつう **422** です。
+
+bigint を JSON 応答に入れる前に `.toString()` します。さもないと `JSON.stringify` が失敗します。
+
+この断片を `src/schemas/ledger.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const ledgerSchema = schema({
-  amountWei: rule.bigint().min(0n), // [!code highlight]
+export const ledgerBody = schema({
+  amountWei: rule.bigint().min(0n),
 });
-// body: { amountWei: '9007199254740992' } → 9007199254740992n
 ```
 
-- 成功後の型推論は bigint。
-- HTTP JSON にネイティブ bigint はなく、body では**文字列**数字が多い；非 strict なら変換を試す。
-- レスポンスシリアライズ前に .toString() かカスタム replacer。
+- `{ amountWei: '9007199254740992' }` → `9007199254740992n`
+- `{ amountWei: '-1' }` または `'1.5'` → 422
 
-bigint をそのまま JSON.stringify しない——クライアントが壊れる。
+`min` / `max` の引数は bigint リテラルである必要があり、`0n` と書きます。数値の `0` にはしません。
 
-### min(value: bigint, inclusive?: boolean)
+## min(value: bigint, inclusive?: boolean)
 
-**いつ使うか：** 最小チャージ、カーソルが前ページ ID より大きい（inclusive: false は厳密に大きい）。
+最小値を制限します。第二引数の既定は `true` です。`false` は厳密に大きいことを意味します。最低入金額、カーソルが前ページの ID より大きい必要がある、といったときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -34,9 +36,11 @@ rule.bigint().min(100n);
 rule.bigint().min(100n, false);
 ```
 
-### max(value: bigint, inclusive?: boolean)
+`min(100n)` では `100n` が通り、`min(100n, false)` では `100n` → 422。
 
-**いつ使うか：** 単筆上限、クォータ上限。
+## max(value: bigint, inclusive?: boolean)
+
+最大値を制限します。第二引数の既定は `true` です。一件あたりの上限、クォータの上限に使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,14 +48,16 @@ import { rule } from '@aomex/common';
 rule.bigint().min(0n).max(10_000_000_000_000_000_000n);
 ```
 
-### strict(is?: boolean)
+上限を超えると 422 です。
 
-**いつ使うか：** 本物の bigint のみ受け付け、'1e3' などの文字列端を塞ぐ。
+## strict(is?: boolean)
+
+開くと、`string` / `number` を bigint へ変換せず、本物の bigint だけを受けます。内部ですでに bigint を渡しているときに開けます。対外 HTTP はふつう既定のままにします。さもないと body の文字列数字が 422 になります。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.bigint().strict();'123' → 失败
+rule.bigint().strict();
 ```
 
-共通チェーンは [共通チェーン](../chain)；[int](./int)、[decimal](./decimal)、[hash](./hash)。
+本物の `123n` は通り、`'123'` → 422。

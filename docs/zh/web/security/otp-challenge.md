@@ -4,17 +4,31 @@ outline: deep
 
 # 一次性验证码挑战
 
-注册、找回密码、换绑手机这类流程要发短信 / 邮件验证码：先登记挑战，再签发明文码发出去，最后校验并消费。`@aomex/otp-challenge` 只管**挑战态**（缓存里的登记、冷却、错误次数、HMAC），**不负责**发信——邮件 / 短信由你自己接。
+注册、找回密码、换绑手机时，你通常要发一条短信或邮件验证码：先在服务端登记这次挑战，再生成验证码发出去，最后让用户填回来核对。核对成功后，这条验证码就不能再用。
+
+`@aomex/otp-challenge` 只管挑战状态：登记、冷却、错误次数、以及缓存里保存的校验材料。它不负责发信——邮件和短信通道由你自己接。数据落在共享的 [`Caching`](/zh/core/cache) 上。缓存里不存验证码明文，只存用服务器密钥算出来的校验值；明文验证码只在签发成功时返回一次，给你拿去发信。
+
+组合根里还没有 `cache` 时，先按 [缓存](/zh/core/cache) 建好。生产多用 Redis，这样多台机器共享冷却和「一条验证码只能用一次」。准备一个服务器侧密钥，下文叫 **pepper**。放到环境变量里，例如 `.env` 的 `OTP_PEPPER`。不要写进仓库，也不要用 `123456` 这种好猜的值。客户端 IP 来自 `ctx.request.ip`，先配好 [proxyIP](/zh/web/#proxyip)。时长可写 `'10 minutes'`、`'90s'` 或毫秒数，见 [缓存：时长 DurationInput](/zh/core/cache#时长-durationinput)。HTTP 服务还没跑起来时，先看 [Web 应用入口](/zh/web/)。
+
+## 装包
+
+在项目根目录执行：
 
 ```bash
 pnpm add @aomex/otp-challenge
 ```
 
-依赖一份共享的 [`Caching`](/zh/core/cache)（生产多用 Redis），以及服务器侧的 **pepper**（HMAC 密钥）：缓存里只存码的哈希，明文码只在 `issue` 成功时返回一次。
+若还没有缓存包：
 
-## 组合根建一份实例
+```bash
+pnpm add @aomex/cache
+```
 
-在服务层（或 `src/services`）创建一次，全站共用。先能跑的最小配置只要 **`store` + `pepper`**；其余选项有默认值，下面一节再逐项配。
+## 在服务层建一份实例
+
+在 `src/services/otp.service.ts` 创建一次，全站共用。最小配置只要 **`store` + `pepper`**。其余选项有默认值，后面再逐项改。
+
+`payload` 必须带 `action` 字段，用来区分「注册」还是「重置密码」。校验成功后，你会按传入的 `action` 拿到收窄后的类型。
 
 ```typescript
 // src/services/otp.service.ts
@@ -22,26 +36,27 @@ import { OtpChallenge } from '@aomex/otp-challenge';
 import { cache } from '@/services/cache.service';
 
 type OtpPayload =
-  { action: 'register' } | { action: 'reset-password'; userId: number };
+  | { action: 'register' }
+  | { action: 'reset-password'; userId: number };
 
-// [!code focus:4]
-export const otp = new OtpChallenge<OtpPayload>({
+export const otp = new OtpChallenge<OtpPayload>({ // [!code focus:4]
   store: cache,
   pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-`payload` 必须以 `action` 字段区分场景；`verify` 时按传入的 `expected.action` 收窄类型。
+本地启动前，确认进程能读到 `OTP_PEPPER`。脚手架常用 `--env-file-if-exists=.env`；若你直接跑 Node，先在当前 shell 里导出该变量。pepper 为空或纯空白时，创建实例会抛错，应用起不来。
 
-## 三步：create → issue → verify
+默认：挑战存活 **10 分钟**，同一邮箱 / 手机号两次发码至少间隔 **90 秒**，单次挑战最多填错 **5** 次，验证码 **6** 位数字。
 
-1. **`create`**：登记挑战（此时还没有可用码，`status: 'pending'`），得到 `challengeId`
-2. **`issue`**：占住该 destination 的冷却，生成数字码并写入哈希；成功才返回明文 `code`（只此刻有）
-3. **`verify`**：比对码与 `expected`，成功则消费挑战（键删除）
+## 三步走通：create → issue → verify
 
-发注册码：
+`create` 登记挑战。这时还没有可用验证码，得到 `challengeId`。`issue` 为这个投递目标占住冷却，生成数字码。成功才返回明文 `code`（只在这一次拿得到）。`verify` 核对验证码和场景。成功后这条挑战被消费掉，不能再用第二次。
+
+先做「发送注册验证码」。新建 `src/routers/auth.router.ts`。`sendMail` 换成你自己的发信函数：
 
 ```typescript
+// src/routers/auth.router.ts
 import { body, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { otp } from '@/services/otp.service';
@@ -56,26 +71,27 @@ router.post('/auth/register/send-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:18]
-    const { challengeId } = await otp.create({
-      destination: ctx.body.email,
+    const email = ctx.body.email.trim().toLowerCase();
+    const { challengeId } = await otp.create({ // [!code focus:16]
+      destination: email,
       ip: ctx.request.ip,
       payload: { action: 'register' },
     });
 
     const issued = await otp.issue(challengeId);
     if (!issued.ok) {
-      // cooling_down / challenge_not_found：对外统一「稍后重试」，倒计时用 issued.cooldown
-      ctx.throw(429, { code: 'OTP_COOLDOWN', message: '请稍后再试' });
+      // cooling_down / challenge_not_found：对外统一「稍后重试」
+      // 倒计时用 issued.cooldown（毫秒）
+      return ctx.throw(429, { code: 'OTP_COOLDOWN', message: '请稍后再试' });
     }
 
-    await sendMail(ctx.body.email, issued.code); // 明文码勿写进日志
+    await sendMail(email, issued.code); // 明文验证码不要写进日志
     ctx.send({ challengeId, cooldown: issued.cooldown });
   },
 });
 ```
 
-校验：
+再做「提交验证码」：
 
 ```typescript
 router.post('/auth/register/verify-code', {
@@ -86,8 +102,7 @@ router.post('/auth/register/verify-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:12]
-    const result = await otp.verify(ctx.body.challengeId, {
+    const result = await otp.verify(ctx.body.challengeId, { // [!code focus:16]
       code: ctx.body.code,
       expected: {
         action: 'register',
@@ -96,24 +111,90 @@ router.post('/auth/register/verify-code', {
     });
 
     if (!result.ok) {
-      // reason 供日志 / 分支；对外别枚举，防探测
-      ctx.throw(400, { code: 'OTP_INVALID', message: '验证码无效' });
+      // reason 留给日志和分支；对外不要逐条返回，避免被试探
+      return ctx.throw(400, { code: 'OTP_INVALID', message: '验证码无效' });
     }
 
-    // result.payload.action 已收窄为 'register'
+    // 这时 result.payload.action 的类型已是 'register'
     await registerUser(result.destination);
     ctx.send({ ok: true });
   },
 });
 ```
 
-无浏览器 IP 的场景（队列、CLI）在 `create` 时显式传 `ip: null`；那时 `verify` 的 `expected` **不要**带 `ip`，否则会 `ip_mismatch`。
+把 `registerUser` 换成你的注册逻辑。本地若还没接邮件，可以暂时把验证码打到仅自己能看的开发日志里，不要把明文码返回给浏览器。
 
-`verify` 第二个参数：`code` 是用户输入的明文码（字符串）；`expected.action` 必填；`expected.destination` / `expected.ip` 可选——传了须与 `create` 登记一致（destination 同一套规范化）。省略 destination 时跳过比对，成功结果里仍有 `result.destination`。
+建议这样验收：
 
-## 不想发信时的假成功：touchCooldown
+1. `POST /auth/register/send-code` 成功时，JSON 里有 `challengeId` 和 `cooldown`（默认大约 `90000` 毫秒）
+2. 90 秒内对同一邮箱再发一次，应 **429**
+3. 用错误验证码提交，应 **400**
+4. 用正确验证码提交，应成功；同一 `challengeId` 再提交一次，应失败（已经用过）
+5. 超过默认 10 分钟再提交，也应失败
 
-风控判定「今天额度用完」或测试环境跳过真实短信时，仍应对该 destination 写入冷却，避免被刷。用 **`touchCooldown`**：与 `issue` 一样用 `setIfNotExists` 占冷却，**不会**签发码，也不会把失败次数清掉。已在冷却中则保持原剩余时间，不会被反复调用续期。
+`issue` 失败时：`reason` 为 `'cooling_down'` 表示还在冷却；`'challenge_not_found'` 表示挑战不存在或已过期。两种失败都带 `cooldown` 毫秒数，方便前端做倒计时。
+
+没有浏览器 IP 的场景（队列、命令行）在 `create` 时显式传 `ip: null`。这时 `verify` 的 `expected` 不要带 `ip`，否则会失败。
+
+`verify` 的第二个参数：
+
+| 字段 | 必填 | 做什么 |
+| --- | --- | --- |
+| `code` | 是 | 用户输入的明文验证码，用字符串 |
+| `expected.action` | 是 | 必须和 `create` 时 `payload.action` 一致 |
+| `expected.destination` | 否 | 传入时必须和登记的投递目标一致（同一套规范化） |
+| `expected.ip` | 否 | 登记了 IP 时必须传入相同值；漏传也失败 |
+
+省略 `destination` 时不做投递目标比对，但成功结果里仍有 `result.destination`。
+
+## view
+
+只读查看某条挑战。不签发、不校验、不消费。返回值不含验证码，也不含缓存里的校验材料。挑战不存在或已过期时返回 `null`。
+
+```typescript
+router.get('/auth/otp/:challengeId', {
+  action: async (ctx) => {
+    const view = await otp.view(ctx.params.challengeId); // [!code highlight]
+    if (!view) {
+      return ctx.throw(404, '挑战不存在或已过期');
+    }
+    ctx.send({
+      status: view.status,
+      destination: view.destination,
+      action: view.payload.action,
+    });
+  },
+});
+```
+
+`status` 为 `'pending'` 表示已经 `create`、还没成功 `issue`；`'issued'` 表示已经签发过可用验证码。生产环境不要把这个只读接口公开给匿名用户，否则别人可以拿 `challengeId` 探测投递目标。排障时也可以在服务端直接调 `view`，不必做成公开路由。
+
+## isCoolingDown 与 cooldownRemaining
+
+查询某个投递目标是否还在发码冷却中，以及还剩多少毫秒。未在冷却中时，剩余时间为 `0`。
+
+```typescript
+const cooling = await otp.isCoolingDown(email);
+const remainMs = await otp.cooldownRemaining(email);
+ctx.send({ cooling, remainMs });
+```
+
+发码成功后立刻查询，`cooling` 应为 `true`，`remainMs` 应接近 `otp.cooldown`。
+
+## cooldown 与 ttl
+
+实例上的 `otp.cooldown`、`otp.ttl` 是解析后的毫秒数。你传入 `'90s'` 时，这里读到的是 `90000`。假发送、前端倒计时可以直接用这两个数字。
+
+```typescript
+ctx.send({
+  cooldown: otp.cooldown,
+  ttl: otp.ttl,
+});
+```
+
+## touchCooldown
+
+不签发验证码，只给这个投递目标写入冷却。风控判定「今天不能再发」、或测试环境跳过真实短信时使用，避免接口被刷。已经在冷却中再调用，不会把冷却时间重新加长，只返回当前剩余毫秒。
 
 ```typescript
 if (skipSend) {
@@ -123,55 +204,49 @@ if (skipSend) {
 }
 ```
 
-查询冷却：`isCoolingDown(destination)` / `cooldownRemaining(destination)`；实例上的 `otp.cooldown` / `otp.ttl` 是默认毫秒值，方便假成功响应对齐倒计时。
+假成功路径如果既不 `issue` 也不 `touchCooldown`，攻击者可以不停打发送接口。`touchCooldown` 不会清掉已有的填错次数。
 
-`view(challengeId)` 只读挑战视图（不含哈希；不存在或已过期为 `null`）——不签发、不校验、不消费。`delete(challengeId)` 删挑战与失败计数，**不**动 destination 冷却。
+## delete
 
-## 构造参数：逐项怎么配
-
-### store（必填）
-
-**是干什么的：** 挑战、失败次数、destination 冷却都落在这份 [`Caching`](/zh/core/cache) 上。多进程 / 多副本必须共享同一套后端（常见 Redis），否则冷却与「一码一用」只在本机生效。
-
-**怎么写：** 组合根先 `new Caching(adapter)`，再传给 `store`——和 Session / Abuse 用**同一实例**，别另起一份 memory。
+删掉这条挑战和它的填错计数。不会解除该投递目标的冷却。用户取消流程、或你确认这条挑战作废时调用。
 
 ```typescript
-import { Caching } from '@aomex/cache';
-import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
-import { OtpChallenge } from '@aomex/otp-challenge';
-
-const cache = new Caching(new CacheRedisAdapter({/* … */}));
-
-export const otp = new OtpChallenge({
-  store: cache, // [!code highlight]
-  pepper: process.env['OTP_PEPPER']!,
-});
+await otp.delete(challengeId);
+const view = await otp.view(challengeId);
+// view 应为 null；同一邮箱若刚发过码，仍可能处于冷却中
 ```
 
-本地单测可用 memory；生产漏换成 Redis、却按「全集群冷却」预期排障，会以为限流坏了。
+## store
 
-### pepper（必填）
-
-**是干什么的：** 服务器侧 HMAC 密钥。缓存里存的是码的哈希，不是明文。即便 Redis 泄露，只要 pepper 没丢，攻击者也很难离线穷举短验证码。
-
-**怎么写：** 从环境变量或密钥管理注入（`process.env` 用下标）。空串 / 纯空白会在构造时抛错。`issue` **始终**用当前 `pepper` 写新哈希。
+挑战、填错次数、发码冷却都存在这份 [`Caching`](/zh/core/cache) 上。传入组合根那份 `cache`。多进程必须共享同一后端，否则 A 机器发的码 B 机器验不过，冷却也只在本机生效。
 
 ```typescript
 export const otp = new OtpChallenge({
   store: cache,
-  pepper: process.env['OTP_PEPPER']!, // [!code highlight]
+  pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-::: warning
-禁止把 pepper 写死在仓库或用可猜的弱值。轮换时不要直接改掉唯一一把钥而不配 `previousPeppers`，否则过渡期内已发出、尚未验证的码会全部验不过。
-:::
+本地单测可以用 memory。生产仍用 memory、却按「全集群冷却」去排障，会以为限流坏了。
 
-### previousPeppers
+## pepper
 
-**是干什么的：** pepper 轮换时的**过渡期旧钥列表**。仅 `verify` 会按「当前 pepper → 旧钥」顺序尝试；`issue` 仍只写当前钥。条目不能为空或纯空白；与当前 `pepper` 相同的项会被忽略。比对会跑完全部钥再返回，降低「第几把钥命中」的计时差异。
+服务器侧密钥。缓存泄露但 pepper 没泄露时，攻击者很难离线穷举短验证码。从环境变量或密钥管理注入。`issue` 始终用当前这把 pepper 写入新的校验值。
 
-**什么时候用：** 你更换了 `OTP_PEPPER`，但线上还有未过期挑战是用旧钥签发的。过渡期结束后可从列表拿掉旧钥。
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+});
+```
+
+不要把 pepper 写死在仓库里。轮换密钥时，不要只改这一把、却不配下面的 `previousPeppers`，否则已经发出、用户还没填的验证码会全部失败。
+
+## previousPeppers
+
+轮换 pepper 时的旧密钥列表。只有 `verify` 会按「当前 pepper → 旧钥」去试；`issue` 仍然只用当前钥。不传时，只能用当前 pepper 校验。
+
+你已经更换了 `OTP_PEPPER`，但线上还有未过期、用旧钥签发的挑战时，把旧钥放进列表。过渡期结束后，从列表里拿掉。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -181,13 +256,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-不配则只有当前钥能验过——密钥一换，旧挑战立刻全部失败。
+列表里的每一项都不能是空串或纯空白。与当前 `pepper` 相同的项会被忽略。不配旧钥就直接换新钥，旧挑战会立刻全部验不过。
 
-### ttl
+## ttl
 
-**是干什么的：** 挑战在缓存里能活多久（登记后到自动消失）。默认 **`10 minutes`**，可写毫秒或 `'10m'` / `'15 minutes'` 这类 [`DurationInput`](/zh/core/cache#时长-durationinput)。必须大于 0，否则构造抛错。
+挑战在缓存里能活多久。到期后 `view` 为 `null`，`verify` 失败。默认 `'10 minutes'`（实例上的 `otp.ttl` 为 `600000`）。必须是正数时长。
 
-**什么时候改：** 短信延迟大、用户填码慢 → 略加大（如 `'15 minutes'`）；安全要求更紧、码应尽快作废 → 略减小。实例上的 `otp.ttl` 是解析后的毫秒数。
+短信延迟大、用户填码慢，可略加大到 `'15 minutes'`；希望验证码尽快作废，可略减小。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -197,13 +272,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-单次 `create` 还可以传自己的 `ttl`，只影响这一次挑战，见下文 [create 入参](#create-入参)。
+单次 `create` 还可以传入自己的 `ttl`，只影响这一条挑战，见后文。
 
-### cooldown
+## cooldown
 
-**是干什么的：** 同一 `destination`（邮箱 / 手机号）两次**发码**之间的最短间隔。`issue` 与 `touchCooldown` 都用 `setIfNotExists` 占冷却键——**占住后不可续期**，已在冷却中再调只会读到剩余时间。默认 **`90s`**，必须大于 0。
+同一个投递目标两次发码之间的最短间隔。`issue` 和 `touchCooldown` 都会占用这段冷却，占住之后不能靠再次调用续期。默认 `'90s'`（`otp.cooldown` 为 `90000`）。必须是正数时长。
 
-**什么时候改：** 运营商限流严、怕刷信 → 加大（如 `'2 minutes'`）；产品要「60 秒可重发」→ 写成 `'60s'`，并与前端倒计时用 `issued.cooldown` / `otp.cooldown` 对齐。
+运营商限流严、怕刷信，可加大到 `'2 minutes'`；产品要求 60 秒可重发，写成 `'60s'`，并让前端倒计时跟 `issued.cooldown` 对齐。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -213,13 +288,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-冷却按 destination 计，**不是**按 `challengeId`。用户狂点「重新发送」会拿到 `cooling_down`；假发送路径务必走 `touchCooldown`，否则额度耗尽时仍可能被刷真实短信通道。
+冷却按投递目标计算。用户连点「重新发送」会得到冷却失败。
 
-### maxAttempts
+## maxAttempts
 
-**是干什么的：** **单次挑战**允许的错误校验次数上限（按 `challengeId` 计数，不是按 destination）。默认 **`5`**，须为正整数。占座在哈希比对**之前**完成：超额请求直接 `too_many_attempts`，不再耗比对算力。成功 `issue` 会清掉该挑战的失败计数（便于冷却结束后重签）。
+这一条挑战允许填错多少次。按 `challengeId` 计数。默认 `5`，必须是正整数。
 
-**什么时候改：** 6 位码暴力空间仍不小，默认 5 通常够用；若 `codeLength` 降到 4，应**收紧**次数或配合更短 `ttl`。
+6 位码配 5 次通常够用。若把位数降到 4，应同时收紧次数，或缩短 `ttl`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -230,11 +305,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-次数用尽后该挑战再验只会 `too_many_attempts`；用户要重来须重新 `create` + `issue`（并受 cooldown 约束）。别把 maxAttempts 理解成「每个手机号每天总共几次」——日额度要你自己在业务层做。
+次数用尽后，再提交只会失败。用户要重来，需要重新 `create` + `issue`，并且仍受冷却限制。成功的 `issue` 会清掉该挑战上已有的填错次数，方便冷却结束后重发。不要把 `maxAttempts` 理解成「每个手机号每天总共几次」——日额度请用 [时段业务额度](/zh/web/security/quota)。
 
-### codeLength
+## codeLength
 
-**是干什么的：** 数字验证码位数。默认 **`6`**，允许范围 **4～12**（整数）。默认不带前导零（首位 1～9，均匀取自 `10^(n-1) … 10^n - 1`），避免 JSON / 数字校验把 `000042` 收成 `42`。若必须固定含前导零的 n 位串，再开下面的 `leadingZero`。
+数字验证码有几位。默认 `6`。允许范围是 **4～12** 的整数，超出范围创建时抛错。
+
+默认不带前导零（首位是 1～9），避免有人把验证码当数字处理时，把 `000042` 收成 `42`。若产品要求固定 n 位、允许前导零，再打开下面的 `leadingZero`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -244,11 +321,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-位数越短越要配更严的 `maxAttempts` / `cooldown` / `ttl`。超出 4～12 会在构造时抛错。
+位数越短，越要配合更严的 `maxAttempts`、`cooldown` 和 `ttl`。
 
-### leadingZero
+## leadingZero
 
-**是干什么的：** 是否允许前导零。默认 **`false`**：码恒为 n 位且首位非 0。设为 **`true`** 时均匀取自 `0 … 10^n - 1` 再左补零（如 `000042`）——路由上请用 `rule.string()` 收码，别用 number，也别 `Number(code)`。
+是否允许验证码以 `0` 开头。默认 `false`。这时 6 位码不会出现 `000042` 这种形态。
+
+设为 `true` 后，可能得到带前导零的码。路由上请用 `rule.string()` 接收，不要用 number，也不要 `Number(code)`。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -259,11 +338,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-多数短信 / 邮件场景保持默认即可；只有产品强制「始终显示 n 位、含前导零」时再打开。
+多数短信 / 邮件场景保持默认即可。
 
-### keyPrefix
+## keyPrefix
 
-**是干什么的：** 缓存键的前缀片段，默认 **`otp-challenge`**。内部会再拼 `challenge` / `attempts` / `cooldown` 等段。同一 `Caching` 上若跑多套互不相关的验证码业务（或担心与其它模块键冲突），换成自己的前缀。
+缓存里用来区分不同验证码业务的前缀。默认 `otp-challenge`。
+
+同一份 `Caching` 上要跑两套互不相关的验证码业务（例如登录验证码和支付验证码）时，各用各的前缀：
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -273,55 +354,62 @@ export const otp = new OtpChallenge({
 });
 ```
 
-改前缀等于换了一套键空间：旧前缀下未过期的挑战不会被新实例读到。上线改名要当迁移做，或等旧 TTL 自然掉光。
+改前缀等于换了一套数据：旧前缀下尚未过期的挑战，新实例读不到。上线改名要当迁移做，或等旧挑战自然过期。
 
 ## create 入参
 
-`create` 登记一条尚未签发的挑战（`pending`），返回 `{ challengeId }`。
+`create` 登记一条尚未签发的挑战，返回 `{ challengeId }`。
 
 ### destination
 
-投递目标（邮箱 / 手机号等），由**你**先规范化再传入（大小写、区号、去空格）。空串会抛错。冷却键按 destination 的哈希计——同一逻辑目标请始终传同一规范化字符串，否则冷却形同虚设。`verify` 时可再传 `expected.destination` 做二次确认；不一致则 `destination_mismatch`，省略则跳过比对。
+投递目标（邮箱、手机号等）。由你先规范化再传入：邮箱转小写、去掉空格，手机号统一区号。空串或纯空白会抛错。冷却按投递目标计算——同一个逻辑目标必须始终传同一串规范化结果，否则冷却形同虚设。
 
 ### payload
 
-业务载荷，**必须**带可判别的 `action`（建议用字面量联合）。`verify` 时传入 `expected.action`，成功结果里的 `payload` 会按该 action 收窄。别把密码等敏感字段塞进 payload——它会进缓存。
+业务载荷，必须带可判别的 `action`。不要把密码等敏感字段放进 payload，它会进入缓存。校验成功后，用 `result.payload` 取回你登记时写入的数据。
 
 ### ip
 
-客户端 IP 绑定。有浏览器请求时传 `ctx.request.ip`（先配好 [`proxyIP`](/zh/web/#proxyip)）；队列 / CLI 等无 IP 场景显式传 **`null`**。登记了 IP 后，`verify` 的 `expected.ip` 必须相同（漏传也失败）；登记为 `null` 时若仍传 `expected.ip` 会 `ip_mismatch`。
+有浏览器请求时传 `ctx.request.ip`。队列、命令行等没有 IP 的场景显式传 `null`。登记了 IP 之后，`verify` 必须带相同的 `expected.ip`。
 
-### ttl（可选，覆盖实例默认）
+### ttl
 
-只拉长 / 缩短**这一次**挑战的存活，不影响实例默认，也不影响 cooldown。
+可选。只改变这一条挑战的存活时间，不影响实例默认值，也不影响冷却。
 
 ```typescript
 const { challengeId } = await otp.create({
-  // [!code focus:8]
   destination: email,
   ip: ctx.request.ip,
   payload: { action: 'reset-password', userId },
-  ttl: '20 minutes', // 本次更久；省略则用构造时的 ttl
+  ttl: '20 minutes', // [!code highlight]
 });
 ```
 
-## verify 的 reason（对内用）
+省略 `ttl` 时，使用构造时的实例默认值。
 
-失败结果是 `{ ok: false, reason }`。**别把 reason 原样返回给终端用户**（反枚举时对外统一成验证失败即可）：
+## verify 失败原因（只给服务端看）
 
-| reason                                                     | 含义                                                                 |
-| ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| `challenge_not_found`                                      | 不存在、已过期，或成功后已被消费                                     |
-| `code_not_issued`                                          | 还在 `pending`（create 后尚未成功 issue；或只 touchCooldown 假成功） |
-| `invalid`                                                  | 码错，且尚未达 `maxAttempts`                                         |
-| `action_mismatch` / `destination_mismatch` / `ip_mismatch` | 与登记不一致                                                         |
-| `too_many_attempts`                                        | 错误次数已满（占座在哈希比对前完成，超额不再耗比对算力）             |
+失败时返回 `{ ok: false, reason }`。不要把 `reason` 原样返回给终端用户；对外统一成「验证码无效」即可。
 
-未签发前即使 action / IP 不对，也先返回 `code_not_issued`，避免用 reason 探测挑战内容。
+| reason | 含义 |
+| --- | --- |
+| `challenge_not_found` | 不存在、已过期，或成功后已被消费 |
+| `code_not_issued` | 还在等待签发：只 `create` 了，或只做了 `touchCooldown` 假成功 |
+| `invalid` | 验证码不对，且尚未达到 `maxAttempts` |
+| `action_mismatch` | 场景和登记时不一致 |
+| `destination_mismatch` | 传入了 `expected.destination`，但和登记不一致 |
+| `ip_mismatch` | IP 绑定未通过 |
+| `too_many_attempts` | 这条挑战的填错次数已满 |
 
-## 下一步
+挑战尚未签发时，即使 `action` 或 IP 不对，也会先返回 `code_not_issued`，避免别人靠不同的失败原因去探测挑战内容。
 
-- 共享缓存：[缓存](/zh/core/cache)（`setIfNotExists` / `setIfExists`）
-- 登录会话：[Session 策略](/zh/web/auth/auth-session-strategy)
-- 统一鉴权入口：[Auth](/zh/web/auth/)
-- 错误信封：[错误格式](/zh/web/errors)
+服务端日志可以记录 `reason`，方便你区分「用户填错」和「挑战过期」：
+
+```typescript
+if (!result.ok) {
+  logger.info({ reason: result.reason }, 'otp verify failed');
+  return ctx.throw(400, { code: 'OTP_INVALID', message: '验证码无效' });
+}
+```
+
+每天发送上限见 [时段业务额度](/zh/web/security/quota)。登录会话见 [Session 策略](/zh/web/auth/auth-session-strategy)。真实 IP 见 [proxyIP](/zh/web/#proxyip)。

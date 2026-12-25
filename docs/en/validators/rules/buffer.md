@@ -4,34 +4,37 @@ outline: deep
 
 # rule.buffer()
 
-Validates **Node.js `Buffer`**: signature hex, ciphertext, raw bytes in queue jobs (not casual JSON `Buffer` fields).
+Signature bytes, ciphertext, and raw queue-job data are often a `Buffer` in Node.js. After `rule.buffer()` passes you get a `Buffer`. By default only a real `Buffer` is accepted. Browsers and ordinary JSON bodies cannot send a Buffer, so public APIs almost always pair this with `parseFrom()` and accept a hex / base64 string first.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+If the value is not a Buffer and the encoding cannot be decoded, mounting on [Request body](/en/web/body) usually returns **422**. When you only need a generic `Uint8Array` and do not require a Node Buffer, use [uint8array](./uint8array). When you only check “does this look like hex” and do not convert to bytes, use [hash](./hash) or [string](./string). Optional fields and defaults are on [Common chains](../chain).
+
+Paste this into `src/schemas/attestation.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const attestationSchema = schema({
-  signature: rule.buffer().parseFrom('base64').required(), // [!code highlight]
+export const attestationBody = schema({
+  signature: rule.buffer().parseFrom('base64'),
 });
-// 'SGVsbG8=' → Buffer
 ```
 
-- By default only real `Buffer` instances; JSON strings are not auto-converted without `parseFrom`.
-- After `parseFrom('hex', 'base64')` the field still infers as `Buffer`.
-- Browser JSON bodies cannot carry `Buffer`—public APIs almost always use strings + `parseFrom`.
+- `{ signature: 'SGVsbG8=' }` → `Buffer` (contents are `Hello`)
+- Without `parseFrom`, the same string → 422
+- `{ signature: '!!!' }` → 422
 
-### parseFrom(...encodings: 'hex' | 'base64')
+## parseFrom(...encodings)
 
-**When to use:** REST JSON with hex signatures or base64 image bytes; you can list several encodings for the runtime to try.
+Try to restore a string into a `Buffer`. You can write `'hex'`, `'base64'`, or both; they are tried in the order you list. Use it when a REST JSON API sends a hex signature or base64 image bytes. Hex may include a `0x` prefix. Hex length must be even.
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.buffer().parseFrom('base64').required();
+rule.buffer().parseFrom('base64');
 rule.buffer().parseFrom('hex', 'base64');
 ```
 
-To accept hex-looking strings without producing a `Buffer`, use [string](./string) + `match` or fixed-length [hash](./hash). For a generic `Uint8Array` that is not limited to Node `Buffer`, use [uint8array](./uint8array).
+- With `parseFrom('hex')`, `'48656c6c6f'` or `'0x48656c6c6f'` → `Buffer`
+- Odd-length hex (for example `'abc'`) → 422
+- A value that is already a `Buffer` does not go through string decoding; it passes directly
 
-For shared chains see [Common chains](../chain); see also [uint8array](./uint8array), [file](./file), [hash](./hash), [string](./string).
+Nearby: [uint8array](./uint8array), [file](./file), [hash](./hash), [string](./string).

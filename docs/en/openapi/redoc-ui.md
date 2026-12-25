@@ -4,56 +4,132 @@ outline: deep
 
 # Redoc UI
 
-A **long-form friendly** API reference for product and partners: sidebar nav, collapsible schemas—calmer than Swagger. Redoc **cannot try requests in-page**—use [Swagger UI](/en/openapi/swagger-ui), [Scalar UI](/en/openapi/scalar-ui), or your own client. Multiple UIs can share one host; **do not reuse route prefixes**.
+[Redoc](https://redocly.com/docs/redoc) renders the OpenAPI contract as a long-form reference page: left nav, collapsible field notes, like an API handbook. It **cannot try calls on the page**. To send requests from the browser, use [Swagger UI](/en/openapi/swagger-ui), [Scalar UI](/en/openapi/scalar-ui), or your own client.
 
-Preview: [official demo](https://redocly.github.io/redoc/). Spec source: [Generate OpenAPI](/en/openapi/).
+To see the UI first, open the [official demo](https://redocly.github.io/redoc/). Where the contract comes from: [Generate OpenAPI](/en/openapi/). Several UIs can share a site; path prefixes must not repeat.
+
+After you hang `redocUI` in `src/web.ts`, open `/redoc` (or the prefix you set); the left side should show APIs grouped. If you do not yet have a startable project, go through [Quick start](/en/starting/installation) first. If you have not generated OpenAPI yet, finish [Generate OpenAPI](/en/openapi/) first. For dynamic generate, the Web entry must `export` `app`, and wrap `app.listen()` with `import.meta.main`.
+
+## Install Redoc
+
+Run from the **project root**:
 
 ```bash
 pnpm add @aomex/redoc-ui
 ```
 
-Mount `redocUI`; team opens `/redoc` (default) to read the same OpenAPI (JSON or YAML path).
+Dynamic generate also needs:
 
-## Distinct prefix alongside Swagger
+```bash
+pnpm add @aomex/openapi-generator
+```
+
+## Hang Redoc and read a written file
+
+Open `src/web.ts` and hang `redocUI` on `mount`. `openapi` can be a JSON or YAML path. Confirm that file is already at the project root.
 
 ```typescript
+// src/web.ts
+import { redocUI } from '@aomex/redoc-ui';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  mount: [
+    redocUI({ openapi: './openapi.json' }), // [!code highlight]
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
+```
+
+Start:
+
+```bash
+pnpm start
+```
+
+Open [http://localhost:3000/redoc](http://localhost:3000/redoc). You should see the Redoc page: API groups on the left, notes on the right. There is **no** Try it out on the page. Under the same prefix you can open [http://localhost:3000/redoc/openapi.json](http://localhost:3000/redoc/openapi.json) to check the spec.
+
+A wrong `openapi.yaml` path, or a build that did not copy the file into the run directory, means production cannot open it. When the contract is written to disk, run [Generate OpenAPI](/en/openapi/) again after route changes.
+
+## Generate the contract at runtime
+
+If you do not want to maintain a static file, write `openapi` as a function. `generateOpenapi` must pass the same `app` as production.
+
+```typescript
+// src/web.ts
 import { redocUI } from '@aomex/redoc-ui';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/web';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
 
-mount: [ // [!code focus:13]
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  mount: [ // [!code focus:13]
+    redocUI({
+      openapi: () => {
+        return generateOpenapi({
+          routers: './src/routers',
+          app,
+          docs: {
+            openapi: '3.2.1',
+            info: { title: 'My API', version: '1.0.0' },
+          },
+        });
+      },
+    }),
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
+```
+
+After `pnpm start`, open [http://localhost:3000/redoc](http://localhost:3000/redoc). If you forget to pass `app`, auth and envelope in the docs will not match the live app.
+
+`redocUI` is ordinary Web middleware; it does not change `ctx` types on business routes. If the site has [response envelope](/en/web/envelope) on, the docs page skips the envelope.
+
+## Share the site with Swagger, prefixes split
+
+When product reads Redoc and engineers try calls in Swagger, both can hang on the same app and read the same file:
+
+```typescript
+import { swaggerUI } from '@aomex/swagger-ui';
+import { redocUI } from '@aomex/redoc-ui';
+
+mount: [
+  swaggerUI({
+    openapi: './openapi.json',
+    uriPrefix: '/swagger-7c3e9a1f02b48d6e',
+  }),
   redocUI({
-    openapi: './openapi.yaml', // [!code highlight]
-    // Or like Swagger, a function:
-    // openapi: () => {
-    //   return generateOpenapi({
-    //     routers: './src/routers',
-    //     app,
-    //     docs: { openapi: '3.2.1' },
-    //   });
-    // },
+    openapi: './openapi.json',
+    uriPrefix: '/redoc-a1b2c3d4e5f60718', // [!code highlight]
   }),
   routers('./src/routers'),
 ],
 ```
 
-Alongside Swagger:
-
-```typescript
-mount: [
-  swaggerUI({ openapi: './openapi.json', uriPrefix: '/swagger' }),
-  redocUI({ openapi: './openapi.json', uriPrefix: '/redoc' }), // [!code highlight]
-  routers('./src/routers'),
-],
-```
+If the two prefixes are the same, the later plugin steals the route; the earlier page fails to open or shows the wrong content.
 
 ::: warning
-Redoc **cannot try requests in-page**—do not treat it as a Swagger replacement. When coexisting, separate `uriPrefix` values and prefer **random segments** (e.g. `/redoc-7c3e9a1f02b48d6e`) to reduce drive-by discovery—see [Swagger UI](/en/openapi/swagger-ui).
+Redoc cannot try calls on the page. If you send a Redoc link to a colleague who needs to debug, they can only read, not click to send a request, and may think the API is broken. Give a Swagger / Scalar URL for trying calls.
 :::
 
-Like Swagger: `redocUI` is Web middleware config; it does not change business route ctx types. `openapi` is a path or async Document function; function form uses the same `generateOpenapi` options as [Generate OpenAPI](/en/openapi/).
+## Change the docs URL
 
-Access control, `uriPrefix` (including random segments), `enable`, etc. follow the **same ideas** as Swagger / Scalar—see package types.
+The default prefix is `/redoc`. Prefer a path with a random string, to lower the chance of being scanned. A random string is not auth.
 
 ```typescript
 redocUI({
@@ -62,19 +138,40 @@ redocUI({
 });
 ```
 
-Hide docs in production: `enable` is a **function** (evaluated per GET); `false` falls through to business routes (not `enable: false`):
+After the change, open the new URL. Visiting `/redoc` still cannot open this docs page.
+
+## Whether to open the docs page
+
+`enable` is a function; every GET asks it. Return `false` and Redoc is not rendered. You cannot write `enable: false`.
+
+Turn the docs page off in production:
 
 ```typescript
 redocUI({
   openapi: './openapi.json',
   uriPrefix: '/redoc-7c3e9a1f02b48d6e',
-  enable: () => {
+  enable: () => { // [!code highlight]
     return process.env.NODE_ENV !== 'production';
   },
 });
 ```
 
-Favicon or extra `<head>` via `headTags` (same structure as [Scalar UI](/en/openapi/scalar-ui)):
+Gate per request:
+
+```typescript
+redocUI({
+  openapi: './openapi.json',
+  uriPrefix: '/redoc-7c3e9a1f02b48d6e',
+  enable: (ctx) => { // [!code highlight]
+    const ipOk = ctx!.request.ip === '127.0.0.1';
+    const tokenOk =
+      ctx!.request.headers['x-docs-token'] === process.env.DOCS_TOKEN;
+    return ipOk || tokenOk;
+  },
+});
+```
+
+## Add an icon to the docs page
 
 ```typescript
 redocUI({
@@ -92,10 +189,6 @@ redocUI({
 });
 ```
 
-Comparison: [Choose a doc UI](/en/openapi/choose-ui). Wrong static path or missing build artifact → 404; after route changes with on-disk spec, rerun [Generate OpenAPI](/en/openapi/).
+`selfClosing` defaults to `true`. The shape matches [Scalar UI](/en/openapi/scalar-ui).
 
-## Related
-
-- [Choose a doc UI](/en/openapi/choose-ui)
-- [Swagger UI](/en/openapi/swagger-ui) · [Scalar UI](/en/openapi/scalar-ui)
-- [Generate OpenAPI](/en/openapi/)
+How to pick, and the three-way comparison: [Choose a docs UI](/en/openapi/choose-ui).

@@ -4,28 +4,22 @@ outline: deep
 
 # 从 NestJS 迁移
 
-Nest 用 Module、Controller、Provider 和装饰器组织 HTTP。迁到 aomex 时可以按这张对照表想：
+[NestJS](https://docs.nestjs.com/) 用 Module、Controller、Provider 和装饰器组织 HTTP。迁到 aomex 时，可以按这张表想：
 
-| Nest                                | aomex                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `AppModule` + `NestFactory.create`  | `new WebApp({ … })` + `listen`                                                                         |
-| `@Controller` + `@Get` / `@Post`    | `src/routers/*.router.ts` 里的 `Router` + `action`                                                     |
-| `@Injectable` Provider              | `Service` + `combineServices`                                                                          |
+| Nest | aomex |
+| --- | --- |
+| `AppModule` + `NestFactory.create` | `new WebApp({ … })` + `listen` |
+| `@Controller` + `@Get` / `@Post` | `src/routers/*.router.ts` 里的 `Router` + `action` |
+| `@Injectable` Provider | `Service` + `combineServices` |
 | DTO（`*.dto.ts`）+ `ValidationPipe` | [`src/schemas/*.schema.ts`](/zh/validators/schema) + 路由 mount 上的 `query()` / `body()` / `params()` |
-| Guard / Interceptor / Filter        | `middleware.web`、`auth.authenticate`、`formatError`                                                   |
-| `@nestjs/swagger` 装饰器            | 验证器 + `response()` + [生成 OpenAPI](/zh/openapi/)                                                   |
+| Guard / Interceptor / Filter | 中间件、`auth.authenticate`、`formatError` |
+| `@nestjs/swagger` 装饰器 | 验证器 + `response()` + [生成 OpenAPI](/zh/openapi/) |
 
-不必为每个功能再建 `*.module.ts`。共性心智见 [迁移指南总览](/zh/migrate/)。若还没有 aomex 项目，先走 [快速安装](/zh/starting/installation)。
+不必为每个功能再新建 `*.module.ts`。整仓顺序见 [迁移指南总览](/zh/migrate/)。
 
-## 这一页带你做什么
+先按 [快速安装](/zh/starting/installation) 建好 aomex 项目，首页能看到 `Hello World`，Docker 保持运行。再打开原来的 Nest 项目，先锁定一个 Controller，例如 `UsersController`。脚手架已写好 `src/web.ts` 的必填项。迁 Controller 时先加路由文件，不要一上来重写整个入口。
 
-1. 去掉根 Module，用显式 `WebApp` 起服
-2. 把一个 Controller 收成一个 Router 文件
-3. 用 `combineServices` 替代构造器注入
-4. 把 DTO 收成 `*.schema.ts`，再挂到 `query()` / `body()`
-5. 对照 Guard、Interceptor、Exception Filter、Swagger
-
-## 应用入口
+## 去掉根 Module，用 WebApp 起服
 
 Nest：
 
@@ -43,16 +37,18 @@ async function bootstrap() {
 bootstrap();
 ```
 
-aomex 没有根 Module：直接创建应用，路由扫目录；「全局前缀」用各 `Router({ prefix })` 或统一加在 prefix 上：
+aomex 没有根 Module。直接创建应用，路由靠扫目录挂上。「全局前缀」改成各个 `Router({ prefix: '/api/...' })`。
+
+脚手架的 `src/web.ts` 通常已经挂了 `formatError`（统一错误 JSON）。下面是对照用的最小入口，日常不要用它覆盖脚手架文件：
 
 ```typescript
+// 仅作对照。日常请改脚手架生成的 src/web.ts。
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:8]
-  logger,
+  logger, // [!code focus:19]
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
   mount: [
@@ -75,30 +71,32 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Nest                                        | aomex                                                   |
-| ------------------------------------------- | ------------------------------------------------------- |
-| `useGlobalPipes`                            | 每条路由自己挂 `query`/`body`（或 Router 级公共 mount） |
-| `useGlobalFilters`                          | [formatError](/zh/web/errors) 放在 routers 外层         |
-| `useGlobalInterceptors` / `useGlobalGuards` | `WebApp.mount` 靠前的中间件 / 鉴权                      |
-| `ConfigModule`                              | [环境变量](/zh/core/env) + 普通配置模块                 |
-| 生命周期 `onModuleDestroy`                  | Service 的 `onDestroy` / `registerLifecycle`            |
+| Nest | aomex |
+| --- | --- |
+| `useGlobalPipes` | 每条路由自己挂 `query` / `body`（或写在 `Router({ mount })`） |
+| `useGlobalFilters` | [formatError](/zh/web/errors) 放在 routers 外侧 |
+| `useGlobalInterceptors` / `useGlobalGuards` | `WebApp` 的 `mount` 里靠前的中间件 / 鉴权 |
+| `ConfigModule` | [环境变量](/zh/core/env) + 普通配置模块 |
+| `onModuleDestroy` | Service 的释放钩子，或 `registerLifecycle` |
 
-完整必填项与关停见 [Web 应用入口](/zh/web/)。
+`pnpm start` 后首页仍是 `Hello World`。完整必填项与关停见 [Web 应用入口](/zh/web/)。
 
 ## 目录怎么对
 
-| Nest 常见                   | aomex 建议                                                   |
-| --------------------------- | ------------------------------------------------------------ |
-| `users/users.module.ts`     | 通常**不需要**对应文件                                       |
-| `users/users.controller.ts` | `src/routers/user.router.ts`                                 |
-| `users/users.service.ts`    | `src/services/user.service.ts`                               |
-| `users/dto/*.dto.ts`（DTO） | `src/schemas/*.schema.ts`（一对一收；仅用一次可内联 `rule`） |
-| `users/users.guard.ts`      | `src/middleware/` 或 `@aomex/auth` 策略                     |
-| `main.ts`                   | `src/web.ts`（及 `src/cli.ts`）                              |
+| Nest 常见 | aomex 建议 |
+| --- | --- |
+| `users/users.module.ts` | 通常不需要对应文件 |
+| `users/users.controller.ts` | `src/routers/user.router.ts` |
+| `users/users.service.ts` | `src/services/user.service.ts` |
+| `users/dto/*.dto.ts` | `src/schemas/*.schema.ts`（只用一次也可以把规则直接写在路由上） |
+| `users/users.guard.ts` | `src/middleware/` 或 `@aomex/auth` |
+| `main.ts` | `src/web.ts`（以及 `src/cli.ts`） |
 
-一个 Module 里多个 Controller，可以拆成多个 Router 文件，不必 1:1 保留 Module 边界。
+一个 Module 里有多个 Controller 时，可以拆成多个 Router 文件，不必保留原来的 Module 边界。
 
-## 路由：Controller → Router 文件
+## Controller 收成 Router 文件
+
+Nest：
 
 ```typescript
 @Controller('users')
@@ -120,7 +118,9 @@ export class UsersController {
 }
 ```
 
-按领域建文件，路径参数 / body 进 mount：
+aomex 必须 `ctx.send`。写成 `return data` 不会自动变成响应体。
+
+新建 `src/routers/user.router.ts`：
 
 ```typescript
 // src/routers/user.router.ts
@@ -129,8 +129,7 @@ import { body, params, query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-// [!code focus:10]
-router.get('/', {
+router.get('/', { // [!code focus:10]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -161,24 +160,37 @@ router.post('/', {
 });
 ```
 
-| Nest 装饰器                              | aomex                                                         |
-| ---------------------------------------- | ------------------------------------------------------------- |
-| `@Get` `@Post` `@Put` `@Patch` `@Delete` | `router.get` / `post` / …                                     |
-| `@Param('id')`                           | `params({ id: rule… })` → `ctx.params.id`                     |
-| `@Query()`                               | `query({ … })` → `ctx.query`                                  |
-| `@Body()`                                | `body({ … })` → `ctx.body`                                    |
-| `@Headers('x-tenant')`                   | 中间件读取 `ctx.request.headers` 并挂到 ctx，或校验层按需建模 |
-| `@HttpCode(201)`                         | `ctx.send(201, data)`                                         |
-| `@Redirect()`                            | `ctx.redirect`                                                |
-| `@Header()`                              | 响应头 API / 中间件（以类型提示为准）                         |
+自测：
 
-测试或特性开关时可 `routers([userRouter])` 只挂实例，不必扫目录。见 [接口路由](/zh/web/router)。
+```bash
+curl -i "http://localhost:3000/users?page=2"
+curl -i "http://localhost:3000/users?page=abc"
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/abc
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada","email":"ada@example.com"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a","email":"not-an-email"}'
+```
 
-::: warning
-Nest 里 `return value` 会成为响应体；aomex **必须** `ctx.send`。写成 `return data` 不会自动出站。
-:::
+你应分别看到带 `page: 2` 的列表、`page=abc` 的 422、`{"id":1}`、`/users/abc` 的 422、合法 POST 的 201，以及用户名或邮箱不合法时的 422。
 
-## DI：Provider → 服务层
+| Nest 装饰器 | aomex |
+| --- | --- |
+| `@Get` `@Post` `@Put` `@Patch` `@Delete` | `router.get` / `post` / … |
+| `@Param('id')` | `params({ id: rule… })`，然后读 `ctx.params.id` |
+| `@Query()` | `query({ … })`，然后读 `ctx.query` |
+| `@Body()` | `body({ … })`，然后读 `ctx.body` |
+| `@Headers('x-tenant')` | 在中间件里读 `ctx.request.headers`，再挂到 ctx |
+| `@HttpCode(201)` | `ctx.send(201, data)` |
+| `@Redirect()` | `ctx.redirect` |
+| `@Header()` | `ctx.response.setHeader`（以类型提示为准） |
+
+测试或特性开关时，可以 `routers([userRouter])` 只挂实例，不必扫目录。见 [接口路由](/zh/web/router)。
+
+## Provider 改成服务层
 
 Nest 靠构造器注入：
 
@@ -203,54 +215,76 @@ export class UsersController {
 }
 ```
 
-aomex **没有**请求级 DI 容器。做法是：
+aomex 没有按请求创建的依赖注入容器。做法是：业务类继承 `Service`，并 `export default class`；在 `src/services/index.ts` 用 `combineServices` 登记；路由里 `import { services } from '@/services'`，再 `await services.user.findAll()`。
 
-1. 业务类 `extends Service`，`export default class`
-2. `combineServices` 登记懒加载工厂
-3. 路由 / 中间件 `import { services } from '@/services'` 再 `await services.user.findAll()`
+Nest 的 `PrismaService` 不要放进 `combineServices`。若你创建项目时选了 Prisma，脚手架会生成模块级的 `export const prisma`，业务里直接：
 
-Nest 的 `PrismaService` **不要**塞进 `combineServices`。脚手架里是模块顶层 `export const prisma`，用 `registerLifecycle` 管连接；业务里直接 `import { prisma } from '@/services/prisma.service.js'`。见 [服务层](/zh/core/service) 的 `registerLifecycle`、[Prisma](/zh/orm/prisma)。
+```typescript
+import { prisma } from '@/services/prisma.service';
+```
+
+连接怎么打开、关停，见 [服务层](/zh/core/service) 和 [Prisma](/zh/orm/prisma)。
+
+为了你现在就能跑通，先写一个不连库的 Service。新建 `src/services/user.service.ts`：
 
 ```typescript
 // src/services/user.service.ts
 import { Service } from '@aomex/common';
-import { prisma } from '@/services/prisma.service.js';
 
 export default class UserService extends Service {
   async findAll() {
-    return prisma.user.findMany();
+    return [{ id: 1, name: 'Ada' }];
+  }
+
+  async findById(id: number) {
+    if (id === 1) {
+      return { id: 1, name: 'Ada' };
+    }
+    return null;
   }
 
   async create(input: { username: string; email: string }) {
-    return prisma.user.create({ data: input });
+    return { id: 2, ...input };
   }
 }
 ```
 
-```typescript
-// src/services/index.ts
-import { combineServices } from '@aomex/common';
+打开 `src/services/index.ts`，保留原有键，并加上：
 
-export const services = await combineServices({
-  // [!code focus:2]
-  user: () => import('@/services/user.service.js'),
-  // 不要写 prisma: () => import('…') —— Prisma 不进这只袋
-});
+```typescript
+user: () => import('./user.service.js'),
 ```
+
+再把路由改成走服务层。将 `src/routers/user.router.ts` 整文件换成：
 
 ```typescript
 // src/routers/user.router.ts
 import { rule } from '@aomex/common';
-import { body, Router } from '@aomex/web';
+import { body, params, query, Router } from '@aomex/web';
 import { services } from '@/services';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
+router.get('/', { // [!code focus:11]
+  mount: [
+    query({
+      page: rule.int().min(1).default(1),
+    }),
+  ],
   action: async (ctx) => {
-    // [!code focus:3]
     const items = await services.user.findAll();
-    ctx.send(items);
+    ctx.send({ page: ctx.query.page, items });
+  },
+});
+
+router.get('/:id', {
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    const user = await services.user.findById(ctx.params.id);
+    if (!user) {
+      return ctx.throw(404, '用户不存在');
+    }
+    ctx.send(user);
   },
 });
 
@@ -268,27 +302,35 @@ router.post('/', {
 });
 ```
 
-| Nest                                        | aomex                                                                                                      |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `constructor(private x: X)`（业务 Service） | `import { services }` + `await services.x`                                                                 |
-| `PrismaService` / 注入 `PrismaClient`       | `import { prisma } from '@/services/prisma.service.js'`（`registerLifecycle`，**不进** `combineServices`） |
-| 请求作用域 Provider                         | 一般不需要；要 requestId 等用中间件挂 ctx                                                                  |
-| `forwardRef` / 循环依赖                     | 拆模块或延迟 `await services.其他`；避免在 `onInit` 里互相死等                                             |
-| 测试时 `overrideProvider`                   | `combineServices` 里注入假工厂（见服务层文档）                                                             |
+再执行一遍上一节的 curl。`/users/99` 应是 404。`services.user` 的方法从外面调用时一律 `await`。
 
-工厂保持 `() => import('...')`；别写成 `async () => UserService` 却同步引用类——懒加载会失效。细节见 [服务层](/zh/core/service)。
+| Nest | aomex |
+| --- | --- |
+| `constructor(private x: X)` | `import { services }` + `await services.x` |
+| `PrismaService` / 注入 `PrismaClient` | `import { prisma } from '@/services/prisma.service'`，不进 `combineServices` |
+| 请求作用域 Provider | 一般不需要。requestId 这类字段用中间件挂到 ctx |
+| `forwardRef` / 循环依赖 | 拆开模块，或延迟到真正调用时再 `await services.其他` |
+| 测试时 `overrideProvider` | 见 [服务层](/zh/core/service) 的测试注入 |
 
-## Guard / Interceptor / 中间件 → mount
+正式代码里的工厂保持 `() => import('./user.service.js')`。不要写成已经把类加载进来的形式，否则按需加载会失效。
 
-| Nest                                 | aomex                                                                  |
-| ------------------------------------ | ---------------------------------------------------------------------- |
-| `@UseGuards(AuthGuard)` / 全局 Guard | `Router({ mount: [auth.authenticate('bearer')] })` 或 `middleware.web` |
-| `@UseInterceptors` 改请求            | 中间件里 `await next()` **之前**                                       |
-| `@UseInterceptors` 改响应            | `await next()` **之后**，或 envelope / 专用中间件                      |
-| `MiddlewareConsumer.forRoutes`       | `WebApp.mount` / `Router.mount` 数组顺序                               |
-| `@Public()` 跳过鉴权                 | 拆「公开 Router」；慎用一排 `.skip`（类型仍像已登录）                  |
+## Guard 和 Interceptor 改成 mount
 
-Guard 对到 [`@aomex/auth`](/zh/web/auth/)：先建 Auth 实例，再挂 `authenticate`（不要手写读 header 的 `middleware.web` 冒充鉴权）：
+| Nest | aomex |
+| --- | --- |
+| `@UseGuards(AuthGuard)` / 全局 Guard | `Router({ mount: [auth.authenticate('bearer')] })` |
+| `@UseInterceptors` 改请求 | 中间件里 `await next()` 之前 |
+| `@UseInterceptors` 改响应 | `await next()` 之后，或 envelope / 专用中间件 |
+| `MiddlewareConsumer.forRoutes` | `WebApp` 或 `Router` 的 `mount` 数组顺序 |
+| `@Public()` 跳过鉴权 | 拆一个不挂登录的公开 Router。到处 skip 时，类型仍可能显示成已登录 |
+
+Guard 对到 [`@aomex/auth`](/zh/web/auth/)。先建 Auth 实例，再挂 `authenticate`。不要手写读 header 的中间件来冒充登录检查。脚手架默认会勾上 Bearer。创建时选了「无」的话：
+
+```bash
+pnpm add @aomex/auth
+```
+
+下面先用开发令牌，方便 curl。接上用户表后改 `onLoaded`。
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -299,8 +341,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada', role: 10 };
       },
       onAuthorize(minRole: number) {
         return this.getIdentity().role >= minRole;
@@ -311,12 +355,12 @@ export const auth = new Auth({
 ```
 
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
 });
 
@@ -334,11 +378,21 @@ router.delete('/danger', {
 });
 ```
 
-Interceptor 改请求/响应仍用普通 `middleware.web`。自写中间件与 OpenAPI 钩子见 [中间件](/zh/core/middleware) · [自定义中间件](/zh/advanced/middleware)；扩展策略见 [自定义鉴权策略](/zh/advanced/auth-strategy)。
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+curl -i -X DELETE http://localhost:3000/admin/danger \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## 校验：DTO → schema
+未带令牌应是 401；带上开发令牌后，stats 为 200，danger 为 204。角色不够时是 403。只挂 `authorize`、忘了先 `authenticate` 时，运行时不会按你的预期工作。
 
-Nest 的 DTO 类对到 aomex 的 **schema 文件**：`CreateUserDto` → `src/schemas/` 里用 `schema({ … })` 导出的字段表，再挂进 `query()` / `body()` / `params()`。`ValidationPipe` 本身不必迁——mount 上的验证器会先验，失败自动 **422**。
+Interceptor 若只是改请求或响应，用普通中间件即可。见 [中间件](/zh/core/middleware) · [自定义中间件](/zh/advanced/middleware)。扩展登录策略见 [自定义鉴权策略](/zh/advanced/auth-strategy)。
+
+## DTO 收成 schema 文件
+
+Nest 的 DTO 类对到 aomex 的 schema 文件。`ValidationPipe` 本身不必迁：mount 上的验证器会先检查，失败自动 **422**。
 
 Nest + class-validator：
 
@@ -347,7 +401,9 @@ import { Type } from 'class-transformer';
 import { IsEmail, IsInt, IsString, Min, MinLength } from 'class-validator';
 
 export class ListUsersDto {
-  @Type(() => Number)
+  @Type(() => {
+    return Number;
+  })
   @IsInt()
   @Min(1)
   page: number = 1;
@@ -363,114 +419,86 @@ export class CreateUserDto {
 }
 ```
 
-aomex——同一约束写成 schema（可按领域放在一个 `user.schema.ts`，或 DTO 一对一拆文件）：
+新建 `src/schemas/user.schema.ts`：
 
 ```typescript
 // src/schemas/user.schema.ts
 import { rule, schema } from '@aomex/common';
 
-// ListUsersDto
 export const listUsersSchema = schema({
   page: rule.int().min(1).default(1),
   size: rule.int().min(5).max(50).default(10),
 });
 
-// CreateUserDto
 export const createUserSchema = schema({
   username: rule.string().length({ min: 2, max: 32 }),
   email: rule.email(),
 });
 ```
 
+路由改为引用 schema：
+
 ```typescript
+// src/routers/user.router.ts
 import { body, query, Router } from '@aomex/web';
-import { createUserSchema, listUsersSchema } from '@/schemas/user.schema.js';
+import { createUserSchema, listUsersSchema } from '@/schemas/user.schema';
+import { services } from '@/services';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
-  mount: [query(listUsersSchema)], // [!code highlight]
+router.get('/', { // [!code focus:7]
+  mount: [query(listUsersSchema)],
   action: async (ctx) => {
-    ctx.send({ page: ctx.query.page, items: [] });
+    const items = await services.user.findAll();
+    ctx.send({ page: ctx.query.page, items });
   },
 });
 
 router.post('/', {
-  mount: [body(createUserSchema)], // [!code highlight]
+  mount: [body(createUserSchema)],
   action: async (ctx) => {
-    ctx.send(201, ctx.body);
+    const created = await services.user.create(ctx.body);
+    ctx.send(201, created);
   },
 });
 ```
 
-| Nest                           | aomex                                                |
-| ------------------------------ | ---------------------------------------------------- |
-| `*.dto.ts` / DTO 类            | `src/schemas/*.schema.ts` 里的 `schema({ … })`       |
-| `@Query() query: ListUsersDto` | `mount: [query(listUsersSchema)]` → `ctx.query`      |
-| `@Body() dto: CreateUserDto`   | `mount: [body(createUserSchema)]` → `ctx.body`       |
-| `@IsOptional()`                | `.optional()`                                        |
-| `@Min` `@Max`                  | `.min` / `.max`                                      |
-| `@Type(() => Number)`          | `rule.int()` / `rule.number()`（查询串会按规则转换） |
-| 自定义 Pipe                    | [自定义验证器](/zh/advanced/validator) 或中间件      |
-| `whitelist: true`              | 只声明过的键进入 `ctx.query` / `ctx.body`            |
+再跑一遍：`/users?page=2` 应 200；`/users?page=abc` 应 422；合法 POST 应 201。
+
+| Nest | aomex |
+| --- | --- |
+| `*.dto.ts` / DTO 类 | `src/schemas/*.schema.ts` 里的 `schema({ … })` |
+| `@Query() query: ListUsersDto` | `mount: [query(listUsersSchema)]`，然后读 `ctx.query` |
+| `@Body() dto: CreateUserDto` | `mount: [body(createUserSchema)]`，然后读 `ctx.body` |
+| `@IsOptional()` | `.optional()` |
+| `@Min` `@Max` | `.min` / `.max` |
+| `@Type(() => Number)` | `rule.int()` / `rule.number()`（查询串会按规则转换） |
+| 自定义 Pipe | [自定义验证器](/zh/advanced/validator) 或中间件 |
+| `whitelist: true` | 只有声明过的键会进入 `ctx.query` / `ctx.body` |
 
 见 [验证器](/zh/validators/) · [schema](/zh/validators/schema)。
 
-## 响应与异常
+## 响应和异常怎么写
 
-| Nest                             | aomex                                                   |
-| -------------------------------- | ------------------------------------------------------- |
-| `return value`                   | `ctx.send(value)`                                       |
-| `@HttpCode(201)` + return        | `ctx.send(201, value)`                                  |
-| `throw new NotFoundException()`  | `ctx.throw(404, '…')`                                   |
-| `throw new ForbiddenException()` | `ctx.throw(403, '…')`                                   |
-| `HttpException` + 自定义 body    | `ctx.throw` + [formatError](/zh/web/errors) 的 handler  |
-| `@Res()` 手动写 res              | 尽量避免；用 `ctx.send` / `ctx.redirect` 保持类型与文档 |
+| Nest | aomex |
+| --- | --- |
+| `return value` | `ctx.send(value)` |
+| `@HttpCode(201)` + return | `ctx.send(201, value)` |
+| `throw new NotFoundException()` | `ctx.throw(404, '…')` |
+| `throw new ForbiddenException()` | `ctx.throw(403, '…')` |
+| `HttpException` + 自定义正文 | `ctx.throw` + [formatError](/zh/web/errors) 的 handler |
+| `@Res()` 手动写响应对象 | 尽量继续用 `ctx.send` / `ctx.redirect`，类型和文档才能跟上 |
 
-```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-import { services } from '@/services';
+`GET /users/:id` 在接服务层那一节已经改成：找不到就 `return ctx.throw(404, '用户不存在')`。请继续用 `return`，这样后面的 `ctx.send(user)` 才能把 `user` 收窄成一定存在。
 
-const router = new Router({ prefix: '/users' });
+## Swagger、定时任务与脚本
 
-router.get('/:id', {
-  // [!code focus:11]
-  mount: [params({ id: rule.int().min(1) })],
-  action: async (ctx) => {
-    const user = await services.user.findById(ctx.params.id);
-    if (!user) {
-      return ctx.throw(404, '用户不存在');
-    }
-    ctx.send(user);
-  },
-});
-```
+Nest 里 `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` 常常和 DTO 平行维护。迁到 aomex 后，请求和响应形状来自 `rule` 与 [response()](/zh/web/response)；分组与文案见 [Tags](/zh/openapi/tags) · [Markdown 文案](/zh/openapi/markdown)；生成与落盘见 [生成 OpenAPI](/zh/openapi/)；文档页面可选 Swagger / Redoc / Scalar，见 [怎么选文档 UI](/zh/openapi/choose-ui)。不必再给每个字段贴一层 Swagger 装饰器。若创建项目时选了文档 UI，开发环境下按脚手架提示的地址打开即可。
 
-## Swagger → OpenAPI 生成
+| Nest | aomex |
+| --- | --- |
+| `@Cron` / ScheduleModule | Console + [Cron](/zh/console/cron) |
+| 微服务 Transport | 不在本篇范围。HTTP 见 Web，长连接见 [WebSocket](/zh/websocket/) |
+| 独立上下文跑脚本 | [Console 应用](/zh/console/) + 共用 services |
 
-Nest 里 `@ApiProperty`、`@ApiTags`、`@ApiBearerAuth` 与 DTO 平行维护。迁到 aomex 后：
-
-- 请求/响应形状来自 `rule` 与 [response()](/zh/web/response)
-- 分组与文案见 [Tags](/zh/openapi/tags) · [Markdown 文案](/zh/openapi/markdown)
-- 生成与落盘见 [生成 OpenAPI](/zh/openapi/)
-- UI 可选 Swagger / Redoc / Scalar：[怎么选文档 UI](/zh/openapi/choose-ui)
-
-不必再为每个字段贴一层 Swagger 装饰器。
-
-## 定时任务与微服务
-
-| Nest                                               | aomex                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------ |
-| `@Cron` / ScheduleModule                           | Console + [Cron](/zh/console/cron)                           |
-| 微服务 Transport                                   | 不在本专栏范围；HTTP/WS 见 Web · [WebSocket](/zh/websocket/) |
-| 独立 `NestFactory.createApplicationContext` 跑脚本 | [Console 应用](/zh/console/) + 共用 services                 |
-
-## 接下来
-
-1. [服务层](/zh/core/service) — 替代 Module Provider
-2. [接口路由](/zh/web/router) — 按文件拆 Controller
-3. [schema](/zh/validators/schema) · [验证器](/zh/validators/) — DTO 收成 `*.schema.ts`
-4. [身份认证](/zh/web/auth/) — 替代 Guard
-5. [生成 OpenAPI](/zh/openapi/) — 替代 `@nestjs/swagger` 手写装饰器
-6. [迁移指南总览](/zh/migrate/)
+HTTP 迁完后，另开终端执行 `pnpm aomex hello`，确认指令入口可用。其它框架的对照见 [迁移指南总览](/zh/migrate/)。

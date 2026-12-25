@@ -4,28 +4,22 @@ outline: deep
 
 # Миграция с Fastify
 
-Fastify делает акцент на плагинах, JSON Schema и хуках жизненного цикла. При переносе на aomex:
+[Fastify](https://fastify.dev/) делает упор на инкапсуляцию плагинов, проверку через JSON Schema и расстановку жизненного цикла запроса по хукам. При переносе на aomex сначала сопоставьте эти имена:
 
-| Fastify                            | aomex                                               |
-| ---------------------------------- | --------------------------------------------------- |
-| `fastify.get` / `route`            | `Router` + `action` + `ctx.send`                    |
-| `schema.querystring` / `body` маршрута | `query()` / `body()` в mount + `rule`            |
-| `preHandler` / `onRequest`         | middleware в том же или внешнем `mount`                           |
-| `fastify-plugin` + `decorate`      | `middleware.web<{…}>` или [сервисный слой](/ru/core/service) |
-| `setErrorHandler`                  | [formatError](/ru/web/errors)                       |
-| дерево `register` плагинов                  | порядок `WebApp.mount` + каталог маршрутов                      |
+| Fastify | aomex |
+| --- | --- |
+| `fastify.get` / `route` | `Router` + `action` + `ctx.send` |
+| `schema.querystring` / `body` на маршруте | `query()` / `body()` в mount + `rule` |
+| `preHandler` / `onRequest` | Middleware в `mount` того же уровня или снаружи |
+| `fastify-plugin` + `decorate` | Middleware вешает поле на ctx или кладёт в [слой сервисов](/ru/core/service) |
+| `setErrorHandler` | [formatError](/ru/web/errors) |
+| Дерево плагинов `register` | Порядок `mount` у `WebApp` + каталог маршрутов |
 
-Общая картина — [обзор миграции](/ru/migrate/). Если проекта aomex ещё нет — сначала [быстрая установка](/ru/starting/installation).
+Сначала создайте проект aomex по [быстрой установке](/ru/starting/installation), на главной должно быть `Hello World`, Docker оставьте запущенным. Порядок по всему репозиторию — в [обзоре миграции](/ru/migrate/). Потом откройте старый проект Fastify и выберите GET со schema. Генератор уже написал `src/web.ts`. При переносе сначала добавляйте файлы маршрутов и проверьте, что в конце `mount` по-прежнему `routers('./src/routers')`.
 
-## Что сделаешь на этой странице
+## Вход приложения сопоставить с WebApp
 
-1. Поднимешь сервис через `WebApp` вместо `Fastify()` + `listen`
-2. Перепишешь маршрут со schema на `rule` + mount
-3. Сопоставишь `preHandler` с тремя уровнями mount
-4. Перенесёшь decorate плагинов в middleware или services
-5. Сопоставишь `reply.send` / обработку ошибок и OpenAPI
-
-## Вход приложения
+Fastify:
 
 ```typescript
 import Fastify from 'fastify';
@@ -38,17 +32,17 @@ await app.register(userRoutes, { prefix: '/users' });
 await app.listen({ port: 3000, host: '0.0.0.0' });
 ```
 
-aomex:
+В aomex обязательно передайте экземпляр [`Logger`](/ru/core/logger). Генератор уже создал `src/services/logger.service.ts`. Ниже только для сопоставления, файл генератора не перекрывайте:
 
 ```typescript
+// Только для сопоставления. В работе правьте src/web.ts, который сгенерировал каркас.
 import { routers, WebApp } from '@aomex/web';
 import { cors } from '@aomex/cors';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:8]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  logger, // [!code focus:7]
+  language: { mode: 'fixed', language: 'ru-RU' },
   proxyIP: { mode: 'detect' },
   mount: [cors(), routers('./src/routers')],
 });
@@ -56,19 +50,19 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Fastify                   | aomex                                                           |
-| ---------------------- | --------------------------------------------------------------- |
-| встроенный `logger: true`       | обязательный инстанс [`Logger`](/ru/core/logger) (scaffold уже создаёт)           |
-| `trustProxy`              | `proxyIP` (в проде — `specify`)                                   |
-| `register(plugin)`        | middleware / `routers` в `mount`; бизнес-плагины → пакет или локальный middleware |
-| `prefix` в опциях register | `Router({ prefix })`                                            |
-| хук `close`              | shutdown приложения + `onDestroy` у Service                                  |
+| Fastify | aomex |
+| --- | --- |
+| Встроенный `logger: true` | Обязательный экземпляр Logger (генератор уже создал) |
+| `trustProxy` | `proxyIP`. Локально можно `detect`, на проде меняйте на `specify` |
+| `register(plugin)` | Middleware в `mount` или `routers`. Переиспользуемое — пакет `@aomex/*` или локальный middleware |
+| `prefix` при `register` | `Router({ prefix })` |
+| Хук `close` | Остановка приложения + освобождение Service |
 
-См. [вход Web-приложения](/ru/web/).
+После `pnpm start` на главной по-прежнему `Hello World`. См. [вход Web-приложения](/ru/web/).
 
-## Регистрация маршрутов
+## Маршруты в файлы Router и явный send
 
-Fastify поддерживает функции и объект `route`:
+Fastify умеет и возвращать значение, и объект `route`:
 
 ```typescript
 app.get('/users', async () => {
@@ -94,7 +88,9 @@ app.route({
 });
 ```
 
-aomex — **возвращаемое значение не становится телом ответа само**, нужен `ctx.send`; schema — в mount:
+aomex не превращает возвращаемое значение в тело ответа автоматически, нужен `ctx.send`. Проверка пишется в mount.
+
+Создайте `src/routers/user.router.ts`:
 
 ```typescript
 // src/routers/user.router.ts
@@ -109,8 +105,7 @@ router.get('/', {
   },
 });
 
-router.post('/', {
-  // [!code focus:12]
+router.post('/', { // [!code focus:11]
   mount: [
     body({
       username: rule.string().length({ min: 2, max: 32 }),
@@ -123,23 +118,36 @@ router.post('/', {
 });
 ```
 
-| Fastify                            | aomex                               |
-| ---------------------------------- | ----------------------------------- |
-| `return data` / `reply.send(data)` | `ctx.send(data)`                    |
-| `reply.code(201).send(data)`       | `ctx.send(201, data)`               |
-| `method: ['GET','HEAD']`           | регистрируй отдельно или по API методов фреймворка      |
-| плагин с маршрутами внутри                  | один файл `src/routers/*.router.ts` |
+Проверка:
 
-См. [маршруты API](/ru/web/router).
+```bash
+curl -i http://localhost:3000/users
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a"}'
+```
 
-## JSON Schema → валидаторы
+Первые два должны пройти; слишком короткое имя — 422.
 
-Fastify использует AJV + JSON Schema; типы часто дублируют отдельным TypeScript-интерфейсом. `rule` в aomex отвечает **и** за рантайм-валидацию, **и** за вывод типов, плюс участвует в OpenAPI.
+| Fastify | aomex |
+| --- | --- |
+| `return data` / `reply.send(data)` | `ctx.send(data)` |
+| `reply.code(201).send(data)` | `ctx.send(201, data)` |
+| Несколько методов на одном пути | Пишите `router.get` / `router.post` отдельно |
+| Плагин, который инкапсулирует маршруты | Один файл `src/routers/*.router.ts` |
 
-Сопоставление query string:
+Если в action только `return` массив, клиент не получит JSON. См. [маршруты API](/ru/web/router).
+
+## JSON Schema заменить валидаторами
+
+Fastify проверяет в рантайме через JSON Schema, а типы TypeScript часто приходится писать ещё раз как interface. В aomex `rule` и проверяет, и выводит типы, и участвует в OpenAPI.
+
+Строка запроса в Fastify:
 
 ```typescript
-// Fastify
 app.get('/users', {
   schema: {
     querystring: {
@@ -156,14 +164,13 @@ app.get('/users', {
 });
 ```
 
+Замените `GET /` в `src/routers/user.router.ts` на:
+
 ```typescript
 import { rule } from '@aomex/common';
-import { query, Router } from '@aomex/web';
+import { body, query, Router } from '@aomex/web';
 
-export const router = new Router({ prefix: '/users' });
-
-// [!code focus:13]
-router.get('/', {
+router.get('/', { // [!code focus:13]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -178,29 +185,31 @@ router.get('/', {
 });
 ```
 
-| JSON Schema                       | aomex `rule`                                           |
-| --------------------------------- | ------------------------------------------------------ |
-| `type: 'integer'`                 | `rule.int()`                                           |
-| `type: 'number'`                  | `rule.number()`                                        |
-| `type: 'string', format: 'email'` | `rule.email()`                                         |
-| `minLength` / `maxLength`         | `.length({ min, max })` и т.п.                             |
-| `minimum` / `maximum`             | `.min` / `.max`                                        |
-| `default`                         | `.default(…)`                                          |
-| необязательное свойство                          | `.optional()`                                          |
-| `type: 'object', properties`      | `rule.object({ … })` или `schema({ … })`                |
-| `type: 'array'`                   | `rule.array(…)`; корневой массив в теле — [тело запроса](/ru/web/body) |
-| `oneOf` / `anyOf`                 | `rule.oneOf` / `rule.anyOf`                            |
+```bash
+curl -i "http://localhost:3000/users?page=2&size=10"
+curl -i "http://localhost:3000/users?page=abc"
+```
 
-Переиспользуемые поля — в `src/schemas/*.schema.ts`. См. [валидаторы](/ru/validators/) · [schema](/ru/validators/schema).
+В корректном запросе `page` и `size` уже number; `page=abc` даёт 422.
 
-Path-параметры:
+| JSON Schema | `rule` в aomex |
+| --- | --- |
+| `type: 'integer'` | `rule.int()` |
+| `type: 'number'` | `rule.number()` |
+| `type: 'string', format: 'email'` | `rule.email()` |
+| `minLength` / `maxLength` | `.length({ min, max })` |
+| `minimum` / `maximum` | `.min` / `.max` |
+| `default` | `.default(…)` |
+| Необязательное свойство | `.optional()` |
+| `type: 'object', properties` | `rule.object({ … })` или `schema({ … })` |
+| `type: 'array'` | `rule.array(…)`. Корневой массив в теле — [тело запроса](/ru/web/body) |
+| `oneOf` / `anyOf` | `rule.oneOf` / `rule.anyOf` |
+
+Переиспользуемую таблицу полей кладите в `src/schemas/*.schema.ts`. См. [валидаторы](/ru/validators/) · [schema](/ru/validators/schema).
+
+Параметры пути:
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-
-export const router = new Router({ prefix: '/users' });
-
 router.get('/:id', {
   mount: [params({ id: rule.int().min(1) })], // [!code highlight]
   action: async (ctx) => {
@@ -209,20 +218,28 @@ router.get('/:id', {
 });
 ```
 
-`schema.response` в Fastify соответствует [response()](/ru/web/response): ограничивает `ctx.send` и попадает в OpenAPI, но сам ответ не отправляет.
+Не забудьте добавить import `params` в начале файла. `/users/1` должен вернуть `{"id":1}`.
 
-## Хуки → mount
+`schema.response` из Fastify сопоставляется с [response()](/ru/web/response): он ограничивает `ctx.send` и пишет это в OpenAPI, но сам ответ за вас не отправляет.
 
-| Хук Fastify                   | Как в aomex                                      |
-| ------------------------------ | ------------------------------------------------- |
-| `onRequest`                    | middleware ближе к началу `WebApp.mount` или Router mount       |
-| `preParsing` / `preValidation` | обычно сразу `body()`/`query()`; редко нужно дробить дальше           |
-| `preHandler` (auth, пользователь)   | `mount` маршрута / Router                          |
-| `preSerialization` / `onSend`  | после `await next()`, или envelope                  |
-| `onResponse`                   | access log и т.п.; см. [access log](/ru/web/middleware/access-log) |
-| `onError` / `setErrorHandler`  | [formatError](/ru/web/errors)                     |
+## Хуки заменить на mount
 
-Проверку логина в `preHandler` делай через [`@aomex/auth`](/ru/web/auth/), не читай руками `authorization` / кастомный role-header:
+| Хук Fastify | Как в aomex |
+| --- | --- |
+| `onRequest` | Middleware ближе к началу mount у `WebApp` или Router |
+| `preParsing` / `preValidation` | Обычно достаточно `body()` / `query()`, отдельный слой не нужен |
+| `preHandler` (аутентификация, пользователь) | `mount` маршрута или Router |
+| `preSerialization` / `onSend` | В middleware после `await next()`, либо envelope |
+| `onResponse` | Журнал доступа и подобное, см. [журнал доступа](/ru/web/middleware/access-log) |
+| `onError` / `setErrorHandler` | [formatError](/ru/web/errors) |
+
+Если в `preHandler` проверяете вход, используйте [`@aomex/auth`](/ru/web/auth/). Не пишите руками чтение заголовка `authorization`. Генератор по умолчанию отмечает Bearer. Если при создании выбрали «нет»:
+
+```bash
+pnpm add @aomex/auth
+```
+
+Сначала токен разработки, чтобы сразу проверить:
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -233,8 +250,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false; // false → 401
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
@@ -247,8 +266,7 @@ import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
 });
 
@@ -259,9 +277,15 @@ router.get('/stats', {
 });
 ```
 
-Детали стратегий и `authorize` — [аутентификация](/ru/web/auth/) · [стратегия Bearer](/ru/web/auth/auth-bearer-strategy).
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## Плагины и decorate
+Должны соответственно получиться 401 и 200. Подробности стратегий: [аутентификация](/ru/web/auth/) · [стратегия Bearer](/ru/web/auth/auth-bearer-strategy).
+
+## decorate повесить на ctx или в слой сервисов
 
 Fastify:
 
@@ -274,73 +298,75 @@ app.addHook('onRequest', async (req) => {
 });
 ```
 
-В aomex обычно два места:
+Поля, связанные с этим запросом, вешайте на ctx через middleware. Состояние входа — через `@aomex/auth` из прошлого раздела. Клиенты уровня процесса (база, Redis) кладите в [слой сервисов](/ru/core/service) или берите уже сгенерированные `cache` / `prisma`.
 
-1. **Поля запроса** → `middleware.web<{ … }>` на ctx (логин — через `@aomex/auth` из предыдущего раздела, не пиши ещё один набор)
-2. **Клиенты уровня процесса** (DB, Redis) → [сервисный слой](/ru/core/service) или `registerLifecycle`
+Пример номера запроса. Создайте `src/middleware/request-id.md.ts`:
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
 
-Переиспользуемые возможности из `fastify-plugin`: сделай проектный `src/middleware` или отдельный npm, экспортируй фабрику middleware и вызывай в `mount` — форму обёртки Fastify `register` сохранять не нужно.
+Затем в `mount` у `src/web.ts` перед `routers(...)` добавьте `withRequestId`. После глобальной установки оставьте в конце файла `declare module '@aomex/web'`.
 
-## Ответ и ошибки
+Переиспользуемое, которое раньше оборачивал `fastify-plugin`: сделайте проектный `src/middleware` или отдельный пакет, экспортируйте функцию middleware и вызывайте её в `mount`. Форму `register` из Fastify сохранять не нужно. Плагины Fastify тоже нельзя класть как есть в `mount` aomex.
 
-| Fastify                     | aomex                                       |
-| --------------------------- | ------------------------------------------- |
-| `return data`               | `ctx.send(data)`                            |
-| `reply.send(data)`          | `ctx.send(data)`                            |
-| `reply.code(404).send(...)` | `ctx.throw(404, '…')`                       |
-| `reply.redirect('/x')`      | `ctx.redirect('/x')`                        |
-| `setErrorHandler`           | `formatError`                               |
-| форма ошибок валидации по умолчанию            | 422 фреймворка; внешний envelope — formatError / language |
+## Как писать ответ и ошибку
+
+| Fastify | aomex |
+| --- | --- |
+| `return data` | `ctx.send(data)` |
+| `reply.send(data)` | `ctx.send(data)` |
+| `reply.code(404).send(...)` | `ctx.throw(404, '…')` |
+| `reply.redirect('/x')` | `ctx.redirect('/x')` |
+| `setErrorHandler` | `formatError` |
+| Форма ошибки проверки по умолчанию | Фреймворк возвращает 422. Внешняя обёртка — formatError и language |
+
+Запишите «взять пользователя по id» в проверяемом виде. Слейте содержимое ниже в `src/routers/user.router.ts`:
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-import { services } from '@/services';
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-const router = new Router({ prefix: '/users' });
-
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
-    const user = await services.user.findById(ctx.params.id);
+    const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, 'Пользователь не найден');
     }
     ctx.send(user);
   },
 });
 ```
 
-## Статика, rate limit, сжатие
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-| Экосистема Fastify          | aomex                                |
-| --------------------- | ------------------------------------ |
-| `@fastify/static`     | [статические файлы](/ru/web/middleware/serve-static) |
-| `@fastify/cors`       | [CORS](/ru/web/middleware/cors)             |
-| `@fastify/rate-limit` | [rate limit](/ru/web/security/rate-limit)   |
-| `@fastify/compress`   | [сжатие](/ru/web/middleware/compress)         |
-| `@fastify/swagger`    | [генерация OpenAPI](/ru/openapi/) + UI-пакеты |
+Должны соответственно получиться 200, 404 и 422.
 
-В `WebApp.mount` следи за порядком: CORS / лог ближе к началу, `routers` — ближе к концу.
+## Статика, лимит запросов, сжатие
 
-## Дальше
+| Экосистема Fastify | aomex |
+| --- | --- |
+| `@fastify/static` | [Статические файлы](/ru/web/middleware/serve-static) |
+| `@fastify/cors` | [CORS](/ru/web/middleware/cors) |
+| `@fastify/rate-limit` | [Лимит запросов](/ru/web/security/rate-limit) |
+| `@fastify/compress` | [Сжатие](/ru/web/middleware/compress) |
+| `@fastify/swagger` | [Генерация OpenAPI](/ru/openapi/) + пакеты UI документации |
 
-1. [Валидаторы](/ru/validators/) — вместо двойного сопровождения JSON Schema
-2. [Маршруты API](/ru/web/router) — вместо `route` / маршрутов внутри плагина
-3. [Middleware](/ru/core/middleware) — вместо цепочки preHandler
-4. [Сервисный слой](/ru/core/service) — вместо decorate клиентов процесса
-5. [Генерация OpenAPI](/ru/openapi/) — вывод из rule / response
-6. [Обзор миграции](/ru/migrate/)
+Когда вешаете в `mount` у `WebApp`: CORS и логи ближе к началу, `routers` ближе к концу. Лимит по IP и сжатие на проде обычно лучше ставить на Nginx, а не в процессе Node. Правила проверки — на странице [валидаторы](/ru/validators/). Сопоставление с другими фреймворками — в [обзоре миграции](/ru/migrate/).

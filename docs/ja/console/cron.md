@@ -2,229 +2,565 @@
 outline: deep
 ---
 
-# 定時タスク Cron
+# 定期タスク Cron
 
-Console プロセス内で既存コマンドをスケジュール実行：手で `aomex report:daily` を打つのとスケジュールトリガーは**同じ** action と `options()` を通る。`crons()` がスケジューラと管理口を起動；`cron()` は各コマンドの mount に計画を宣言。複数レプリカでは store を共有しないと二重起動する。
+Cron は、すでに書いた Console コマンドを**時刻表どおりに自動で走らせます**。普段は手で `pnpm aomex report:daily` と打ち、時刻になるとフレームワークが同じコマンド、同じ [`options()`](/ja/console/options) でもう一度走らせます。スケジュールは Console プロセスの中で動きます。HTTP 入口はこれまでどおり Web だけを担当します。
+
+二つの入口の分担は次のとおりです。
+
+- **`crons({ … })`**：`ConsoleApp` の `mount` に載せます。スケジュールを起動し、手元の管理口を用意し、`cron:start` などの管理コマンドを登録します。
+- **`cron(…)`**：ある一つのコマンドの `mount` に載せます。「このコマンドをいつ走らせるか」を宣言します。
+
+先に [Console アプリケーション入口](/ja/console/) の `pnpm aomex …` が動くこと、そして `src/cli.ts` で `run` / `exit` を `import.meta.main` で包んでいることを確認してください。定期タスクは同じ `action` を再利用します。定期専用の業務関数を別に書くと、手打ちと時刻実行の結果が食い違います。コマンドに引数があるときは、先に [入力パラメータ](/ja/console/options) のとおり `options()` を載せてください。定期実行が渡す `args` は、このフィールド名と一致している必要があります。
+
+終わると、一つのコマンドに毎日の計画が付き、`pnpm aomex cron:start` でスケジュールが動き続け、公開されている各オプションの設定の仕方も分かります。
+
+## パッケージを入れ、入口に crons() を載せる
+
+**プロジェクトルート**で実行します。
 
 ```bash
 pnpm add @aomex/cron
 ```
 
-## ConsoleApp に crons() を載せる
+`@aomex/cron` は Console に依存します。プロジェクトに `@aomex/console` があることを確認してください。スキャフォールドで Cron がすでに入っていれば、インストールは飛ばせます。
 
-`crons()` は Console プロセスでスケジューラを起動：`commanders` ディレクトリ内の `cron()` 付きコマンドを走査し、時刻になると CLI と同じ経路で action を実行。ローカル HTTP 管理口も提供（`port` 必須）。**Console にだけ**載せる。WebApp には載せない。
-
-::: warning
-`WebApp.mount` に載せると HTTP とスケジュール入口が混ざる。分ける。
-:::
+`src/cli.ts` を開きます。`mount` に `crons({ … })` と `commanders('./src/commanders')` を一緒に載せてください。両方のディレクトリが同じ場所を指していないと、スケジュールは `cron()` 付きのコマンドを拾えません。
 
 ```typescript
+// src/cli.ts
 import { commanders, ConsoleApp } from '@aomex/console';
 import { crons } from '@aomex/cron';
 import { logger } from '@/services/logger.service';
 
 const app = new ConsoleApp({
   logger,
-  language: 'zh-CN',
-  // [!code focus:7]
+  language: 'ja-JP',
   mount: [
-    crons({
-      commanders: './src/commanders', // [!code highlight]
+    crons({ // [!code focus:4]
+      commanders: './src/commanders',
       port: 9786,
     }),
     commanders('./src/commanders'),
   ],
 });
+
+if (import.meta.main) {
+  const code = await app.run();
+  await app.exit(code);
+}
+
+declare module '@aomex/console' {
+  namespace ConsoleApp {
+    type T = ConsoleApp.Infer<typeof app>;
+    interface Props extends T {}
+  }
+}
 ```
 
-`commanders` は下の `commanders()` と**同じディレクトリ**で、スケジューラが `cron()` を見つけられる。`port` はローカルで状態確認・停止用（有効範囲 1–65535）。
+`crons()` は、まず上の最小設定で動かします。あとから必要なら `store` と `child` を足します。
 
-子タスクはスケジューラプロセスの `process.execArgv` を**そのまま継承**（`--config-file`、`--env-file`、`--import` など）。フレームワークは cwd の `node.config.json` の有無で自動補完しない。Cron プロセス起動時に scripts / 起動コマンドで必要な Node フラグを付け、子も同じになるようにする。子プロセス自身のヒープ上限やスレッドプールは下の `child` で指定する。スケジューラ側のフラグを変えても、1 本のコマンドだけを切り分けられない。
+**commanders** は、どのディレクトリ（またはどのパスの組）から、コマンドファイル内の `cron()` 宣言を集めるかを伝えます。必須です。文字列 `'./src/commanders'` がいちばんよく使う書き方で、下の `commanders('./src/commanders')` と揃えてください。ディレクトリを間違えるか、`commanders()` と別の場所だと、`cron:start` が計画を一つも拾えず、プロセスがすぐ終わり、時刻になってもコマンドは走りません。
 
-コマンドに計画を宣言（[コマンドルーティング](/ja/console/commander) と同ファイルでよい）：
+**port** は手元の管理口です。`cron:stats`、`cron:stop` がこのポートへつなぎ、いま走っているタスクを見たり、スケジュールを止めるよう伝えたりします。これも必須で、有効範囲は **1–65535** です。そのマシンで空いている高いポート、たとえば `9786` を選んでください。複数の環境、複数のプロセスで同じポートを共用しないでください。`0`、`70000`、小数を書くと、`cron:start` の起動時に「無効なサービスポート」と出て、プロセスは起きません。ポートがすでに使われているときも、スケジュールは起きません。文言は `language` に従います。
+
+**store** は、複数プロセスが「この回は誰が走らせるか」を取り合うためのものです。渡さないときは、いまのプロセスのメモリが既定で、この一台、この一つのスケジュールプロセスだけを縛ります。手元で Console のスケジュールプロセスを一つだけ走らせるなら、書かなくて構いません。複数レプリカ（複数の Pod、複数のマシン）に乗ったら、みんなが届くストレージに切り替えてください。そうしないと、各レプリカが時刻のたびにそれぞれ一回ずつ走ります。詳しくは後の [複数レプリカでは共有 store に切り替える](#複数レプリカでは共有-store-に切り替える) を見てください。
+
+**child** は、タスクの子プロセスに Node の起動引数（ヒープ上限、スレッドプールなど）を与えます。`cron:start` というスケジュールプロセス自身は変えません。既定で足りることが多く、書かなくて構いません。一台で多くの子プロセスを並行させたいとき、またはあるタスクが特にメモリを食うときに設定します。各サブフィールドの使い方は [子プロセスの起動引数 child](#子プロセスの起動引数-child) を見てください。
+
+`crons()` は `ConsoleApp` にだけ載せます。`WebApp` に載せると、HTTP と計画タスクの入口が混ざります。
+
+## 日報を毎日 9 時に載せる
+
+`cron()` はコマンドの `mount` に書きます。手打ちと定期実行は同じ `action` を通ります。下は毎日 9:00 に日報を送る例です。`src/commanders/report.cmd.ts` を開くか、新規作成してください。
 
 ```typescript
+// src/commanders/report.cmd.ts
 import { Commander } from '@aomex/console';
 import { cron } from '@aomex/cron';
+import { logger } from '@/services/logger.service';
 
 export const commander = new Commander();
 
-// [!code focus:6]
-commander.create('report:daily', {
-  mount: [cron('0 9 * * *')], // [!code highlight]
+commander.create('report:daily', { // [!code focus:7]
+  docs: { summary: '日報を送る' },
+  mount: [cron('0 9 * * *')],
   action: async (ctx) => {
-    await sendReport();
+    logger.info(`daily report at ${ctx.cron.scheduleTime.toISOString()}`);
   },
 });
 ```
 
-文字列は `{ time: '...' }` と等価（5 フィールドは分から、6 フィールドは秒含む）。式全体を覚えたくないときはフィールド組み合わせ（未指定は `*` / 秒は既定 `0`）：
+`cron('0 9 * * *')` は文字列の書き方で、`{ time: '0 9 * * *' }` と同じです。時間式は、先に [crontab.guru](https://crontab.guru) で各段の意味を確かめても構いません。
+
+`action` の中の `ctx.cron` は、手打ちでも読めます。三つの時刻はどれも「いま」に近く、`isAlive()` / `isCurrentEpoch()` は `true` です。同じコマンドを、手打ちで切り分けにも使え、スケジュールにも渡せます。`ctx.cron` の各フィールドは後の節です。
+
+`create(['flush', 'clear'])` のように複数名のコマンドにも `cron()` を載せると、時刻になったときに走るのは、並べた最初の名前です。定期実行向けのスクリプトは、この名前を使ってください。
+
+## 計画を確認してから、スケジュールを起動する
+
+`crons()` は次の管理コマンドを登録します（名前は手元の `pnpm aomex -h` を正とします）。
+
+| コマンド          | 何をするか                         |
+| ------------- | ------------------------------ |
+| `cron:start`  | スケジュールを起動する。プロセスはずっと残る       |
+| `cron:stats`  | いま走っているタスクを見る           |
+| `cron:stop`   | スケジュールに停止を伝える                   |
+| `cron:eject`  | 集めた計画の一覧を出す         |
+
+まず、計画が集まっていることを確認します。
+
+```bash
+pnpm aomex cron:eject
+```
+
+成功すると、ターミナルに次のような一行が出ます（前が正規化された時間式、後ろがコマンド名）。
+
+```text
+0 9 * * * aomex report:daily
+```
+
+何も出ないときは、`cron()` が export された Commander に載っているか、ディレクトリが `crons({ commanders })` と一致するか、`disabled` でコマンドを切っていないかを見てください。計画が一つも無いと、`cron:start` は待たずにすぐ終わります。
+
+閉じないターミナルをもう一つ開き、プロジェクトルートでスケジュールを起動します。
+
+```bash
+pnpm aomex cron:start
+```
+
+成功すると、このターミナルはそのまま止まり、プロンプトに戻りません。スケジュールが次の時刻を待っています。`src/cli.ts` の `await app.run()` は、スケジュールが止まるまで戻らず、そのあと `app.exit()` します。これは想定どおりの動きです。
+
+別のターミナルで状態を見ます。
+
+```bash
+pnpm aomex cron:stats
+```
+
+スケジュールが動いていなければ、「スケジュールされたタスクは開始されていません。ポート: 9786」のような文が出ます。スケジュールは起動済みで、いま走っているタスクが無いときは、空の表か見出しだけが出ます。タスクが走っているときは、PID、コマンド名、計画の式などの列が見えます。見終わったら、このターミナルで Ctrl+C すれば足ります。スケジュールプロセスは動き続けます。文言は `language` に従います。
+
+スケジュールを止めるときは、別のターミナルで実行します。
+
+```bash
+pnpm aomex cron:stop
+```
+
+`cron:start` が動いているターミナルで Ctrl+C しても構いません。半永久ループのタスクは、ループの中で生存を確認してください。後の `isAlive()` を見てください。
+
+切り分けのときは、次の正時を待たず、同じ業務コマンドを手で走らせても構いません。
+
+```bash
+pnpm aomex report:daily
+```
+
+## 時間の書き方
+
+### 文字列 time
+
+一本の cron 式で計画を宣言します。**5 段**（「分」から）か **6 段**（先頭に「秒」が付く）でなければなりません。一段足りなくても、一段多くても拒否されます。
+
+```typescript
+commander.create('report:daily', {
+  mount: [cron({ time: '0 9 * * *' })], // [!code highlight]
+  action: async () => {
+    logger.info('send daily report');
+  },
+});
+```
+
+ログの一行は、自分のサービスメソッドに差し替えてください。五段の `0 9 * * *` は毎日 9:00 です。秒まで要るときは六段、たとえば `'0 0 9 * * *'` と書きます。
+
+`'*/2'` や `'* *'` のように短すぎる式だと、計画を集める段階で「cron 式が無効」と出て、スケジュールは起きません。
+
+### フィールドに分ける
+
+式全体を覚えたくないときは、オブジェクトのフィールドで組み合わせます。書かなかったフィールドは、秒が `0`、それ以外が `*`（その段は何でもよい）です。
+
+| フィールド         | 意味     | 型ヒント上の範囲 |
+| ------------ | -------- | ---------------- |
+| `second`     | 秒       | 0–59             |
+| `minute`     | 分       | 0–59             |
+| `hour`       | 時       | 0–23             |
+| `dayOfMonth` | 日       | 1–31             |
+| `month`      | 月       | 1–12。`1` は一月、`12` は十二月 |
+| `dayOfWeek`  | 曜日     | 0–6。`0` は日曜、`1` は月曜 |
+
+平日 9 時から 17 時、15 分おき：
 
 ```typescript
 commander.create('heartbeat', {
+  docs: { summary: '勤務時間のハートビート' },
   mount: [
-    cron({
-      // [!code focus:4]
+    cron({ // [!code focus:5]
       minute: '*/15',
       hour: '9-17',
-      dayOfWeek: '1-5', // 月〜金、稼働時間帯 15 分ごと
+      dayOfWeek: '1-5',
     }),
   ],
   action: async () => {
-    await ping();
+    logger.info('heartbeat');
   },
 });
 ```
 
-同じ計画で**複数実行の重なり**を許す（スループット型エクスポートなど）とき `concurrent` を大きく、または `'infinity'`：
+秒単位が要るときは `second` を足します。たとえば 10 秒おきなら `second: '*/10'`。月は crontab の習慣どおり 1 から数え、JavaScript の `Date` のように 0–11 にはしません。自信が無いときは文字列の `time` に切り替え、[crontab.guru](https://crontab.guru/) で照合してください。
+
+## 定期実行に引数を付ける args
+
+定期実行のときにコマンドライン引数を付けると、手でこれらのオプションを打つのと同じ効果になります。コマンドに `options()` を載せているなら、定期実行でも同じフィールドを渡します。`args` は文字列または数値の配列で、ターミナルで打つ順に並べます。
+
+```typescript
+// src/commanders/export.cmd.ts
+import { Commander, options } from '@aomex/console';
+import { cron } from '@aomex/cron';
+import { rule } from '@aomex/common';
+import { logger } from '@/services/logger.service';
+
+export const commander = new Commander();
+
+commander.create('export', {
+  docs: { summary: 'CSV を書き出す' },
+  mount: [
+    cron({
+      time: '0 2 * * *',
+      args: ['--out', '/data/nightly.csv', '--limit', '1000'], // [!code highlight]
+    }),
+    options({
+      out: rule.string(),
+      limit: rule.int().min(1).default(100),
+    }),
+  ],
+  action: async (ctx) => {
+    logger.info(`export out=${ctx.options.out} limit=${ctx.options.limit}`);
+  },
+});
+```
+
+時刻になると、子プロセスが実行するのは次と同じです。
+
+```bash
+pnpm aomex export --out /data/nightly.csv --limit 1000
+```
+
+`args` に `--output` と書き、`options()` が宣言しているのが `out` だと、検証に失敗し、この回のタスクは失敗します。スケジュール自体は次の時刻を待ち続けます。フィールド名は手打ちのコマンドと揃えてください。本番のディレクトリ `/data` はあらかじめ存在し、プロセスに書き込み権限がある必要があります。
+
+## 重なりを防ぐ concurrent
+
+`concurrent` は、同じ計画が同時に何回走れるかを制限します。既定は `1` です。前回がまだ終わっていないのに新しい時刻が来ると、実行枠を取りに行きます。取れなければ最大 **1 分** 待ち、次の起動時刻になっても取れなければこの回を捨て、二回が重ならないようにします。タスクが終わると、枠はすぐ空きます。
+
+別の時刻のタスクが重なってもよいとき（たとえばスループット型の書き出し）は、`concurrent` に `1` より大きい数字を書きます。まったく制限しないときは `'infinity'` です。
+
+```typescript
+commander.create('reconcile', {
+  docs: { summary: '照合' },
+  mount: [
+    cron({
+      time: '*/5 * * * *',
+      concurrent: 1, // [!code highlight]
+    }),
+  ],
+  action: async () => {
+    logger.info('reconcile');
+  },
+});
+```
+
+前回が少しタイムアウトしがちで、新しい起動を 1 分以内にもう一度試してほしいときは、既定の `1` のままで足ります。
+
+同じ計画を重ねて走らせてよいとき：
 
 ```typescript
 cron({
   time: '0 * * * *',
-  concurrent: 'infinity', // [!code highlight]
+  concurrent: 'infinity',
 });
 ```
 
-実行：プロセスは常駐サービスとして動かすことが多い。`aomex` CLI だけで同コマンドを手実行して切り分けも可。`crons()` は管理用サブコマンドも登録（`cron:stats`、`cron:stop` など。パッケージの `--help` を参照）。
+同じ時刻では、クラスタ全体で最大 `concurrent` 回まで走ります。枠を待つ最長時間は固定です。一回のタスクが最長どれだけ走れるかは、次の `stuckTimeout` です。
 
-## 長タスクでの ctx.cron
+半永久ループが次の起動まで延びそうなとき、次の回は空いた枠を取りに行きます。ループの中では、引き続き [`isCurrentEpoch()`](#iscurrentepoch) に従い、このラウンドの時間窓内で仕事を終えてください。
 
-スケジュール起動の action と手 CLI は同じ Console コンテキスト。長時間タスクでは **ctx.cron** が今回のスケジュール時刻と、用途の違う 2 種類の生存判定を出す——シーンごとに**分けて**使い、1 つのループ条件に無理に詰め込まない。
+## 停滞タイムアウト stuckTimeout
 
-- `scheduleTime` / `executionTime` / `nextScheduleTime`：ログ・監査用
-- `isAlive()`：運用停止に応答
-- `isCurrentEpoch()`：今回の時間窓がまだ有効か
+子プロセスが長く走っても終わらないとき（無限ループ、ある `await` で止まる、ループの中で止めるべきかを見忘れる）は、スケジュールがこの時限で強制的に片付けます。先にプロセス終了を求め、それでも終わらなければ強制終了します。
 
-`isAlive()` / `isCurrentEpoch()` の呼び出しのたびに下の**スタックタイムアウト**カウントダウンが今から再計算される（戻り値自体は延長に影響しない）——半永久ループが生存確認を続ける限り、既定タイムアウトで誤殺されにくい。
+0 より大きくなければなりません。ミリ秒の数字、または `'10m'`、`'1 hour'` のような単位付きの長さを書けます。計時は**子プロセスの起動**から始まります。
 
-スケジュールタスクで監査ログを打つときは 3 つの `Date` をそのまま読める（手 CLI ではだいたい `now` に近い）：
+このレポートは最長だいたい 40 分だと分かっているときは、明示的に上限を付け、ゾンビプロセスが枠を握り続けないようにします。
 
 ```typescript
-import { logger } from '@/services/logger.service';
-
-commander.create('report:daily', {
-  mount: [cron('0 9 * * *')],
-  action: async (ctx) => {
-    logger.info({
-      scheduleTime: ctx.cron.scheduleTime.toISOString(),
-      executionTime: ctx.cron.executionTime.toISOString(),
-      nextScheduleTime: ctx.cron.nextScheduleTime.toISOString(),
-    });
-    await sendReport();
+commander.create('report:hourly', {
+  docs: { summary: '時報' },
+  mount: [
+    cron({
+      time: '0 * * * *',
+      stuckTimeout: '45m', // [!code highlight]
+    }),
+  ],
+  action: async () => {
+    logger.info('heavy report');
   },
 });
 ```
 
-### isAlive()：半永久ループは停止を聞く
+`stuckTimeout` を書かないときも、自動の上限があります。
 
-キュー消費、外部状態ポーリングなど「止められるまで回す」ロジックは `while (ctx.cron.isAlive())`。運用が `cron:stop` すると `false` になりループは抜ける。見ないと子プロセスが手動 kill まで空転したり、スタックタイムアウトまで引きずる。
+| 状況 | 動き |
+| --- | --- |
+| スケジュール間隔が 20 分未満 | 起動から **20 分** 超えて止まっているときに終了する |
+| スケジュール間隔 ≥ 20 分 | **次の起動の前**に先に停止を求め、次の起動時刻になっても終わらなければ強制終了する |
+| すでに次の起動時刻に達した | この回は新しい子プロセスを起動しない |
+| 起動後に `isAlive()` または `isCurrentEpoch()` を呼んだ（まだ `stuckTimeout` を手書きしていない） | いまから **20 分** でカウントダウンをやり直す |
+
+半永久ループでは、`isAlive()` または `isCurrentEpoch()` を呼ぶたびに、停滞のカウントダウンをいまからやり直します（戻り値が真でも偽でも、この延長には影響しません）。ループが確認し続けている限り、既定の 20 分で誤って殺されることはありません。確認をやめるか、ある `await` で止まって呼ばなくなると、カウントダウンが尽きます。
+
+```typescript
+commander.create('queue:drain', {
+  docs: { summary: 'キューを継続して消費する' },
+  mount: [
+    cron({
+      minute: '*',
+      stuckTimeout: '10m', // [!code highlight]
+    }),
+  ],
+  action: async (ctx) => {
+    while (ctx.cron.isAlive()) {
+      // isAlive のたびに延長する。この回の仕事が 10 分を超えると、それでも終了する
+      logger.info('drain queue');
+    }
+  },
+});
+```
+
+`0` や負の数を書くと、計画を集める段階で「停滞タイムアウトが無効」と出て、スケジュールは起きません。
+
+業務の `action` はすでに戻ったのに、閉じていない接続やタイマーのせいでプロセスが終わらないとき、スケジュールはもう少し待ってから警告し、強制終了します。これは停滞タイムアウトとは別の線です。通常は、`action` を終わらせ、プロセスが自分で終わるようにすれば足ります。
+
+## 長いタスクで ctx.cron を使う
+
+定期実行と手打ちの CLI は、同じ Console コンテキストを使います。長く走るタスクでは、**`ctx.cron`** でこのラウンドの時刻を見、二種類の生存判定を分けて使います。二つの判定は用途が違うので、場面ごとに分けてください。
+
+このコマンドを手打ちするとき、三つの時刻はだいたい現在に近く、二つの判定はどちらも `true` です。手打ちの切り分けが、スケジュール窓の外だからといってすぐ終わることはありません。
+
+### 三つの時刻：ログと監査
+
+- `scheduleTime`：このラウンドの計画起動時刻
+- `executionTime`：このラウンドが実際に実行を始めた時刻
+- `nextScheduleTime`：次のラウンドの計画起動時刻
+
+`logger.info` が受け取るのは文字列です。時刻を文言に埋め込めば足ります。
+
+```typescript
+commander.create('report:daily', {
+  mount: [cron('0 9 * * *')],
+  action: async (ctx) => {
+    logger.info( // [!code highlight]
+      `schedule=${ctx.cron.scheduleTime.toISOString()} execution=${ctx.cron.executionTime.toISOString()} next=${ctx.cron.nextScheduleTime.toISOString()}`,
+    );
+    logger.info('send daily report');
+  },
+});
+```
+
+### isAlive()：半永久ループは止められるようにする
+
+キューの消費、外部状態のポーリングのように、誰かが止めるまで回り続ける処理では、`while (ctx.cron.isAlive())` を使います。運用が `cron:stop` を実行したあと、ここは `false` になり、ループは抜けるべきです。一度も確認しないと、子プロセスが空回りし続け、手でプロセスを殺すか、停滞タイムアウトで強制終了されるまで残ることがあります。
 
 ```typescript
 action: async (ctx) => {
   while (ctx.cron.isAlive()) {
-    // [!code highlight]
-    await drainQueue();
+    logger.info('drain queue');
   }
 };
 ```
 
-### isCurrentEpoch()：今回の窓内で終わらせる
+### isCurrentEpoch()：このラウンドの時間窓内で終わったら収める {#iscurrentepoch}
 
-「次の計画トリガー前に」片付けるバッチ（照合、テーブルスキャン）は各ステップ前に `isCurrentEpoch()`。まだ `true` なら次回スケジュール前。`false` なら打ち切り、残りは次ラウンドへ——次の cron と重ならない。
+次の計画起動より前に、一まとまりの仕事を終わらせる必要があるとき（照合、表の走査）は、一歩進める前に `isCurrentEpoch()` を見ます。まだ `true` なら次のスケジュールはまだ来ていません。`false` になったら止め、残りは次のラウンドに残し、次の回と重ならないようにします。
 
 ```typescript
 action: async (ctx) => {
+  const chunks = [1, 2, 3];
   for (const chunk of chunks) {
-    if (!ctx.cron.isCurrentEpoch()) {
-      // [!code highlight]
+    if (!ctx.cron.isCurrentEpoch()) { // [!code highlight]
       break;
     }
-    await processChunk(chunk);
+    logger.info(`process chunk ${chunk}`);
   }
 };
 ```
 
-## 重なり防止：concurrent
+## 子プロセスはどの起動引数を引き継ぐか
 
-長タスクの既定 **`concurrent: 1`**：前ラウンドがまだ終わっていないと、新しい到点トリガーは実行スロットを取りに行く。取れなければ最大 **1 分**待ち、**次トリガーを越えては待たない**——その時点でも空かなければ捨てる。タスクが終わるとスロットはすぐ解放され、次ラウンドは前回のリース切れを待たない。異なる時刻での重なりを許すなら `concurrent` を上げるか `'infinity'`。
+各定期タスクは時刻になると、そのコマンドを走らせる独立した Node プロセスをもう一つ起こします。知っておくべき動きは次です。
 
-同じ到点時刻ではクラスタ全体で最大 `concurrent` 回だけ走る。その枠は一度取ったら返さない。スロット待ち時間は設定できず、実行時間の上限は下の [stuckTimeout](#スタックタイムアウト-stucktimeout)。
+1. 子プロセスは、まずスケジュールプロセスの Node 起動引数をそのまま引き継ぎます。`pnpm aomex cron:start` で起動すると、スクリプトの `--config-file`、`--env-file-if-exists=.env` などが子プロセスへ渡ります。
+2. プロジェクトルートに `node.config.json` があるからといって、フレームワークが引数を自動で足すことはありません。スケジュールプロセス自身が持っていないフラグは、子プロセスにも突然現れません。だから起動コマンド（`package.json` の `aomex` スクリプト）に、必要な Node フラグを書いてください。
+3. そのあと `child` オプションに従い、子プロセスに自分用の引数を足します。同じ名前のフラグは、子プロセス側が勝ちます。
+4. ある一つのタスクのヒープ上限、スレッドプールは、`child` でフィールドごとに上書きします。スケジュールプロセスのフラグだけを変えても、その一つのタスクだけを抑えることはできません。
 
-前ラウンドがちょい超過することが多いなら、既定のまま 1 分以内に再試行させればよい：
+`package.json` のスクリプトは [Console アプリケーション入口](/ja/console/) を見てください。
+
+## 子プロセスの起動引数 child
+
+`child` は `crons({ child: { … } })` に書け、すべてのタスクの既定になります。ある一つの `cron({ child: { … } })` にも書けます。両方に書いたときはフィールドごとに上書きします。タスク側に書いたフィールドはタスクの値、書いていないフィールドは `crons()` の値のままです。
+
+`child` を書かないときも、子プロセスはよりメモリを抑えた既定値を持ち、一台で複数タスクを同時に走らせやすくします。
+
+| フィールド | 設定しないときの既定 | どう理解するか |
+| --- | --- | --- |
+| `optimizeForSize` | `true` | 一つのプロセスのメモリを先に抑え、実行は少し遅くなる |
+| `maxOldSpaceSize` | 追加の制限なし | ヒープ上限は Node に任せる。スケジュールプロセスがすでにヒープ上限フラグを持っていれば、子プロセスは引き継ぐ |
+| `uvThreadpoolSize` | `2` | 非同期ファイル、圧縮、一部の crypto、`dns.lookup()` が使うスレッドプールの大きさ |
+| `v8PoolSize` | `1` | バックグラウンドコンパイル、ガベージコレクション関連のスレッドプールの大きさ |
+| `mallocArenaMax` | `2` | Linux glibc のメモリ割り当て領域の数を抑え、長く走ったときにメモリが少しずつ増えるのを和らげる |
+
+既定で足りるなら、`child` は書かなくて構いません。
+
+数字や百分率が不正なときは、`crons()` / `cron()` を載せる段階で例外になり、プロセスは起きません。ターミナルに、対応するフィールド名と理由が出ます。
+
+### optimizeForSize
+
+オンにすると、子プロセスはメモリ使用量を先に小さくし、実行速度は落ちます。既定は `true` のままです。あるタスクが CPU 寄りで、正規表現が多く、一回の所要時間に敏感なときは、そのタスクだけ `false` にします。
 
 ```typescript
-commander.create('reconcile', {
-  mount: [
-    cron({
-      time: '*/5 * * * *',
-      concurrent: 1,
-    }),
-  ],
-  action: async (ctx) => {
-    await reconcile();
+cron({
+  time: '0 3 * * *',
+  child: {
+    optimizeForSize: false,
   },
 });
 ```
 
-半永久ループが次トリガーを跨ぎうるとき、次の到点は空いたスロットを取れる。前回が「枠を握ったまま」で今回丸ごとスキップ、にはならない。ループは引き続き `isCurrentEpoch()` で窓内に収める。スケジューラが業務を代わりに切ってくれることはない。
+この既定を使わず、スケジュールプロセスに完全に合わせたいときは `'system'` と書きます。この項目を追加で切り替えません。スケジュールプロセスの起動時に対応するフラグがすでに付いていれば、子プロセスは引き続き引き継ぎます。
 
-## 子プロセス起動引数 child
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    optimizeForSize: 'system',
+  },
+});
+```
 
-各定時タスクは action を走らせるために独立した Node 子プロセスを `spawn` する。`child` はこの子プロセスだけに効き、`cron:start` のスケジューラ本体は変えない。`child` を書かなくても、本ライブラリはよりメモリを抑える既定値を子に載せる——複数ジョブが並ぶとき、1 プロセスが少し減れば同じマシンでより多く回せる。
+### maxOldSpaceSize
 
-| オプション         | 省略時の本ライブラリ既定 | 対応                                                                                                                   |
-| ------------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `optimizeForSize`  | `true`                   | `--optimize-for-size`                                                                                                  |
-| `maxOldSpaceSize`  | 注入しない               | ヒープ上限は Node 任せ。スケジューラが既に持つ `--max-old-space-size` / `--max-old-space-size-percentage` は継承される |
-| `uvThreadpoolSize` | `2`                      | 環境変数 `UV_THREADPOOL_SIZE`（libuv 自身の既定は 4）                                                                  |
-| `v8PoolSize`       | `1`                      | `--v8-pool-size=1`（Node 未設定時は多くが 4）                                                                          |
-| `mallocArenaMax`   | `2`                      | 環境変数 `MALLOC_ARENA_MAX`（Linux glibc でのみ意味がある）                                                            |
+子プロセスのヒープ上限を制限します。この値は、使えるヒープの上限だけを止めます。プロセスは実際の使用量どおりにメモリを使います。
 
-既定で足りるなら `child` は書かなくてよい。1 台で多くの子を並べ、ヒープに硬い上限を付けたいときは `crons()` に全体既定を置く：
+既定では設定しません。1 GiB の小さなコンテナ、または一台で多くの子プロセスを並行させたいときは、明示的に上限を付け、一つのタスクがマシン全体のメモリを食い尽くさないようにします。タスク自体が多くのヒープを使うときは、上限を上げます。
+
+数字は MiB で、0 より大きい整数でなければなりません。百分率の文字列、たとえば `'15%'` も書けます。0 より大きく、100 以下である必要があります。
+
+全体の既定（`src/cli.ts` の `crons()` に書く）：
 
 ```typescript
 crons({
   commanders: './src/commanders',
   port: 9786,
   child: {
-    // [!code focus:3]
-    maxOldSpaceSize: 512, // MiB。1 GiB コンテナならヒープ外の余白を残せる
+    maxOldSpaceSize: 512,
   },
 });
 ```
 
-数値の単位は MiB で、0 より大きい整数。`'15%'` のような百分率文字列も可（0 より大きく 100 以下）。そのとき `--max-old-space-size-percentage` を注入する。`0`、小数、`'20 %'`、`'120%'` は `crons()` / `cron()` を掛けた時点で throw し、プロセスは起動しない。
+`512` は 512 MiB です。1 GiB のコンテナでは、こうしてヒープ以外の余裕を残せます。
 
-特定コマンドだけ全体既定と違うときは、その `cron()` の `child` に書く。**フィールド単位で** `crons()` の同名を上書きし、書いていないフィールドは全体値のまま：
+あるタスクがより大きなヒープを要するときは、その `cron()` に書き、全体の同じ名前のフィールドを上書きします。
+
+```typescript
+commander.create('report:heavy', {
+  docs: { summary: '重いレポート' },
+  mount: [
+    cron({
+      time: '0 3 * * *',
+      child: {
+        maxOldSpaceSize: '50%', // [!code highlight]
+      },
+    }),
+  ],
+  action: async () => {
+    logger.info('heavy report');
+  },
+});
+```
+
+`0`、小数、`'20 %'`（パーセント記号の前に空白）、`'120%'` を書くと、プロセスは起きません。
+
+### uvThreadpoolSize
+
+子プロセスで、非同期のファイル読み書き、圧縮、一部の非同期 crypto、`dns.lookup()` が使うスレッドプールの大きさを設定します。HTTP / TCP 自体はこのプールを通りません。
+
+既定は `2` です。タスクの中で上記の操作を同時に何度も行うときは `4` にします。並行がさらに高いときは、実際に合わせて `8` 以上にします。有効範囲は **1–1024** の整数です。
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    uvThreadpoolSize: 4,
+  },
+});
+```
+
+`'system'` と書くと、この値は変えません。スケジュールプロセスがすでに設定していれば、子プロセスは引き続き引き継ぎます。`0` や `1025` を書くと、プロセスは起きません。
+
+### v8PoolSize
+
+子プロセスのバックグラウンドコンパイル、ガベージコレクション関連のスレッドプールの大きさを設定します。
+
+既定は `1` です。起動時に大量のモジュールをコンパイルするとき、または一回のバッチ処理がバックグラウンドのコンパイル / 回収で明らかに止まるときは、`2` か `4` にします。有効範囲は **1–16** の整数です。
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    v8PoolSize: 4,
+  },
+});
+```
+
+`'system'` と書くと、追加では設定しません。スケジュールプロセスが対応するフラグをすでに持っていれば、子プロセスは引き続き引き継ぎます。`0` や `17` を書くと、プロセスは起きません。
+
+### mallocArenaMax
+
+Linux かつ glibc の環境で、メモリ割り当て領域の数を制限し、複数の子プロセスが長く走ったときにメモリが少しずつ増える問題を和らげます。
+
+Linux glibc では既定の `2` のままで足ります。タスクの中で多くのワーカースレッドを開き、割り当てが明らかに遅くなったときは `4` にします。0 より大きい整数でなければなりません。Alpine、macOS などでは、この値を変えても得がないことが多く、既定のままで構いません。
+
+```typescript
+cron({
+  time: '0 * * * *',
+  child: {
+    mallocArenaMax: 4,
+  },
+});
+```
+
+`'system'` と書くと、この値は変えません。スケジュールプロセスがすでに設定していれば、子プロセスは引き続き引き継ぎます。`0` を書くと、プロセスは起きません。
+
+### 一つのタスクで複数フィールドを上書きする
+
+一部のタスクが全体の既定と違うときは、変えたいフィールドだけ変えます。
 
 ```typescript
 commander.create('report:heavy', {
   mount: [
     cron({
       time: '0 3 * * *',
-      child: {
-        // [!code focus:5]
-        optimizeForSize: false, // CPU 集約で速く回したい
+      child: { // [!code focus:5]
+        optimizeForSize: false,
         maxOldSpaceSize: '50%',
         uvThreadpoolSize: 4,
       },
     }),
   ],
   action: async () => {
-    await heavyReport();
+    logger.info('heavy report');
   },
 });
 ```
 
-`optimizeForSize: true`（既定）はプロセス常駐メモリを抑え、実行速度は落ちる。正規表現が多い、単発の所要時間に敏感なら `false` にし、`--no-optimize-for-size` を注入する。
+`crons()` ですでに `maxOldSpaceSize: 512` を設定しているなら、上のタスクは `'50%'` を使い、`optimizeForSize` と `uvThreadpoolSize` もタスク自身の値を使います。書いていない `v8PoolSize`、`mallocArenaMax` は全体の値のままです（全体も書いていなければ既定）。
 
-`uvThreadpoolSize` は 1–1024 の整数。ファイル読み書き、圧縮、非同期 crypto、`dns.lookup()` を同時に何度もするなら 4。さらに並列が高いなら 8 以上。HTTP / TCP はこのプールを使わない。
-
-`v8PoolSize` は 1–16 の整数。起動時に大量モジュールをコンパイルする、またはバッチがバックグラウンドのコンパイル / GC で明らかに詰まるなら 2 か 4。
-
-`mallocArenaMax` は 0 より大きい整数。Linux glibc では既定 2 で、多数 arena による RSS のじわ上がりを抑える。`worker_threads` が多くネイティブ確保が明らかに遅いなら 4。Alpine や macOS など非 glibc では、この値を変えても得はほぼない。
-
-本ライブラリ既定を使わず、スケジューラに合わせたいときは該当フィールドを `'system'` にする。そのスイッチは注入せず、その環境変数も上書きしない。スケジューラが同じフラグや環境変数を既に持っていれば、子はそれを継承する。
+四項目ともスケジュールプロセスに戻す：
 
 ```typescript
 cron({
@@ -238,92 +574,42 @@ cron({
 });
 ```
 
-`child` は継承した `execArgv` の**後ろ**に付き、同名 Node フラグは子側が勝つ。`UV_THREADPOOL_SIZE` / `MALLOC_ARENA_MAX` もスケジューラから継承した同名環境変数を上書きする。
+## 複数レプリカでは共有 store に切り替える
 
-## スケジュール実行で引数 args
+既定の `store` はいまのプロセスのメモリです。手元でスケジュールプロセスを一つだけ走らせるなら足ります。複数のレプリカに乗ると、各プロセスが時刻のたびにそれぞれ一回ずつ走ります。日報が二通届く、照合が二回走る、というのはだいたいこれが原因です。
 
-スケジュール実行でも CLI 引数が要るとき **`args`**——手入力と同じ [options()](/ja/console/options) 検証を再度通る。フィールド名を揃える：
+複数レプリカを一緒に走らせ、同じ計画はクラスタ全体で `concurrent` に従って枠を取り合う、という形にするには、みんなが共有する [`Caching`](/ja/core/cache)（よく使うのは Redis）を `crons()` に渡します。スケジュールと排他はこのストレージが協調するので、業務の `action` で自分で分散ロックを足す必要はありません。
+
+プロジェクトにまだ Redis アダプタが無ければ、先にプロジェクトルートでインストールします。
+
+```bash
+pnpm add @aomex/cache @aomex/cache-redis-adapter
+```
+
+スキャフォールドにすでに `src/services/cache.service.ts` があり、中身が Redis なら、この `cache` を `store` に渡します。
 
 ```typescript
-import { cron } from '@aomex/cron';
-import { options } from '@aomex/console';
-import { rule } from '@aomex/common';
+// src/cli.ts
+import { commanders, ConsoleApp } from '@aomex/console';
+import { crons } from '@aomex/cron';
+import { cache } from '@/services/cache.service';
+import { logger } from '@/services/logger.service';
 
-commander.create('export', {
+const app = new ConsoleApp({
+  logger,
+  language: 'ja-JP',
   mount: [
-    cron({
-      // [!code focus:6]
-      time: '0 2 * * *',
-      args: ['--out', '/data/nightly.csv', '--limit', '1000'], // [!code highlight]
+    crons({
+      commanders: './src/commanders',
+      port: 9786,
+      store: cache, // [!code highlight]
     }),
-    options({
-      out: rule.string(),
-      limit: rule.int().min(1).default(100),
-    }),
+    commanders('./src/commanders'),
   ],
-  action: async (ctx) => {
-    await exportCsv(ctx.options);
-  },
 });
 ```
 
-## スタックタイムアウト stuckTimeout
-
-子プロセスが長く終わらない（無限ループ、ある await で固まる、`isAlive` 忘れ）とき、スケジューラは **stuckTimeout** で強制終了：期限で先に `SIGTERM`、まだなら `SIGKILL`。計時は**子プロセス起動**から。0 より大きく必須。ミリ秒または `10m`、`1 hour` など。
-
-「このレポート最長 40 分」と分かっているときは明示上限でゾンビ占拠を防ぐ：
-
-```typescript
-commander.create('report:hourly', {
-  mount: [
-    cron({
-      // [!code focus:5]
-      time: '0 * * * *',
-      stuckTimeout: '45m', // [!code highlight]
-    }),
-  ],
-  action: async (ctx) => {
-    await heavyReport();
-  },
-});
-```
-
-半永久ループでは **`isAlive()` / `isCurrentEpoch()` のたび**にスタックカウントダウンが今から再計算（戻り値は延長に影響しない）。ループが生存確認を続ける限り既定 20 分で誤殺されにくい。確認を止めるか `await` 内でデッドロックして呼ばなくなると、カウントが尽きる：
-
-```typescript
-commander.create('queue:drain', {
-  mount: [
-    cron({
-      minute: '*',
-      stuckTimeout: '10m', // [!code highlight]
-    }),
-  ],
-  action: async (ctx) => {
-    while (ctx.cron.isAlive()) {
-      // [!code highlight]
-      // 各 isAlive で延長；drainQueue 内で 10m 超え固まっても殺される
-      await drainQueue();
-    }
-  },
-});
-```
-
-**stuckTimeout 未設定**でも自動上限あり：
-
-| 場合                                                                       | 動作                                                           |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| スケジュール間隔 **20 分未満**                                             | 起動から **20 分**超え固まれば終了                             |
-| スケジュール間隔 **≥** 20 分                                               | **次トリガー前**に `SIGTERM`、到点でも終わらなければ `SIGKILL` |
-| すでに次トリガーに達している                                               | 今回はスロットを取らず、子プロセスも起動しない                 |
-| 起動後 `isAlive()` / `isCurrentEpoch()` を呼ぶ（手書き stuckTimeout なし） | カウントダウンは今から **20 分**で再計算                       |
-
-業務終了後もイベントループを握ったままなら、スケジューラは別経路で強制終了（警告の後 kill）——スタックタイムアウトとは別線。通常 action は仕事を終えて自然終了させる。
-
-## 複数レプリカ：共有 store
-
-既定 `store` はプロセス内 `Caching`（memory）：単機 Console で足りる。複数 Pod / 複数機では各プロセスが各自トリガー——日報が二通、照合が二重はここから。
-
-複数レプリカで同じ計画をクラスタ全体で `concurrent` 分だけ奪い合うには `crons()` に**共有 `Caching`**（よく Redis）。スケジュールと排他は store が調整。業務 action に分散ロックは不要。
+`crons()` の中で直接 `new Caching(...)` しても構いません。手元の単一プロセスでは Redis を上げる必要はありません。
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -332,24 +618,18 @@ import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 crons({
   commanders: './src/commanders',
   port: 9786,
-  store: new Caching(
-    // [!code highlight]
+  store: new Caching( // [!code highlight]
     new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
   ),
 });
 ```
 
-::: warning
-複数レプリカで既定メモリ store のままだと、同じ cron が**各**レプリカで 1 回ずつ走る。ローカル単プロセスなら Redis 不要。
-:::
+`host` / `port` は自分の Redis の住所に差し替えてください。つながらないと、スケジュールは枠を確実に取れず、複数レプリカでも重複実行が起き得ます。
 
-| 方式                            | いつ使う                                               |
-| ------------------------------- | ------------------------------------------------------ |
-| プロセス内 `@aomex/cron`        | `options()` と共有、排他と管理口が要る                 |
-| システム crontab で `aomex xxx` | 極めてシンプルなスケジュール、プロセス内ロック無しで可 |
+複数レプリカのまま既定のメモリ store を使うと、同じ計画が各レプリカで一回ずつ起動します。
 
-## 次のステップ
+ごく簡単な定期実行だけでよく、プロセス内の排他が無くてもよいなら、システムの crontab で `pnpm aomex あるコマンド` を定期実行しても構いません。`options()` と共用したい、排他と `cron:stats` の管理が要るときは、このページのプロセス内 Cron を使います。
 
-- コマンドとエイリアス：[コマンドルーティング](/ja/console/commander)
-- CLI 引数：[入力パラメータ](/ja/console/options)
-- Console 入口：[Console アプリ](/ja/console/)
+コンテナでスケジュールを止めるときは、停止処理に十分な時間を残してください。そうしないとタスクが即座に切られることがあります。たとえば Docker では停止待ちを長くし（`docker stop -t 600`）、オーケストレーションでは優雅な終了時間を大きくします。
+
+コマンドとプレフィックスは [コマンドルーティング](/ja/console/commander)。CLI 引数は [入力パラメータ](/ja/console/options)。入口は [Console アプリケーション入口](/ja/console/)。

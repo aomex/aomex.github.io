@@ -4,24 +4,27 @@ outline: deep
 
 # rule.enum()
 
-フィールドを **有限集合**に制限：status、sort、role（OpenAPI enum に載る）。
+並び順、注文状態、メンバーのロールは、取りうる値が数種類しかありません。`rule.enum()` はフィールドを有限集合に制限します。通過後の型はリテラルのユニオン（たとえば `'asc' | 'desc'`）に狭まり、OpenAPI では `enum` と書かれます。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+集合にない値は、[クエリ文字列](/ja/web/query) に載せたあとふつう **422** です。ある一つの値と等しくなければならないときは [literal](./literal)。任意 / 既定値は [共通チェーン](../chain)。
+
+一覧の並びは `src/schemas/list-query.schema.ts` に書きます。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
 export const listQuery = schema({
-  sort: rule.enum(['asc', 'desc']).default('desc'), // [!code highlight]
+  sort: rule.enum(['asc', 'desc']).default('desc'),
 });
-// ?sort=asc → 'asc'；不正値 → 失敗
 ```
 
-- 配列引数はリテラルユニオンに推論される（例：`'asc' | 'desc'`）。
-- pick / omit で新しい enum バリデーターになり、optional / default はしばしば維持。
-- pick / omit が空、または default が集合外だと設定時に例外。
+- `?sort=asc` → `'asc'`
+- `sort` を省略 → `'desc'`
+- `?sort=hot` → 422
 
-すでに TypeScript の `enum`（または `as const` の列挙オブジェクト）があるなら、`rule.enum` にそのまま渡せる。配列を手で書き写す必要はない：
+## TypeScript の enum を直接渡す
+
+業務側にすでに `enum` があるなら、配列をもう一度手で写す必要はありません。`src/schemas/color.schema.ts` に書けます。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -34,37 +37,39 @@ enum Color {
 export const patchBody = schema({
   color: rule.enum(Color), // [!code highlight]
 });
-// { color: 'red' } → Color.Red；'green' → 失敗
 ```
 
-通過後の型は enum メンバー（`Color`）で、裸の `'red' | 'blue'` ではない——`ctx.body.color` を `Color.Red` と比較できる。数値 enum も同様で、推論は `Status`：
+- `{ color: 'red' }` → 通過。型は `Color` で、`Color.Red` と比較できる
+- `{ color: 'green' }` → 422
+
+数値 enum も同じです。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-enum Status {
+enum Status { // [!code focus:6]
   Off = 0,
   On = 1,
 }
 
-rule.enum(Status); // → Status
+rule.enum(Status);
 ```
 
-`enum` キーワードがなく定数オブジェクトだけのときは `as const` を付けて渡し、推論は値のユニオンになる：
+`enum` キーワードがなく、定数オブジェクトだけあるときは `as const` を付けます。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 const Role = { Admin: 'admin', User: 'user' } as const;
 
-rule.enum(Role); // → 'admin' | 'user'
+rule.enum(Role);
 ```
 
-オブジェクトの値は string / number のみ。真偽値は配列形式 `rule.enum([true, false])` を使う。
+このとき型は `'admin' | 'user'` です。オブジェクトの値は string か number だけです。真偽の列挙は `rule.enum([true, false])` と書きます。
 
-### pick(...values | values[])
+## pick(...values または values[])
 
-**いつ使うか：** 全状態は管理画面；ユーザー公開 API は draft → published のみ。
+列挙した値だけを**残し**、新しい列挙ルールを得ます。`optional` / `nullable` / `default` はそのまま残ります。管理画面では全状態が見え、ユーザーの公開 API では `draft` と `published` だけ許す、といったときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -74,11 +79,13 @@ status.pick('draft', 'published');
 status.pick(['draft', 'published']);
 ```
 
-TS enum を渡した場合、pick / omit はメンバーそのものでよい：`rule.enum(Color).pick(Color.Red, Color.Blue)`。
+TS の enum を渡したときは、メンバー自身を使います。`rule.enum(Color).pick(Color.Red, Color.Blue)`。
 
-### omit(...values | values[])
+`pick` のあと集合が空になると、設定段階で例外が飛びます。元に `default('archived')` があり、`pick` で `archived` を外すと、既定値が集合に入らないので、こちらも設定段階で例外になります。
 
-**いつ使うか：** 作成時に archived 不可；フィルタ UI から内部状態を除外。
+## omit(...values または values[])
+
+列挙した値を**外し**、新しい列挙ルールを得ます。作成時に `archived` を選べない、絞り込みのドロップダウンから内部状態を外す、といったときに使います。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -86,17 +93,17 @@ import { rule } from '@aomex/common';
 rule.enum(['draft', 'published', 'archived']).omit('archived');
 ```
 
-default 変更後も pick/omit 後の集合内に残す。
+外したあと、`'archived'` は 422 になります。こちらも `default` が新しい集合に残っていることを確認します。
 
-### strict(is?: boolean)
+## strict(is?: boolean)
 
-**いつ使うか：** 数値 enum で body がすでに number；query 文字列はデフォルトのままが多い。
+既定では、query の `'1'` は数値列挙の `1` に収まり、`'true'` は真偽の `true` に収まります。strict を開くと、この変換をしなくなります。JSON body の数値列挙がすでに number のときに開けます。query の文字列はふつう既定のままにします。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.enum([0, 1, 2]).strict();
-// '1' → 失敗；1 → 通過
 ```
 
-共通チェーンは [共通チェーン](../chain)；[literal](./literal)、[oneOf](./one-of)、[string](./string)。
+- `1` → 通過
+- `'1'` → 422

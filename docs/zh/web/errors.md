@@ -4,19 +4,56 @@ outline: deep
 
 # 错误格式
 
-让全站（或某个模块）的 ctx.throw 变成统一的 JSON 信封，而不是默认纯文本：在 mount 上挂 formatError，用 handler 决定最终 body，用 content 锁定类型和 OpenAPI。改形状走这里，别在 app.on('error') 里硬改 body——时机晚，容易和已写出的响应打架。
+接口里用 `ctx.throw` 拒绝请求时，如果什么都不配，客户端拿到的是一段**纯文本**（例如 `Not Found`）。很多前端希望失败时也是 JSON，例如 `{ "code": "NOT_FOUND", "message": "..." }`。
+
+`formatError` 就是做这件事的中间件：挂在 mount 上，用 `handler` 决定最终 JSON，用 `content` 锁定字段形状，并供 OpenAPI 借用。改错误形状走这里。不要在 `app.on('error')` 里改响应体——那时往往已经晚了。
+
+服务还没起来、或路由里还不会 `ctx.throw` 时，先看 [Web 应用入口](/zh/web/)、[接口路由](/zh/web/router)、[约束响应](/zh/web/response)。`formatError` 从 `@aomex/web` 导入；`rule` 从 `@aomex/common` 导入。校验失败的提示语言跟 [WebApp.language](/zh/web/#language) 走。若成功和失败还要再包进同一层 `{ success, data }`、外层 HTTP 固定 200，见 [响应体套壳](/zh/web/envelope)。套壳之前，通常先用本页把错误收成 JSON。
+
+脚手架项目里往往已有 `src/middleware/format-error.md.ts`。你可以对照本页改那一份，或按下面从零挂到 `src/web.ts`。
+
+## 先看不配时的样子
+
+任意一条会失败的路由，例如：
 
 ```typescript
+// src/routers/user.router.ts
+import { Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/users/0', {
+  action: async (ctx) => {
+    ctx.throw(404, 'user not found');
+  },
+});
+```
+
+启动后：
+
+```bash
+curl -i http://localhost:3000/users/0
+```
+
+在**还没挂** formatError 时，状态是 404，body 是纯文本。挂上之后，同样的请求会变成 JSON。
+
+## 全站改成 `{ code, message }`
+
+打开 `src/web.ts`，把 `formatError` 放在 `routers(...)` **前面**。这样任意路由里 throw，都会先经过这一层。
+
+```typescript
+// src/web.ts
 import { rule } from '@aomex/common';
 import { formatError, routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
 
-new WebApp({
-  // services / logger / language / proxyIP —— 见 [应用入口](/zh/web/)
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
   mount: [
-    formatError({
-      // [!code focus:13]
+    formatError({ // [!code focus:12]
       content: {
-        // [!code highlight]
         code: rule.string(),
         message: rule.string(),
       },
@@ -30,58 +67,54 @@ new WebApp({
     routers('./src/routers'),
   ],
 });
+
+app.listen(3000);
 ```
 
-把 `formatError` 挂在 routers **外面、靠前**，这样任意路由里 throw，只要没被更内层接住，都会进这个 handler。
+再请求一次 `/users/0`：
 
-handler 返回值形状要对齐 content；`ctx.throw(403, { code: 'FORBIDDEN' })` 时业务码多在 err.code，文案在已净化的 err.message。省略 statusCodes 时，这一层接管**全部** 4xx / 5xx。
-
-OpenAPI 上，formatError **不会**自己往 `responses` 写文档槽——只挂临时约定键，供路由上的 `response({ statusCode: 4xx/5xx })`（以及鉴权中间件声明的 401 / 403）在没写 `content` 时整份借用错误形状。**错误状态码要进文档，须由 `response()`（或鉴权）显式声明**；只挂 formatError、路由不声明 422，生成出来的 operation 里不会凭空出现错误响应。**2xx / 3xx**（如 204）不会借用。嵌套多层 formatError 时，内层写完约定键后会还给外层，互不永久覆盖。不挂 formatError 时，客户端仍是框架默认的纯文本错误。
-
-接手时一般会清掉当前响应上已有的头，再按错误码重设状态并 send 新 body。别把 err.raw、堆栈、SQL 写进 handler 返回值——对外只给净化后的信息。
-
-## 模块内层信封
-
-全局 formatError 管整站默认形状；**/admin** 或开放 API 子域若要另一套字段名（`error` / `detail` 而不是 `code` / `message`），在对应 `Router({ mount: [formatError(...)] })` 里再挂一层。洋葱内侧先接住 throw，该前缀下的路由走内层信封，其它路径仍用外层。
-
-/admin 要另一套字段名时，在 Router 内再挂一层：
-
-```typescript
-import { formatError, Router } from '@aomex/web';
-
-// [!code focus:19]
-const adminRouter = new Router({
-  prefix: '/admin',
-  mount: [
-    formatError({
-      // [!code highlight]
-      content: {
-        error: rule.string(),
-        detail: rule.string().optional(),
-      },
-      handler(err) {
-        return {
-          error: err.code ?? 'ADMIN_ERROR',
-          detail: err.message,
-        };
-      },
-    }),
-    auth.authenticate('bearer'),
-  ],
-});
+```bash
+curl -i http://localhost:3000/users/0
 ```
 
-洋葱里**内侧先 catch**：/admin/* 走内层形状，其它路由继续用全局兜底。
+状态仍是 404，body 类似 `{ "code": "ERROR", "message": "user not found" }`。`ctx.throw(404, 'user not found')` 没有传业务码时，`err.code` 是空的，所以落到你写的 `'ERROR'`。
 
-## statusCodes 局部接管
+`handler` 收到的 `err` 里，常用这些字段：
 
-`statusCodes` 限定**这一层** formatError 只处理列出的 HTTP 状态码（常见只包 **422** 等校验类；业务里自抛的 400 也可列入）。其它 4xx / 5xx 继续冒泡到外层 handler，适合「校验错误统一 JSON、业务 403 仍走全局信封」的分工。
+| 字段 | 含义 |
+| --- | --- |
+| `err.statusCode` | HTTP 状态码，如 404、422 |
+| `err.code` | 业务码。`ctx.throw(403, { code: 'FORBIDDEN' })` 时能读到 |
+| `err.message` | 已经按规则处理过的文案：允许公开时用你传入的说明，否则用该状态码的标准短句 |
+| `err.expose` | 是否允许把细节给客户端。4xx 默认允许，5xx 默认不允许 |
 
-只想管校验类错误，其它码交给外层：
+`handler` 的返回值必须和 `content` 一致。多写字段、少写字段，TypeScript 会报错。
+
+::: warning
+不要把堆栈、SQL、内部路径写进 `handler` 的返回值。需要记日志时用 [logger](/zh/core/logger)，不要把内部细节回给客户端。
+:::
+
+## handler 以外还能配什么
+
+都写在 `formatError({ ... })` 里。
+
+| 选项 | 必填 | 做什么 |
+| --- | --- | --- |
+| `handler` | 是 | 根据错误生成响应 body |
+| `content` | 否 | body 的字段形状。写了之后，handler 返回值必须对得上；OpenAPI 也可借用这份形状 |
+| `statusCodes` | 否 | 只处理列出的 4xx / 5xx。不写则处理全部错误状态 |
+| `contentType` | 否 | 文档里的媒体类型。不写时，有对象型 `content` 则按 JSON |
+| `description` | 否 | 写进文档的说明 |
+| `example` | 否 | 文档里的示例 |
+| `headers` | 否 | 文档里声明的响应头形状 |
+
+`handler` 必填，所以上面的最小例子已经包含它。`content` 强烈建议写上，否则类型和文档都锁不住形状。
+
+只处理校验失败（422）、其它错误交给外层时，用 `statusCodes`：
 
 ```typescript
-formatError({ // [!code highlight]
-  statusCodes: [422],
+formatError({
+  statusCodes: [422], // [!code highlight]
   content: {
     code: rule.string(),
     message: rule.string(),
@@ -95,9 +128,71 @@ formatError({ // [!code highlight]
 }),
 ```
 
-## 和路由 throw 配合
+不在列表里的状态（例如业务里 `ctx.throw(403)`）会继续交给更外层的 formatError。若外层也没有，客户端仍可能看到默认纯文本。可以这样对照：先让某条路由在校验失败时 422、在业务里 `ctx.throw(403)`，再分别请求。422 应走这份 JSON；403 若没有外层 formatError，仍是纯文本。
 
-路由里用 `ctx.throw(status, …)` 主动结束请求并走错误链：缺资源 **404**、参数业务校验 **400**、权限 **403** 等。第二参可以是字符串或带 `code` 的对象，formatError 的 handler 从 `err` 上取码和文案拼进 content。
+给文档补说明和示例：
+
+```typescript
+formatError({
+  content: {
+    code: rule.string(),
+    message: rule.string(),
+  },
+  description: '统一错误体',
+  example: { code: 'ERROR', message: 'user not found' },
+  contentType: 'json',
+  handler(err) {
+    return {
+      code: err.code ?? 'ERROR',
+      message: err.message,
+    };
+  },
+}),
+```
+
+错误状态要出现在 OpenAPI 里，还须在路由上写 [response()](/zh/web/response)，例如 `response({ statusCode: 422 })`。只挂 formatError、路由不声明 422，生成的文档不会凭空出现这条错误响应。成功状态（2xx）和 204 不会去借用错误形状。鉴权中间件声明的 401 / 403，在没手写 content 时也可以借用这里的形状，见 [身份认证](/zh/web/auth/)。
+
+## 只改 /admin 的字段名
+
+全局 formatError 管整站默认形状。若 `/admin` 要改成 `error` / `detail`，在对应 Router 的 mount 里再挂一层。更靠近路由的那一层会先接到 throw，因此 `/admin` 下走内层形状，其它路径仍用外层。
+
+```typescript
+// src/routers/admin.router.ts
+import { rule } from '@aomex/common';
+import { formatError, Router } from '@aomex/web';
+
+export const router = new Router({
+  prefix: '/admin',
+  mount: [
+    formatError({ // [!code focus:12]
+      content: {
+        error: rule.string(),
+        detail: rule.string().optional(),
+      },
+      handler(err) {
+        return {
+          error: err.code ?? 'ADMIN_ERROR',
+          detail: err.message,
+        };
+      },
+    }),
+  ],
+});
+
+router.get('/ping', {
+  action: async (ctx) => {
+    ctx.throw(403, { code: 'FORBIDDEN' });
+  },
+});
+```
+
+访问 `/admin/ping`，应看到 `{ "error": "FORBIDDEN", "detail": "..." }`。访问其它路径上的 throw，仍是全局的 `{ code, message }`。
+
+把内层 formatError 挂到全局 `routers` **后面**是无效的：请求进不了那一层。组内专用形状要挂在该 Router 上。
+
+## 路由里怎么 throw
+
+`ctx.throw` 会结束当前请求，并进入错误处理。常用写法：
 
 ```typescript
 ctx.throw(404);
@@ -105,21 +200,30 @@ ctx.throw(400, 'name required');
 ctx.throw(403, { code: 'FORBIDDEN' });
 ```
 
-需要把 5xx 的 message 暴露给客户端时（默认不暴露）：
+第三种把业务码放进对象。formatError 的 handler 从 `err.code` 读取。
+
+默认情况下，5xx 不会把你写的说明原文给客户端（避免漏出内部信息）。若这条 5xx 的说明可以公开：
 
 ```typescript
 ctx.throw(500, 'payment gateway timeout', { expose: true });
 ```
 
-`expose: true` 时响应体会展示 message——别把 SQL、内部路径写进去。业务里若已误写过头或 body 再 throw，交给 formatError 整份替换即可，别在 action 里拼一半错误 JSON。
+`expose: true` 时，响应里会出现你写的 message。不要把 SQL、磁盘路径写进去。
 
-action / 中间件里没接住的异常，框架会 `app.emit('error', err, ctx)`，并默认按 `expose` 打到 [logger](/zh/core/logger)——日常靠日志出口即可，不必为了上报再听 `error`。**别在 `app.on('error')` 里改响应体**——时机晚，容易和已写出的响应打架。见 [应用入口 · app.on('error')](/zh/web/#apponerror)。
+若还要顺便带上响应头，可以放在第三个参数的 `headers` 里。需要让客户端稍后再试时，带上 `Retry-After`：
 
-若还要把成功体和错误体再包进同一层 `{ success, data, statusCode }`、外层 HTTP 固定 200，见 [响应体套壳](/zh/web/envelope)（常与 formatError 一起配）。
+```typescript
+ctx.throw(429, 'too many requests', {
+  headers: { 'Retry-After': '30' },
+});
+```
 
-## 下一步
+只有 `Set-Cookie` 允许写成字符串数组，其它头用字符串或数字。
 
-- [响应体套壳](/zh/web/envelope)（统一外壳与 HTTP 200）
-- [约束响应](/zh/web/response)（怎么发 send / throw / redirect，以及每条路由声明状态码）
-- [应用入口](/zh/web/)（services / logger / language 等全局配置）
-- [WebApp.language](/zh/web/#language)（校验与错误文案语言）
+`if (!user) { return ctx.throw(404); }` 这种写法，能让后面的代码把 `user` 当成一定存在。
+
+formatError 挂在 `routers` 后面时，路由里的 throw 走不到它，客户端仍是纯文本。`handler` 返回的字段和 `content` 不一致时，类型检查失败。业务失败却 `ctx.send(404, ...)`：挂了 response() 之后类型对不上，也和「失败走 throw」的约定不一致。
+
+没接住的异常会打到入口传入的 logger。一般不必为了记日志去听 `app.on('error')`。**不要在那里改响应体。** 见 [应用入口 · app.on('error')](/zh/web/#apponerror)。
+
+成功和失败还要共用同一层外壳、外层 HTTP 固定 200 时，接着看 [响应体套壳](/zh/web/envelope)。

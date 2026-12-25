@@ -4,25 +4,41 @@ outline: deep
 
 # パスパラメータ
 
-ルートを `/users/:id` のように書くと、一致したセグメントはまず**文字列**として `ctx.request.params` に入ります。`mount` の `params()` で型と範囲を検証し、業務ではクリーンな `ctx.params` を使います。形が不正なら **422**、存在しなければ **404**。
+`/users/42` の `42` がパスパラメータです。URL のパスの途中に書かれ、「この一つ」のリソースを指します。ルートを `/users/:id` にしたあと、マッチしたこの一段は、まず**文字列**として `ctx.request.params` に入ります。
+
+ルートの mount に `params()` を載せ、[バリデータ](/ja/validators/) で型と範囲を検証します。通れば、業務では `ctx.params` を使います。形が正しくなければ **422** を返します。形は正しいがデータベースにその人がいないときは、action の中であなたが **404** を返します。パステンプレートの書き方（`:id`、省略できる段、ワイルドカード）は [API ルート · パスの書き方](/ja/web/router#路径写法rou3) を見てください。サービスがまだ上がっていないときは、先に [Web アプリのエントリ](/ja/web/) と [API ルート](/ja/web/router) を見てください。`params()` は `@aomex/web` から、`rule` は `@aomex/common` から import します。追加のパッケージは不要です。
+
+## /users/:id を数字にする
+
+`src/routers/user.router.ts` を新しく作ります（すでにファイルがあるときは、このルートを足してください）。
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
 export const router = new Router();
 
-// [!code focus:16]
-router.get('/users/:id', {
+const users = [
+  { id: 1, name: 'Ada' },
+  { id: 2, name: 'Bob' },
+];
+
+function findUser(id: number) {
+  return users.find((item) => {
+    return item.id === id;
+  });
+}
+
+router.get('/users/:id', { // [!code focus:15]
   mount: [
     params({
-      // [!code highlight]
       id: rule.int().min(1),
     }),
   ],
   action: async (ctx) => {
     const { id } = ctx.params;
-    const user = await findUser(id);
+    const user = findUser(id);
     if (!user) {
       return ctx.throw(404, 'user not found');
     }
@@ -31,28 +47,74 @@ router.get('/users/:id', {
 });
 ```
 
-`:id` が任意文字列にマッチしても合法 ID ではありません——範囲・UUID はバリデータへ。形の誤りは **422**、未存在は **404**。監視で typo を欠落リソースと混同しないでください。
+`:id` は任意の一段の文字にマッチしますが、それが正しい id だという意味ではありません。範囲や整数かどうかはバリデータに任せます。形の誤りは **422**、その人が見つからないときは **404** にします。そうしないと、監視は「id の書き間違い」を「リソースがない」として数えてしまいます。
 
-`params({ id: rule.int().min(1) })` のあと `ctx.params.id` は number。ルートテンプレート `:userId` と schema キー `userId` は一致させる必要があります。`params()` なしは文字列のみ——`"42"` と `42` が業務で混ざりやすい。パスがルートにマッチしなければ `params()` は実行されず、それは 404 の話で検証 422 ではありません。
+`if (!user)` のあとでも `user` を使うときは、`return ctx.throw(...)` と書いてください。throw だけで return しないと、そのあとのコードは型のうえでは `user` を空値として扱うことがあります。
 
-ルートが `:userId` なのに `params({ id: ... })` だとキーが一致しません。`query` で id を重複させて query を正としないでください——パスと query がずれるとキャッシュ・権限・ログが壊れます。
+サービスを起動したあと:
 
-## UUID と複数セグメント
-
-外部 ID が UUID のときは `rule.uuid()` を使い、任意文字列を合法な主キーにしないでください。パスに複数プレースホルダ（`/users/:userId/posts/:postId`）があるときは、**同じ** `params({ ... })` にすべてのキーを宣言し、キー名はルートテンプレートと一致させます。
-
-UUID を外部公開するリソース：
-
-```typescript
-params({ id: rule.uuid() }),
+```bash
+curl http://localhost:3000/users/1
+curl http://localhost:3000/users/ab
+curl http://localhost:3000/users/99
 ```
 
+1 本目は Ada の JSON を返します。2 本目の `ab` は整数ではないので **422** です。3 本目は形は正しいがリストにないので **404** です。パスを `/user/1`（s が足りない）と書くと、ルート自体がマッチせず、これも 404 ですが、それは「このルートがない」であり、params() は動きません。
+
+`params({ id: rule.int().min(1) })` を載せたあと、`ctx.params.id` は number です。ルートテンプレートの名前と schema のキーは一致していなければなりません。ルートが `:userId` なら、schema も `userId` と書きます。params() を載せていないときは、値はまだ文字列で、`"42"` と `42` を比べるときに混ざりやすいです。
+
+::: warning
+query にもう一度 id を送り、query を正としないでください。パスと query が食い違うと、キャッシュ、権限、ログが揃わなくなります。
+:::
+
+## UUID と、一本のパス上の複数パラメータ
+
+外向けの id が UUID なら、`rule.uuid()` を使い、任意の文字列を正しい主キーとして扱わないようにします。UUID とは何か、ほかにどんな書き方があるかは [rule.uuid()](/ja/validators/rules/uuid) を見てください。
+
+次の全文を `src/routers/user.router.ts` に貼ります（このページ最初の `/users/:id` を置き換えても構いません）。
+
 ```typescript
-// [!code focus:13]
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { params, Router } from '@aomex/web';
+
+export const router = new Router();
+
+const users = [
+  { id: '550e8400-e29b-41d4-a716-446655440000', name: 'Ada' },
+];
+
+router.get('/users/:id', { // [!code focus:16]
+  mount: [
+    params({
+      id: rule.uuid(),
+    }),
+  ],
+  action: async (ctx) => {
+    const user = users.find((item) => {
+      return item.id === ctx.params.id;
+    });
+    if (!user) {
+      return ctx.throw(404, 'user not found');
+    }
+    ctx.send(user);
+  },
+});
+```
+
+```bash
+curl http://localhost:3000/users/550e8400-e29b-41d4-a716-446655440000
+curl http://localhost:3000/users/1
+```
+
+1 本目は Ada の JSON を返すはずです。2 本目の `1` は UUID ではないので **422** です。
+
+一本のパスにプレースホルダが複数あるときは、**同じ** `params({ ... })` の中ですべてのキーを宣言し、キー名はルートテンプレートと一致させます。
+
+```typescript
 router.get('/users/:userId/posts/:postId', {
   mount: [
     params({
-      // [!code highlight]
       userId: rule.int().min(1),
       postId: rule.int().min(1),
     }),
@@ -64,9 +126,11 @@ router.get('/users/:userId/posts/:postId', {
 });
 ```
 
-## param schema の再利用
+`/users/1/posts/9` にアクセスすると、応答の二つのフィールドはどちらも数字です。`/users/ab/posts/9` は **422** になります。キーを一つ書き忘れると、その値は `ctx.params` に現れません。
 
-`:id` が複数ルートに繰り返すときは `params` 形状を schema ファイルへ。[body / query の再利用](/ja/web/body) と同じです。int → uuid など ID 規則の変更は schema 一箇所で済みます。
+## 複数のルートで同じ id 規則を使う
+
+`:id` が複数のルートに繰り返し出るときは、params の形を schema ファイルに抜き出します。body / query の再利用と同じやり方です。あとで int を uuid に変えるときも、schema の一箇所だけ直せば済みます。
 
 ```typescript
 // src/schemas/user-id-param.schema.ts
@@ -78,42 +142,49 @@ export const userIdParamSchema = schema({
 ```
 
 ```typescript
-import { params } from '@aomex/web';
+// src/routers/user.router.ts
+import { params, Router } from '@aomex/web';
 import { userIdParamSchema } from '@/schemas/user-id-param.schema';
 
-router.get('/users/:id', {
-  // [!code focus:5]
-  mount: [params(userIdParamSchema)], // [!code highlight]
+export const router = new Router();
+
+router.get('/users/:id', { // [!code focus:6]
+  mount: [params(userIdParamSchema)],
   action: async (ctx) => {
-    ctx.send(await findUser(ctx.params.id));
+    ctx.send({ id: ctx.params.id });
   },
 });
 ```
 
-`params()` を掛けたあと、OpenAPI の path パラメータは自動で `in: path` かつ `required` になります。
+実際の UUID、たとえば `/users/550e8400-e29b-41d4-a716-446655440000` でアクセスすると 200 になるはずです。`/users/1` なら 422 です。
 
-## 任意セグメントと複数セグメント通配
+params() を載せたあと、OpenAPI を生成すると、これらのフィールドはパスパラメータとして印が付き、必須になります（フィールドに `optional()` を書いた場合は省略可として扱います）。
 
-ルートテンプレートに `:id?` や `:path*` を使うと、マッチ結果に**そのキーが無い**場合があります。schema の対応フィールドは `.optional()`（または default）にしないと、「そのセグメントなし」の合法リクエストが検証で **422** になります。
+## 省略できる段に id がないときはどうするか
+
+ルートを `:id?`、`:path*` と書くと、マッチ結果に**そのキーがないことがあります**。schema の対応フィールドは `.optional()`（または `default`）にしてください。そうしないと、「この段がない」正当なリクエストが検証の段階で 422 になります。
+
+次のルートを、このページ最初の demo の `src/routers/user.router.ts` に足します。ファイルには `users` と `findUser` が残っている必要があります。
 
 ```typescript
 router.get('/users/:id?', {
-  // [!code focus:8]
-  mount: [params({ id: rule.int().min(1).optional() })],
+  mount: [params({ id: rule.int().min(1).optional() })], // [!code highlight]
   action: async (ctx) => {
     if (ctx.params.id == null) {
-      ctx.send(await listUsers());
+      ctx.send(users);
       return;
     }
-    ctx.send(await findUser(ctx.params.id));
+    const user = findUser(ctx.params.id);
+    if (!user) {
+      return ctx.throw(404, 'user not found');
+    }
+    ctx.send(user);
   },
 });
 ```
 
-`:path+` は少なくとも 1 セグメント——フィールドは通常必須；`:path*` は 0 セグメント可——フィールドも `optional()` にします。パステンプレートの書き方と静的セグメントの優先は [HTTP ルート · パス記法](/ja/web/router#パス記法rou3) を参照してください。
+`/users` はすべてを並べ、`/users/1` は一人を返し、`/users/ab` はやはり 422 です。
 
-## 次のステップ
+`:path+` は少なくとも一段を意味し、フィールドは普通必須です。`:path*` はゼロ段を許し、フィールドも `optional()` を使います。パステンプレートの書き方と、固定パスとの優先順位は [API ルート · パスの書き方](/ja/web/router#路径写法rou3) を見てください。
 
-- [クエリ文字列](/ja/web/query)
-- [リクエストボディ](/ja/web/body)
-- [HTTP ルート](/ja/web/router)：rou3 パステンプレート（任意 / 通配 / 正規表現）
+検証失敗の案内文の言語は [WebApp.language](/ja/web/#language) に従います。成功時のボディと 404 の宣言の仕方は [レスポンスの制約](/ja/web/response) を見てください。

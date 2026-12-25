@@ -4,35 +4,39 @@ outline: deep
 
 # rule.email()
 
-校验 **邮箱形态字符串**：注册账号、通知收件人、邀请邮件（只验格式，不验邮箱是否存在）。
+注册账号、通知收件人、邀请邮件，字段值应当是邮箱形态的字符串。`rule.email()` 只检查格式，不查这个邮箱是否真的存在、能不能收到信。过关后类型是 `string`。OpenAPI 里通常会标成 `format: email`。
 
-通用链见 [通用链式](../chain)，下文只写**本规则专属**方法。
+schema 见 [schema](../schema)。可选 / 默认值见 [通用链式](../chain)。挂到 [请求实体](/zh/web/body) 后，格式不对时路由通常回 **422**。
+
+「必须是邮箱」请用本工厂。不要用 `rule.string().match(...)` 自己拼邮箱正则。
+
+把这段贴进 `src/schemas/register.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const registerSchema = schema({
-  email: rule.email().required(), // [!code highlight]
+export const registerBody = schema({
+  email: rule.email(), // [!code highlight]
+  password: rule.string().length({ min: 8 }),
 });
-// { email: 'ada@example.com' } → 通过；'ada@' → 失败
 ```
 
-- 通过后推断为 string；OpenAPI 侧往往会标成 email 格式。
-- 与 trim / 长度无专属链——需要时在 [transform](../chain) 或业务侧处理。
+- `{ email: 'ada@example.com' }` → 通过
+- `{ email: 'ada@' }` 或 `'not-email'` → 422
 
-任何「必须是邮箱」的字段用本工厂，别 string().match 冒充。登录名「邮箱或工号」用 [anyOf](./any-of)。
+发不发得出去、要不要验证码，放在 action / 服务层。登录名既可以是邮箱、也可以是工号时，用 [anyOf](./any-of) 组合。
 
-### match(pattern: RegExp)
+## match(pattern: RegExp)
 
-**什么时候用：** 企业注册只允许公司域、内测白名单后缀（在邮箱格式通过之后再叠正则）。
+邮箱格式已经通过之后，再叠一层正则。企业注册只允许公司域、内测只放行指定后缀时用它。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.email().match(/@acme\.com$/i);
-// 'ada@acme.com' → 通过；'ada@gmail.com' → 格式过、match 失败
 ```
 
-match 只叠格式约束，不能替代「验证码已发」——投递成功与否在业务层。
+- `'ada@acme.com'` → 通过，类型仍是 string
+- `'ada@gmail.com'` → 邮箱格式能过，但 match 失败 → 422
 
-通用链见 [通用链式](../chain)；[string](./string)、[url](./url)、[anyOf](./any-of)。
+本规则公开的专属方法只有 `match()`。去空格、限长度写在通用链或业务层。

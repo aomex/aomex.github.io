@@ -4,9 +4,13 @@ outline: deep
 
 # rule.allOf()
 
-Input must satisfy **every** rule in the array at once—good for reusing password fragments or API key format pieces across the team.
+A password must be long enough **and** contain a digit. An API key must match a prefix **and** a length. Already-written rule fragments can be stacked with `rule.allOf([rule A, rule B, ...])`: the same input must satisfy **every** rule in the array. If one fails, mounting on [Request body](/en/web/body) usually returns **422**.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+After a pass the type is the **intersection** of each rule’s output. A common case is several rules that all produce string, so the result is still string. A combinator needs at least two rules. There are no dedicated chain methods. Optional / nullable are on [Common chains](../chain).
+
+Chaining `.length().match()` on one field is often easier to read. `allOf` fits **reusing** rule fragments that already live in other files. “Exactly one” uses [oneOf](./one-of). “At least one” uses [anyOf](./any-of).
+
+Paste this into `src/schemas/register.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -14,15 +18,15 @@ import { rule, schema } from '@aomex/common';
 const passwordBase = rule.string().length({ min: 8, max: 72 });
 const passwordDigit = rule.string().match(/\d/);
 
-export const registerSchema = schema({
-  password: rule.allOf([passwordBase, passwordDigit]).required(), // [!code highlight]
+export const registerBody = schema({
+  password: rule.allOf([passwordBase, passwordDigit]), // [!code highlight]
 });
-// 'passw0rd!' → pass; 'short' → fail
 ```
 
-- Infers as the **intersection** of branch outputs (often the same `string` with stacked constraints).
-- No rule-specific chain.
-- Chaining `.length().match()` on one field is often clearer; `allOf` shines when **reusing fragments across files**.
-- When the combinator is `optional` / `default`, if a sub-rule accepts `''` or `null`, that value is kept and is not treated as missing. See [Common chains](../chain).
+- `{ password: 'passw0rd' }` → pass
+- `{ password: 'short' }` → too short → 422
+- `{ password: 'password' }` → long enough, but no digit → 422
 
-For shared chains see [Common chains](../chain); see also [string](./string), [anyOf](./any-of), [oneOf](./one-of).
+Rules run left to right in the array. If an earlier rule rewrote the value, the next rule sees the rewritten result. Password hashing still belongs in the action / service layer; do not put it in the validation rule.
+
+When the combinator has `optional()` on, if a child rule accepts `''` or `null`, that value is kept. Details are on [Common chains](../chain).

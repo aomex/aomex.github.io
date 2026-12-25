@@ -4,35 +4,39 @@ outline: deep
 
 # rule.email()
 
-校驗 **郵箱形態字串**：註冊賬號、通知收件人、邀請郵件（只驗格式，不驗郵箱是否存在）。
+註冊賬號、通知收件人、邀請郵件，欄位值應當是郵箱形態的字串。`rule.email()` 只檢查格式，不查這個郵箱是否真的存在、能不能收到信。過關後型別是 `string`。OpenAPI 裡通常會標成 `format: email`。
 
-通用鏈見 [通用鏈式](../chain)，下文只寫**本規則專屬**方法。
+schema 見 [schema](../schema)。可選 / 預設值見 [通用鏈式](../chain)。掛到 [請求實體](/zh-TW/web/body) 後，格式不對時路由通常回 **422**。
+
+「必須是郵箱」請用本工廠。不要用 `rule.string().match(...)` 自己拼郵箱正則。
+
+把這段貼進 `src/schemas/register.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const registerSchema = schema({
-  email: rule.email().required(), // [!code highlight]
+export const registerBody = schema({
+  email: rule.email(), // [!code highlight]
+  password: rule.string().length({ min: 8 }),
 });
-// { email: 'ada@example.com' } → 通过；'ada@' → 失败
 ```
 
-- 通過後推斷為 string；OpenAPI 側往往會標成 email 格式。
-- 與 trim / 長度無專屬鏈——需要時在 [transform](../chain) 或業務側處理。
+- `{ email: 'ada@example.com' }` → 通過
+- `{ email: 'ada@' }` 或 `'not-email'` → 422
 
-任何「必須是郵箱」的欄位用本工廠，別 string().match 冒充。登入名「郵箱或工號」用 [anyOf](./any-of)。
+發不發得出去、要不要驗證碼，放在 action / 服務層。登入名既可以是郵箱、也可以是工號時，用 [anyOf](./any-of) 組合。
 
-### match(pattern: RegExp)
+## match(pattern: RegExp)
 
-**什麼時候用：** 企業註冊只允許公司域、內測白名單字尾（在郵箱格式通過之後再疊正則）。
+郵箱格式已經通過之後，再疊一層正則。企業註冊只允許公司域、內測只放行指定字尾時用它。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.email().match(/@acme\.com$/i);
-// 'ada@acme.com' → 通过；'ada@gmail.com' → 格式过、match 失败
 ```
 
-match 只疊格式約束，不能替代「驗證碼已發」——投遞成功與否在業務層。
+- `'ada@acme.com'` → 通過，型別仍是 string
+- `'ada@gmail.com'` → 郵箱格式能過，但 match 失敗 → 422
 
-通用鏈見 [通用鏈式](../chain)；[string](./string)、[url](./url)、[anyOf](./any-of)。
+本規則公開的專屬方法只有 `match()`。去空格、限長度寫在通用鏈或業務層。

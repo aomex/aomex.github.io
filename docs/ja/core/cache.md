@@ -1,10 +1,22 @@
+---
+outline: deep
+---
+
 # キャッシュ
 
-コンポジションルートで共有 **`Caching`** を 1 つ：memory / file / Redis アダプタを選び、業務と認証 / 悪用対策 / OAuth などのプラグインへ**同一インスタンス**を渡します（設定名は多くの場合 `store`）。ログイン **session**（token → ユーザー情報）で「発行・認証読取・ログアウト削除」の一連を通します。
+ログイン後のセッション、認証コード、短時間の計算結果は、しばらく置いて期限切れで消えることが多いです。次のリクエストでまた DB を見なくて済みます。aomex は共有の `Caching` を1つ使います。データは手元メモリ、ローカルファイル、または [Redis](https://redis.io/docs/latest/)（複数台で共有するメモリデータベース）に置きます。業務コードと認証、乱用対策、OAuth などのプラグインは**同じインスタンス**を渡します（設定名はよく `store`）。
 
-クラス名は `Caching` のまま、`Cache` に変えない — TypeScript DOM / Web Cache API のグローバル `Cache` と衝突を避けます。インスタンス変数は `cache` 推奨。初回読み書きで遅延接続、停止時は内部 `registerLifecycle` で切断。
+クラス名は `Caching` のままにし、`Cache` に変えないでください。TypeScript DOM / Web Cache API のグローバル `Cache` と衝突します。インスタンス変数は `cache` がおすすめです。プロジェクトをすでに [クイックインストール](/ja/starting/installation) で立ち上げているなら、スキャフォールドはたいてい `src/services/cache.service.ts` を書いてあります。サービスの登録は [サービス層](/ja/core/service) を見てください。
 
-`src/services/cache.service.ts` は **`cache` と `remember` だけ export**；ログイン session、業務キープレフィックスは各 Service に書き、ここから `import { cache }`。
+## パッケージを入れ、組み合わせ根のファイルを作る
+
+プロジェクト根で実行します。`@aomex/cache` は memory / file アダプタを同梱しています。手元ではまず memory、依存ゼロです：
+
+```bash
+pnpm add @aomex/cache @aomex/common
+```
+
+`src/services/cache.service.ts` を**新規作成**します（スキャフォールドはたいてい既にある）。このファイルは `cache` と `remember` だけを export します。ログインセッションや業務キーの接頭辞は各 Service に書き、ここから `import { cache }` します：
 
 ```typescript
 // src/services/cache.service.ts
@@ -15,25 +27,43 @@ export const cache = new Caching(new CacheMemoryAdapter()); // [!code highlight]
 export const remember = createRemember(cache);
 ```
 
-`get` / `set` / `delete` / `getAndDelete` / `singleFlight` などは **文字列または `CacheKey`** を受け付けます。`get<T>(key)` にジェネリックを付けると戻り値の型は `T | null`；`set` / `setIfNotExists` / `setIfExists` / `expire` の TTL は **`DurationInput`**：ミリ秒または可読文字列（`'7 days'`、`'30m'`、`'1.5 hours'`）、下記参照。
+`get` / `set` / `delete` / `getAndDelete` / `singleFlight` などは文字列または `CacheKey` を受けます。`get<T>(key)` にジェネリクスを付けると、戻り値の型は `T | null` です。期限は `DurationInput` です。ミリ秒、または読める文字列（`'7 days'`、`'30m'`、`'1.5 hours'`）。後述します。
 
-プラグイン側はこのインスタンスをそのまま渡します：
+プラグイン側はこのインスタンスを直接渡します：
+
+```typescript
+import { Abuse } from '@aomex/abuse';
+import { cache } from '@/services/cache.service';
+
+new Abuse({ store: cache, strategies: [] });
+```
+
+OAuth とセッション戦略も `store: cache` を渡します。[OAuth2 クライアント](/ja/web/auth/oauth2-client)、[認証の入口 Auth](/ja/web/auth/) を見てください。
+
+各プラグインでそれぞれ `new Caching(adapter)` しないでください。組み合わせ根で一度作り、共有します。複数の格納（手元 memory + 共有 Redis）のときは2つ目のインスタンスを作り、それぞれ `createRemember` します。
+
+## まず一度、書き込みと読み出しを通す
+
+`import { cache }` できる任意の Service か一時スクリプトで：
 
 ```typescript
 import { cache } from '@/services/cache.service';
 
-new Abuse({ store: cache, strategies: [/* … */] });
-new AuthSessionStrategy({ store: cache /* … */ });
-new OAuth2Client({ store: cache /* … */ });
+await cache.set('hello', { ok: true }, '1 minute');
+const value = await cache.get<{ ok: boolean }>('hello');
+const missing = await cache.get('not-exist', { ok: false });
+const deleted = await cache.delete('hello');
 ```
 
-::: tip
-プラグインごとに `new Caching(adapter)` しない — コンポジションルートで 1 回作り共有。複数ストア（ローカル memory + 共有 Redis）のときだけ 2 つ目を作り、それぞれ `createRemember`。
-:::
+- `set` が成功すると `true` を返します。第三引数を渡さないと期限なしで、自分で `delete` する必要があります。
+- `get` がヒットしないときの既定は `null` です。第二引数はデフォルト値です。上の `missing` は `{ ok: false }` になります。
+- `delete` は消せたら `true`、キーがもともとなければ `false` です。
 
-## session の読み書き
+`set` が格納できる型は、文字列、数字、真偽、オブジェクト、配列、`Map`、`Set`、`bigint`、`Date` です。読み出すと書き込み時の形に戻ります（たとえば `Date` はそのまま `Date`）。
 
-ログインで token 発行後、「token → ユーザー情報」をキャッシュへ。認証 `onLoaded` で読み戻し、ログアウトで delete。キーはバージョン付き `CacheKey` プレフィックス — リリースで session 構造を変えるとき 1 箇所で一括無効化。これらのメソッドは User / Auth など Service に置きます：
+## ログインセッション：発行、認証、ログアウト
+
+ログインで token を発行したあと、「token → ユーザー情報」をキャッシュへ書き、認証で読み戻し、ログアウトで `delete` します。キー名にはバージョン付きの `CacheKey` 接頭辞を使います。リリースでセッション構造を変えるとき、一箇所を変えれば一括で無効にできます。これらのメソッドは User / Auth などの Service に置きます：
 
 ```typescript
 // src/services/user.service.ts
@@ -62,51 +92,66 @@ export default class UserService extends Service {
 }
 ```
 
-業務側（ログイン / 認証 / ログアウト）：
+業務側（ログイン / 認証 / ログアウト）はルートの action で順番に呼びます。下では `user` がすでに見つかっている前提です：
 
 ```typescript
-// 登录成功后写入
+import { auth } from '@/auth';
+import { services } from '@/services';
+
 const token = auth.strategy('bearer').signature('sha256', user.id);
 await services.user.setLoginToken(token, {
   userId: user.id,
   role: user.role,
-}); // [!code highlight]
+});
 
-// 鉴权 onLoaded 里读取
 const session = await services.user.getLoginToken(token);
 if (!session) {
   return false;
 }
 
-// 退出登录删掉
 await services.user.deleteLoginToken(token);
 ```
 
-## アダプタ選択
+Bearer 戦略が token をどう発行するかは [Bearer 戦略](/ja/web/auth/auth-bearer-strategy) を見てください。
 
-アダプタがデータの置き場を決めます：**memory** はゼロ依存・プロセス内・再起動で消える（ローカルと単体テスト）；**Redis** は複数インスタンスで session・レート制限カウント共有；少しディスク永続化なら **file**。業務コードは構築時のアダプタを変えることが多く、読み書き API は同じです。
+## アダプタを替える：データはどこに置くか
 
-ローカル・単体テストは `@aomex/cache/memory`、ゼロ依存、再起動で消失：
+業務コードはたいてい、構築時に渡すアダプタだけを変え、読み書き API は変わりません。
 
-```typescript
-import { Caching } from '@aomex/cache';
-import { CacheMemoryAdapter } from '@aomex/cache/memory';
+### 手元 memory
 
-export const cache = new Caching(new CacheMemoryAdapter());
+上の組み合わせ根が使っているのが memory です。依存ゼロで、今のプロセスにだけ生き、再起動で空になります。ローカル開発と単体テストに向きます。Node プロセスを複数起こすと、互いの session は見えません。
+
+### 共有 Redis
+
+[Redis](https://redis.io/docs/latest/) はデータを独立したプロセスに置き、複数のアプリインスタンスが同じ session とレート制限カウントを共有できます。手元では Docker で一つ起こせます（イメージとポートは Redis のドキュメントに従う）：
+
+```bash
+docker run --rm -p 6379:6379 redis:7
 ```
 
-本番や複数インスタンス共有は `@aomex/cache-redis-adapter`（`ioredis` 同梱）：
+それからアダプタを入れます。`ioredis` はパッケージと一緒に入り、構築引数は [ioredis の `RedisOptions`](https://github.com/redis/ioredis) です：
+
+```bash
+pnpm add @aomex/cache-redis-adapter
+```
 
 ```typescript
-import { Caching } from '@aomex/cache';
+// src/services/cache.service.ts
+import { Caching, createRemember } from '@aomex/cache';
 import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
 
 export const cache = new Caching(
-  new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }),
+  new CacheRedisAdapter({ host: '127.0.0.1', port: 6379 }), // [!code focus:2]
 );
+export const remember = createRemember(cache);
 ```
 
-単機で少し永続化したいときは `@aomex/cache/file`：構築時に SQLite ファイルパスを指定；`timeout` はアダプタがロックを待つミリ秒（複数プロセスで同一ファイル時は大きめに）：
+`getAndDelete` は Redis の `GETDEL` に揃えます。Redis **6.2 以上**が必要です。繋がらないと、初めての `get` / `set` が失敗します。host、port、手元の Redis が起きているかを確認してください。
+
+### 単機ファイル
+
+[SQLite](https://www.sqlite.org/docs.html) はプロセスに埋め込むローカルデータベースです。`@aomex/cache/file` はこれを使い、キャッシュを一つのファイルに書きます。再起動後も残ります。構築時にパスが必須です。`timeout` は書き込みロックを待つミリ秒で、既定は `5000`、複数プロセスが同じファイルを共有するときに大きくします：
 
 ```typescript
 import { Caching } from '@aomex/cache';
@@ -114,124 +159,149 @@ import { CacheFileAdapter } from '@aomex/cache/file';
 
 export const cache = new Caching(
   new CacheFileAdapter({
-    filename: '.cache/app.sqlite',
+    filename: '.cache/app.sqlite', // [!code focus:2]
     timeout: 30_000,
   }),
 );
 ```
 
+`filename` に `':memory:'` を渡すとメモリ DB になり、プロセス終了で消えます。ディレクトリがなければアダプタが作ります。
+
 ## キーの組み立て：CacheKey
 
-`cache.key(...)`（または静的 `CacheKey.key(...)`）の戻りは **`CacheKey`** であり plain string ではありません：片段は `:` で連結し、`.key` / `.keyHash` / `.toHash()` を続けられます。`cache.get` / `set` 等はそのまま受け取り、`String(...)` は不要です。
+`cache.key(...)`（または静的な `CacheKey.key(...)`）が返すのは `CacheKey` です。断片は `:` で繋ぎ、続けて `.key` / `.keyHash` / `.toHash()` できます。`cache.get` / `set` などはこれを直接受けます。
 
 ```typescript
+import { cache } from '@/services/cache.service';
+
 cache.key('user', 1); // user:1
 cache.key('user').key(1); // 同上
-cache.key('user').keyHash(1); // user:<md5('1')>，前缀可读
+cache.key('user').keyHash(1); // user:<md5('1')>。接頭辞は読める
 cache.key('user', 1).toHash(); // <md5('user:1')>
-cache.keyHash('user', 1); // 同上，整键哈希
+cache.keyHash('user', 1); // 同上。キー全体をハッシュ
 ```
 
-| 書き方                                           | 結果                                           |
-| ------------------------------------------------ | ---------------------------------------------- |
-| `cache.key('a', 1)`                              | 可読キー `a:1`                                 |
-| `prefix.key(id)`                                 | 既存 `CacheKey` プレフィックスに連結           |
-| `cache.key('a').keyHash(id)`                     | プレフィックス維持、**今回の引数だけ**ハッシュ |
-| `cache.key(...).toHash()` / `cache.keyHash(...)` | **全体** MD5、可読プレフィックスなし           |
+`cache` インスタンスを通さないときは `CacheKey.key('user', 1)` / `CacheKey.keyHash('user', 1)` を使い、結果は同じです。
 
-片段が長い・変な文字・Redis に平文を出したくないときはハッシュ；日常業務キーは可読プレフィックスの方が調査しやすい。旧単独 `hash()` は廃止、上記に統一。
+| 書き方 | 何が得られるか |
+| --- | --- |
+| `cache.key('a', 1)` | 読めるキー `a:1` |
+| `prefix.key(id)` | 既存の `CacheKey` 接頭辞のあとにもう一段繋ぐ |
+| `cache.key('a').keyHash(id)` | 接頭辞は残し、今回の引数だけハッシュする |
+| `cache.key(...).toHash()` / `cache.keyHash(...)` | 全体を MD5。読める接頭辞なし |
 
-### プレフィックスとバージョン
+断片が長すぎる、変な文字を含む、Redis に平文を出したくないときはハッシュを使います。日常の業務キーは読める接頭辞を残したほうが調査しやすいです。
 
-対応 Service で `protected readonly` に業務プレフィックス（例 `login-token`）を集約し、メソッド内で `.key(token)` / `.key(id)` — 各处魔术文字列を書かない。バージョンをプレフィックスに（`v1` → `v2`）＝**別名で**旧 session を無効化：
+対応する Service では `protected readonly` で業務接頭辞を集め、メソッドの中で `.key(token)` / `.key(id)` します。バージョン番号を接頭辞に書く（`v1` → `v2`）と、名前を衝突させずに古い session を捨てられます：
 
 ```typescript
 protected readonly loginTokenKey = cache.key('login-token', 'v2');
 ```
 
-## 期間 DurationInput
+## 時間 DurationInput
 
-TTL を `60_000` と手計算しなくてよい。`set` / `setIfNotExists` / `setIfExists` / `expire`、および `@remember` の `duration` は次を受け付けます：
+期限のために `60_000` を手書きする必要はありません。`set` / `setIfNotExists` / `setIfExists` / `expire`、および `@remember` の `duration` は次を受けます：
 
-- **number**：ミリ秒（従来どおり）
-- **string**：数字 + 単位、スペース任意 — `'30m'`、`'1 hour'`、`'7 days'`
+- **number**：ミリ秒
+- **文字列**：数字 + 単位。空白は任意——`'30m'`、`'1 hour'`、`'7 days'`
 
-よく使う単位：`ms` / `s`（`sec` / `second`）/ `m`（`min` / `minute`）/ `h`（`hr` / `hour`）/ `d`（`day`）/ `w`（`week`）/ `month` / `y`（`year`）。`month` は 30 日、`year` は 365 日。他处でも `import { parseDuration } from '@aomex/common'` で可読時間を ms に変換可。
+よく使う単位：`ms` / `s`（`sec` / `second`）/ `m`（`min` / `minute`）/ `h`（`hr` / `hour`）/ `d`（`day`）/ `w`（`week`）/ `month` / `y`（`year`）。`month` は 30 日、`year` は 365 日です。`import { parseDuration } from '@aomex/common'` して、ほかの場所で読める時間をミリ秒に変えることもできます。
 
-第 2 引数は任意の丸め：既定 `false` で精密な値のまま；`'ceil'` / `'floor'` / `'round'` でミリ秒を切り上げ・切り捨て・四捨五入。アトミックな期限やレート制限窓など正の整数だけが要るときは `'ceil'` を渡します。
+第二引数は任意の丸めです。既定の `false` は正確な値を保ち、`'ceil'` / `'floor'` / `'round'` はそれぞれ切り上げ、切り捨て、四捨五入で整数ミリ秒にします。原子的な期限やレート制限の窓のように正の整数だけ欲しいときは `'ceil'` を渡せば足ります。
 
 ```typescript
-await cache.set(key, session, '7 days');
-await cache.setIfNotExists(lockKey, '1', '30 seconds');
-await cache.expire(key, '1 hour');
-
 import { parseDuration } from '@aomex/common';
+import { cache } from '@/services/cache.service';
+
+await cache.set('session', { userId: 1 }, '7 days');
+await cache.setIfNotExists('lock:job-1', '1', '30 seconds');
+await cache.expire('session', '1 hour');
 
 parseDuration('1.5ms'); // 1.5
 parseDuration('1.5ms', 'ceil'); // 2
 ```
 
-## exists：在否だけ知りたい
+単位を間違えると（たとえば `'7天'`）、呼び出し時に例外になり、キーは変わりません。
 
-キーが**あるか**だけ知り、値をデコードして読む必要がないとき `exists`。`boolean` を返し、文字列または `CacheKey` を受け付けます。
+## exists：あるかどうかだけ
+
+あるキーがあるかどうかだけ知り、値を読み出してデコードしなくてよいときは `exists` を使います。`boolean` を返し、同じく文字列または `CacheKey` を受けます。
 
 ```typescript
+import { cache } from '@/services/cache.service';
+
+const loginTokenKey = cache.key('login-token', 'v1');
 const key = loginTokenKey.key(token);
 if (await cache.exists(key)) {
-  // 会话还在，再决定要不要 get 详情
+  // セッションはまだある。詳細を get するかはあとで決める
 }
 ```
 
-`get` との違い：未命中は `null`（自分で判定）し、値を逆シリアライズする；`exists` はアダプタに「キーはまだあるか」だけ聞く。プレースホルダ、ロック保持、大きいオブジェクトを get する前の確認向き。
+`get` がヒットしないときは `null` で、値を一度デシリアライズします。`exists` はこのキーがまだあるかだけを聞きます。占位マーカー、ロックがまだ握られているか、先に探ってから大きなオブジェクトを取るかに向きます。
 
-::: tip
-「exists してから get」の間に他がキーを消したり変えたりする — 厳密なトランザクション条件にしない。ロック・冪等は下記 `setIfNotExists`；一度きり消費は `getAndDelete`。
-:::
+先に `exists` してから `get` すると、二歩のあいだに誰かがキーを消したり書き換えたりできます。厳密なトランザクション条件には使わないでください。ロック取りや冪等は下の `setIfNotExists`、一回きりの消費は `getAndDelete` を見てください。
 
-## getAndDelete：読んで即削除
+## getAndDelete：読んだら消す
 
-Redis `GETDEL` に合わせ「使い捨て凭証」なら `getAndDelete`：アトミックに取得と削除。並行 2 路では一方だけ値、他方は `null`（または渡した default）。
+一回きりのチケットには `getAndDelete` を使います。取り出しと削除を一度で行い、Redis の `GETDEL` に揃えます。並行で二経路が同時に呼ぶと、一方だけが値を得て、もう一方は `null`（または渡したデフォルト値）です。
 
-典型：OAuth `state`、メール验证码、短時間ダウンロード票 — 読んだら必ず無効、リプレイ防止。
+よくある場面：OAuth の `state`、メール認証コード、短時間のダウンロード票——読んだら必ず無効にし、リプレイを防ぎます。
 
 ```typescript
+import { cache } from '@/services/cache.service';
+
 const ticket = await cache.getAndDelete<{ userId: number }>(
   cache.key('email-verify', code),
 );
 if (!ticket) {
-  ctx.throw(400, '验证码无效或已使用');
+  ctx.throw(400, '認証コードが無効か、すでに使われている');
 }
-// ticket.userId 可用；键已不在缓存里
 ```
 
-「先 `get` 再 `delete`」との違い：その間にもう一度読める；`getAndDelete` はアダプタ層で 1 回。第 2 引数は default（未命中時、型は `get` と同様）。
+任意の第二引数をデフォルト値にでき、ヒットしないときはそれを返します。例：`cache.getAndDelete(key, null)`。先に `get` してから `delete` すると、二歩のあいだに誰かが同じキーをもう一度読めます。
 
-## setIfNotExists / setIfExists とカウント
+## setIfNotExists / setIfExists
 
-`setIfNotExists`（Redis の `SET … NX`）は key が**無い**ときだけ書き込む — 分散ロック、冪等「一度だけ」。TTL はタスク最悪時間をカバーしないと、期限後に別 worker がロックを取る。`setIfExists`（`SET … XX`）は逆で、key が**既にある**ときだけ更新；無ければ `false`、**新規作成しない** — 既存セッション／挑戦の更新向き。削除・期限切れの key を蘇生させない。`increment` は OTP 失敗回数、固定窓カウント向き。期限は加一と同じ呼び出しで付けられ、別途 `expire` しなくてよい。
-
-ロック・冪等（TTL > 最悪実行時間）：
+`setIfNotExists`（Redis の `SET … NX` に揃える）は、キーが**存在しない**ときだけ書き、分散ロックや冪等の「一度だけ処理」に使います。TTL はタスクの最悪所要時間を覆う必要があります。でないとロック期限後に二つ目の worker に取られることがあります。成功すると `true`、キーがすでにあれば `false` です。
 
 ```typescript
+import { cache } from '@/services/cache.service';
+
+const lockKey = cache.key('job-lock', jobId);
 const ok = await cache.setIfNotExists(lockKey, '1', '30 seconds');
 if (!ok) {
   return;
 }
 ```
 
-既存 key のみ更新（無ければ失敗）：
+`setIfExists`（`SET … XX` に揃える）は逆です。キーが**すでに存在する**ときだけ更新し、なければ `false` を返して新規作成しません——既存のセッション / 挑戦の更新に向き、すでに消えた、または期限切れのキーを生き返らせません。
 
 ```typescript
+import { cache } from '@/services/cache.service';
+
 const updated = await cache.setIfExists(sessionKey, nextPayload, '7 days');
 if (!updated) {
-  // 期限切れまたは削除済み — 更新成功とみなさない
   return;
 }
 ```
 
-認証コード失敗回数は `increment`。第 2 引数なしなら数字だけ変え、Redis `INCR` と同じ。固定窓（初回失敗から 15 分）は期限を同じ呼び出しに書く：`durationOnCreate` は加一結果が **1** のときだけ TTL を付け、以降の加一は数字だけ変え、既存の期限は触らない。期間はミリ秒または `'15 minutes'`。非負の整数ミリ秒に収まること。小数ミリ秒や負数は加一前に失敗する。`durationOnCreate` と `durationOnIncrement` は**同時に渡せない**。
+旧名 `setNX` もまだ呼べます。新しいコードでは一律 `setIfNotExists` を使ってください。
+
+## increment：カウントし、期限も付けられる
+
+`increment` は認証コードの失敗回数や、固定窓のカウントに向きます。第二引数を渡さないと数字だけを変え、Redis の `INCR` と同じです。キーがなければまず `0` とみなしてから一足し、足したあとの数字を返します。
 
 ```typescript
+import { cache } from '@/services/cache.service';
+
+const n = await cache.increment(cache.key('page-hit', 'home'));
+```
+
+固定窓（初回失敗から 15 分）では、期限を同じ呼び出しに書きます。下の塊は、すでに `phone` を得たルート action に貼ります。`durationOnCreate` は足した結果が **1** のときだけ TTL を付け、そのあとの加算は数字だけを変え、既存の期限は動かしません。時間はミリ秒か `'15 minutes'` で書けます。**非負の整数ミリ秒**に収まる必要があり、小数ミリ秒や負数は加算前に失敗し、元の値は変わりません。`durationOnCreate` と `durationOnIncrement` は**同時に渡せません**。
+
+```typescript
+import { cache } from '@/services/cache.service';
+
 const key = cache.key('otp-fail', phone);
 const n = await cache.increment(key, { durationOnCreate: '15 minutes' }); // [!code highlight]
 if (n > 5) {
@@ -239,26 +309,86 @@ if (n > 5) {
 }
 ```
 
-失敗のたびに窓を後ろへずらす（スライディング窓）なら `durationOnIncrement`：毎回加一でこの期限を付け直し、加一とその期限は 1 回のストア操作で終わる。
+失敗のたびに窓を後ろへずらす（スライディング窓）ときは `durationOnIncrement` を使います。加算のたびにこの期限を付け直し、加算と今回の期限は同じ呼び出しの中で終わります。
 
 ```typescript
-const n = await cache.increment(key, { durationOnIncrement: '15 minutes' });
+import { cache } from '@/services/cache.service';
+
+const key = cache.key('otp-fail', phone);
+const n = await cache.increment(key, { durationOnIncrement: '15 minutes' }); // [!code highlight]
+if (n > 5) {
+  ctx.throw(429);
+}
 ```
 
-期限オプションを**渡さない**とき、memory アダプタの増減は**既存 TTL を保持**し、数字変更だけで期限を消さない。`decrement` に期限オプションは**無い**——窓のあとカウントを減らす（例：日次枠の漸進復帰）ときは数字だけ変える：
+期限オプションを渡さないと、加算 / 減算は既存の TTL を残し、数字を変えたせいで期限が消えることはありません。
+
+## decrement：一引く
+
+窓が過ぎたあとカウントを減らす（たとえば毎日の枠が少しずつ戻る）ときは `decrement` を使います。期限オプションはなく、数字だけを変えます。キーがなければまず `0` とみなしてから一引き、負数になることがあります。
 
 ```typescript
+import { cache } from '@/services/cache.service';
+
 const quotaKey = cache.key('daily-quota', userId);
 await cache.decrement(quotaKey);
 ```
 
-**複数キーを一度に確定**（振替式の減算、スライディング窓のレート制限、試行回数 + lockout）には下記 `atomic` を使う。単一キーの加一と期限は `increment` 一回で済み、`increment` のあと `expire` を足す必要はない。
+## expire と ttl：期限を変え、残りを見る
 
-## atomic：複数キーのアトミック処理
+あるキーはすでに書いてあり、あとどれだけ生きるかだけ変えたいときは `expire` を使います。キーがなければ `false` を返し、新規作成しません。
 
-`cache.atomic(flow, keys, argv?)` はスクリプト全体を 1 往復で実行：最後まで成功したときだけコミット、途中で throw ならロールバック。memory / file / Redis アダプタすべて対応。読み書きはアダプタの**生文字列**（`increment` と同様）で、本ファサードの JSON コーデックは**通しません**——数値は自前で `String` / `Number` してください。
+```typescript
+import { cache } from '@/services/cache.service';
 
-まず `defineAtomicFlow` でキー名・引数名・ステップを宣言；実行時は宣言した名前をすべて `keys` / `argv` に渡します。例：一度だけロックを取る（`SET NX` + TTL）：
+const ok = await cache.expire(cache.key('login-token', 'v1').key(token), '1 hour');
+```
+
+`ttl` は残りの生存時間を見ます。単位は**ミリ秒**です：
+
+- キーがない：`-2`
+- キーはあるが期限なし：`-1`
+- 期限あり：残りミリ秒
+
+```typescript
+await cache.set('session', { userId: 1 }, '1 minute');
+const left = await cache.ttl('session');
+```
+
+`increment` の窓の期限は `durationOnCreate` / `durationOnIncrement` に書いてください。加算のあとで `expire` を足す必要はありません。
+
+## リスト：leftPush / rightPop
+
+いくつかの記録をキューへ押し込む（新しいものが左）ときは `leftPush`、右からいちばん古い1件を出すときは `rightPop` です。キーはあるがリストではないと失敗します。`leftPush` に値を一つも渡さないと `false` を返します。
+
+```typescript
+import { cache } from '@/services/cache.service';
+
+const feedKey = cache.key('user-feed', userId);
+await cache.leftPush(feedKey, { id: 2, title: '二条目' });
+await cache.leftPush(feedKey, { id: 3, title: '三条目' }, { id: 4, title: '四条目' });
+const oldest = await cache.rightPop<{ id: number; title: string }>(feedKey);
+```
+
+空リストのとき `rightPop` は `null` です。
+
+## deleteAll：今のアダプタ内のキーを全部消す
+
+テストの後始末、または手元のキャッシュを全部捨てたいときは `deleteAll` を使います。Redis アダプタは今の DB を消します（`keyPrefix` を配していれば、その接頭辞のキーだけ）。本番では慎重に。session やレート制限カウントもまとめて消えます。
+
+```typescript
+import { cache } from '@/services/cache.service';
+
+await cache.deleteAll();
+```
+
+## atomic：複数キーを一度に提出する
+
+`cache.atomic(flow, keys, argv?)` は一度の往復で一連の手順を走らせます。全体が成功したときだけ提出し、途中で例外になると今回の書き込みは無効になります。memory / file / Redis アダプタはどれも対応します。読み書きするのは格納内の**生の文字列**です（`increment` と同じ）。`get` / `set` の JSON 符号化は通りません——数字は自分で `String` / `Number` してください。
+
+先に `defineAtomicFlow` でキー名、引数名、手順を宣言します。実行時の `keys` / `argv` は、宣言した名前をすべて持たなければなりません。引数の数字は十進で文字列になります。
+
+一度きりのロック取り（キーがなければ書き、期限も付ける）：
 
 ```typescript
 import { defineAtomicFlow } from '@aomex/cache';
@@ -267,11 +397,12 @@ import { cache } from '@/services/cache.service';
 const takeLock = defineAtomicFlow({
   keys: ['lock'],
   argv: ['owner', 'ttlMs'],
-  steps: (step) => [
-    // [!code focus:3]
-    step.setNx('lock', step.argv('owner'), step.num(step.argv('ttlMs')), 'ok'),
-    step.return({ ok: step.ref('ok') }),
-  ],
+  steps: (step) => {
+    return [
+      step.setNx('lock', step.argv('owner'), step.num(step.argv('ttlMs')), 'ok'), // [!code focus:2]
+      step.return({ ok: step.ref('ok') }),
+    ];
+  },
 });
 
 const raw = await cache.atomic(
@@ -281,22 +412,28 @@ const raw = await cache.atomic(
 );
 const { ok } = JSON.parse(raw) as { ok: boolean };
 if (!ok) {
-  return; // 他プロセスがロック保持中
+  return;
 }
 ```
 
-同一キーに複数フィールド（カウンタ、レシート、カレンダー桶メタ）を置くときはハッシュステップ。`hSet` はキーが無ければハッシュを作り、既存キーの TTL は保ちます。`hGet` / `hGetDel` はフィールドが無ければ `null` で、キーを勝手に作りません：
+`step.return` は文字列か、オブジェクト（フレームワークが JSON 文字列にシリアライズ）を出さなければなりません。上ではオブジェクトを使うので、業務側でさらに `JSON.parse` します。
+
+同じキーに複数フィールド（カウント、チケット）を置くときはハッシュ手順を使います。`hSet` はそのキーがなければハッシュを作り、既存キーの TTL は変わりません。`hGet` / `hGetDel` はフィールドがなければ `null` で、キーを勝手に作りません。`hGetDel` はそのフィールドを取って消し、最後のフィールドを消すとキー全体が消えます。キーがすでに普通の文字列なのにハッシュの読み書きをすると、型エラーになり一連が失敗します。
 
 ```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/services/cache.service';
+
 const writeField = defineAtomicFlow({
   keys: ['slot'],
   argv: ['field', 'value'],
-  steps: (step) => [
-    // [!code focus:4]
-    step.hSet('slot', step.argv('field'), step.argv('value')),
-    step.hGet('slot', step.argv('field'), 'got'),
-    step.return({ got: step.ref('got') }),
-  ],
+  steps: (step) => {
+    return [
+      step.hSet('slot', step.argv('field'), step.argv('value')), // [!code focus:3]
+      step.hGet('slot', step.argv('field'), 'got'),
+      step.return({ got: step.ref('got') }),
+    ];
+  },
 });
 
 await cache.atomic(
@@ -306,56 +443,189 @@ await cache.atomic(
 );
 ```
 
-`hGetDel` はフィールドを取得して削除；**最後の**フィールドを消すとキー全体が消えます（Redis `HDEL` と同じ）。既に普通の文字列キーへハッシュ操作すると型エラーになり、フロー全体がロールバックします。
-
-ステップには `setNx` / `setXx`、`compareAndSet` / `compareAndDel`、`incr` / `decr`、`pttl` / `pexpire`、ソート済み集合の `zAdd` / `zCard` / `zRange` / `zRemRangeByScore` / `zRemRangeByRank`（スライディング窓のレート制限はこれ）もあります。触れるのは `keys` で宣言したキーだけ；戻り値は文字列必須（オブジェクトは `step.return({ … })` でシリアライズ）。
-
-業務では多くの場合、既にラップされた [リクエストレート制限](/ja/web/security/rate-limit)、[試行回数制限](/ja/web/security/attempt-limit)、[期間業務クォータ](/ja/web/security/quota)、[悪用対策](/ja/web/security/abuse) をそのまま使います——内部で既に `atomic` を使っています。自前で flow を組む前に、単一キーの `setIfNotExists` / `getAndDelete` で足りないか確認してください。
-
-## singleFlight：並行は 1 回だけ実行
-
-同一キーで多数が「その場計算」（JWKS 取得、高コスト API 1 回）し、結果を長期キャッシュしたくないとき `singleFlight`：最初だけ `factory`、他は共有結果を待つ；**飛行終了後は長期キャッシュを残さない**、次回は再計算。
+レート制限のスライディング窓ではよく順序付き集合を使います。先に窓の外のメンバーを捨て、今のリクエストを書き、残りが何条かを数えます。窓の左端は `step.sub` で、現在時刻から窓のミリ秒を引きます。
 
 ```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/services/cache.service';
+
+const hitWindow = defineAtomicFlow({
+  keys: ['hits'],
+  argv: ['now', 'windowMs', 'member'],
+  steps: (step) => {
+    return [
+      step.zRemRangeByScore( // [!code focus:9]
+        'hits',
+        0,
+        step.sub(step.num(step.argv('now')), step.num(step.argv('windowMs'))),
+        'dropped',
+      ),
+      step.zAdd('hits', step.num(step.argv('now')), step.argv('member'), 'added'),
+      step.zCard('hits', 'count'),
+      step.return({ count: step.ref('count') }),
+    ];
+  },
+});
+```
+
+キーがなければ書くのは上の `setNx` です。キーが**すでに存在する**ときだけ更新し、期限切れキーを生き返らせないのは `setXx` です。今の値を読むのは `get`、直接上書きは `set`（第三引数はミリ秒の期限で、既存の TTL を覆います）：
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+import { cache } from '@/services/cache.service';
+
+const refreshIfPresent = defineAtomicFlow({
+  keys: ['session'],
+  argv: ['payload'],
+  steps: (step) => {
+    return [
+      step.get('session', 'before'), // [!code focus:3]
+      step.setXx('session', step.argv('payload'), 60_000, 'ok'),
+      step.return({ before: step.ref('before'), ok: step.ref('ok') }),
+    ];
+  },
+});
+
+await cache.atomic(
+  refreshIfPresent,
+  { session: cache.key('login-token', token) },
+  { payload: '{"userId":1}' },
+);
+```
+
+キーの有無に関係なく上書きするときは、上の `setXx` を `step.set('session', step.argv('payload'), 60_000)` に替えます。第三引数はミリ秒のままで、既存の TTL を覆います。
+
+取り出して消すのは `getDel`、キーを消すのは `del` です。カウントの加減は `incr` / `decr`、残りミリ秒は `pttl`（なければ `-2`、期限なしは `-1`）、期限の付け直しは `pexpire` です。数値の加減はそれぞれ `step.add` / `step.sub` です（スライディング窓の例ですでに `sub` を使っています）：
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+
+const bumpAndReadTtl = defineAtomicFlow({
+  keys: ['count'],
+  steps: (step) => {
+    return [
+      step.incr('count', 'n'), // [!code focus:4]
+      step.pexpire('count', 60_000, 'expired'),
+      step.pttl('count', 'left'),
+      step.return({ n: step.ref('n'), left: step.ref('left') }),
+    ];
+  },
+});
+```
+
+今の値が期待と等しいときだけ変え、消す（楽観ロック）のは `compareAndSet` / `compareAndDel` です。比較するのは正規化した文字列です。`null` は存在しないキーだけに一致し、数字の `1` は `"1"` だけに一致します。
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+
+const swapOwner = defineAtomicFlow({
+  keys: ['lock'],
+  argv: ['expect', 'next'],
+  steps: (step) => {
+    return [
+      step.compareAndSet('lock', step.argv('expect'), step.argv('next'), 30_000, 'ok'), // [!code focus:2]
+      step.return({ ok: step.ref('ok') }),
+    ];
+  },
+});
+```
+
+期待と等しいときだけ消すのは `compareAndDel` です。キー全体を取り出して消すのは `getDel`、一引くのは `decr` です：
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+
+const releaseLock = defineAtomicFlow({
+  keys: ['lock', 'ticket', 'quota'],
+  argv: ['expect'],
+  steps: (step) => {
+    return [
+      step.compareAndDel('lock', step.argv('expect'), 'released'), // [!code focus:4]
+      step.getDel('ticket', 'taken'),
+      step.decr('quota', 'left'),
+      step.return({ released: step.ref('released'), taken: step.ref('taken') }),
+    ];
+  },
+});
+```
+
+ハッシュフィールドを取るのは `hGetDel` です。順序付き集合から順位でいちばん古いメンバーを捨てるのは `zRemRangeByRank`、`zRange` は区間の**最初の** member だけを取り（空なら `null`）、リスト全体は返しません：
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+
+const takeHashAndTrim = defineAtomicFlow({
+  keys: ['slot', 'hits'],
+  argv: ['field'],
+  steps: (step) => {
+    return [
+      step.hGetDel('slot', step.argv('field'), 'taken'), // [!code focus:4]
+      step.zRemRangeByRank('hits', 0, 0, 'trimmed'),
+      step.zRange('hits', 0, 0, 'first'),
+      step.return({ taken: step.ref('taken'), first: step.ref('first') }),
+    ];
+  },
+});
+```
+
+条件分岐は `when` です。第二段は成立したときだけ走る手順、任意の第三段は成立しないときに走る手順です。局所変数は `assign` です。比較にはほかに `ne` / `gt` / `lt` / `gte` / `lte` / `and` / `or` があります。リテラルは `step.lit` を使えます。
+
+```typescript
+import { defineAtomicFlow } from '@aomex/cache';
+
+const firstHit = defineAtomicFlow({
+  keys: ['count'],
+  steps: (step) => {
+    return [
+      step.incr('count', 'n'),
+      step.assign('one', step.lit(1)),
+      step.when( // [!code focus:5]
+        step.eq(step.ref('n'), step.ref('one')),
+        [step.return({ first: true })],
+        [step.return({ first: false })],
+      ),
+    ];
+  },
+});
+```
+
+キー全体を消すのは `step.del('tmp')` です。フローに `argv` がなければ、`cache.atomic` は `flow` と `keys` だけ渡せば足ります。`keys` / `argv` で宣言済みの名前を一つでも欠くと、呼び出しはすぐ例外になります。
+
+業務では、すでに包んである [リクエストレート制限](/ja/web/security/rate-limit)、[試行回数制限](/ja/web/security/attempt-limit)、[期間業務クォータ](/ja/web/security/quota)、[乱用対策](/ja/web/security/abuse) のほうが多いです——内部ですでに `atomic` を使っています。自分でフローを組む前に、単一キーの `setIfNotExists` / `getAndDelete` で足りないか確認してください。
+
+## singleFlight：並行で一度だけ走らせる
+
+同じキーで大勢が同時に結果を今計算したい（JWKS を取る、高い API を一度叩く）が、結果を長くキャッシュへ入れたくないときは `singleFlight` を使います。最初の一つが `factory` に入り、残りは共有結果を待ちます。今回の並行が終わると長期キャッシュは残らず、次に呼ぶとまた計算します。
+
+```typescript
+import { cache } from '@/services/cache.service';
+
 async function loadJwks() {
-  // [!code focus:3]
-  return cache.singleFlight(cache.key('jwks'), async () => {
+  return cache.singleFlight(cache.key('jwks'), async () => { // [!code focus:4]
     return fetchJwksFromIdp();
   });
 }
 ```
 
-`@remember` との分担：`remember` = singleFlight + **`duration` で長期書き込み**；`singleFlight` = **今回の並行共有だけ**、終わったら散る。ロック約 30 秒、実行中は延長；失敗時待ち側は同じエラー。実行者が落ちて結果を書かなければ待ち側は再競合（回数上限あり）。
+`@remember` は単飛に加えて `duration` で長期キャッシュへ書きます。`singleFlight` は今回の並行共有だけで、計算が終われば散ります。ロックはおよそ 30 秒持ち、実行中に延長します。失敗すると待ち手は同じエラーを受けます。実行側がクラッシュして結果を書いていないと、待ち手は再度競争します（回数上限あり）。
 
-::: tip
-複数インスタンスではキーを共有アダプタ（Redis 等）に — singleFlight がプロセス跨ぎで効く。ローカル memory は現プロセスのみ。
-:::
+複数インスタンスでは、キーが共有アダプタ（Redis など）に載っていないと、単飛はプロセスをまたいで効きません。手元 memory は今のプロセスだけを守ります。
 
 ## キャッシュデコレータ
 
-業務メソッドで「get → なければ計算 → set」を繰り返すのは冗長、同一キー並行で何度も計算される。`createRemember` が `@remember` メソッドデコレータを作る：ヒットなら即返却；ミスだけ元メソッド実行と書き込み；**同一キー並行は 1 実行**、他は待つ（プレースホルダロックは `singleFlight` と同系で約 30 秒延長）。
+業務メソッドで「先に get → なければ計算 → set」を繰り返すのは冗長で、同じキーに並行で当たると何度も計算します。`createRemember` はメソッドデコレータ `@remember` を作ります。ヒットすれば直接返し、ヒットしなければ元のメソッドを走らせて書き込みます。同じキーへの並行では一つだけ実行し、残りは結果を待ちます（占位はおよそ 30 秒、実行中に延長）。
 
-デコレータは**具体 `Caching` インスタンス**に紐づく — `createRemember(cache)`。アダプタやクラスコンストラクタは不可。`cache.ts` で export 後、業務 Service は `remember` を import：
+デコレータは具体的な `Caching` インスタンスに結びます——`createRemember(cache)`。アダプタやクラス構築関数は渡せません。このページ冒頭の `src/services/cache.service.ts` はすでに `remember` を export しているので、業務 Service は直接 import すれば足ります。
 
-```typescript
-import { Caching, createRemember } from '@aomex/cache';
-import { CacheMemoryAdapter } from '@aomex/cache/memory';
+### 業務メソッドに掛ける
 
-export const cache = new Caching(new CacheMemoryAdapter());
-export const remember = createRemember(cache); // [!code highlight]
-```
-
-接続は `Caching` の遅延読み込みが担当。
-
-### 業務メソッドに載せる
-
-メソッドは **async**（Promise を返す）。期間だけ渡すと「どれだけキャッシュするか」（`DurationInput`）：
+メソッドは必ず **async**（Promise を返す）です。時間だけ渡すと、どれだけキャッシュするか（`DurationInput`）になります：
 
 ```typescript
 import { Service } from '@aomex/common';
 import { remember } from '@/services/cache.service';
 
-class ReportService extends Service {
+export default class ReportService extends Service {
   @remember('1 minute')
   async build(id: number) {
     return heavyCompute(id);
@@ -363,13 +633,15 @@ class ReportService extends Service {
 }
 ```
 
-カスタム key や default ならオブジェクト形式；`await services.report.find(1)` 初回は DB、窓内同参はキャッシュ。`duration` は書き込み後の有効期限：
+キーやデフォルト値を自分で決めるときはオブジェクトを渡します。`duration` は書き込み後の期限のままです：
 
 ```typescript
-class ReportService extends Service {
+import { Service } from '@aomex/common';
+import { remember } from '@/services/cache.service';
+
+export default class ReportService extends Service {
   @remember({
-    // [!code focus:8]
-    duration: '1 minute',
+    duration: '1 minute', // [!code focus:6]
     key: (id) => {
       return `report:${id}`;
     },
@@ -381,32 +653,35 @@ class ReportService extends Service {
 }
 ```
 
-| 書き方                                        | 役割                                                |
-| --------------------------------------------- | --------------------------------------------------- |
-| `@remember('1 minute')` / `@remember(60_000)` | TTL のみ；キーは既定規則                            |
-| `duration`                                    | 必須（オブジェクト）；キャッシュ期間                |
-| `key: '固定串'`                               | メソッド全体で 1 キー（無参・全站単一結果）         |
-| `key: (...args) => string`                    | 引数でキー；`this` は業務インスタンス               |
-| `defaultValue`                                | 元メソッドが `null` のとき外に返す値（既定 `null`） |
+| 書き方 | 何をするか |
+| --- | --- |
+| `@remember('1 minute')` / `@remember(60_000)` | 期限だけ決める。キーは既定ルール |
+| `duration` | オブジェクトで書くときは必須。どれだけキャッシュするか |
+| `key: '固定文字列'` | メソッド全体で一つのキーを共有（引数なし、サイト全体の単一結果）。普通の文字列を渡し、`CacheKey` インスタンスは渡さない |
+| `key: (...args) => string` | 引数からキーを組む。`this` は業務インスタンスのまま |
+| `defaultValue` | 元のメソッドが `null` を返したとき、外向きにこの値へ替える（既定は `null` のまま） |
 
-### 既定キーの組み立て
+### 既定のキーはどう組むか
 
-`key` 未指定時、フレームワークは：
+`key` を書かないとき、フレームワークは次を使います：
 
 `クラス名または displayName` + `-` + `メソッド名` + `-` + `JSON.stringify(引数)`
 
-`Service` 継承でクラス名が `Service` 終わりなら、サフィックス除去の `displayName`（`ReportService` → `Report`）。引数は JSON に入る — **非シリアライズ・揺れる値**（`Date`、循環参照、毎回違うオブジェクトリテラル）を入れるとキーがずれキャッシュ無効。引数が多い・構造が乱れているなら自前 `key` が安定。
+`Service` を継承し、クラス名が `Service` で終わるときは接尾辞を除いた名前を使います（`ReportService` → `Report`）。キーに長い接尾辞が並ばないようにするためです。引数は JSON に入るので、シリアライズできない値や揺れる値（`Date`、循環参照、毎回違うオブジェクトリテラル）は入れないでください。キーが合わず、キャッシュしていないのと同じになります。引数が多い、または構造が乱れているときは、自分で `key` を書くほうが安定します。
 
-### 並行と空結果
+### 並行と空の結果
 
-同一キー並行時、最初が `setIfNotExists` でプレースホルダを置き元メソッド実行、プレースホルダ約 30 秒・実行中延長；他はポーリングでプレースホルダ消失を待ちキャッシュ読み（または `defaultValue`）。キャッシュ stampede 防止用であり、分散ロックの業務意味ではない — 汎用ロックにしない。「今回の並行共有・長期キャッシュなし」は上記 `singleFlight`。
+同じキーが当たると、最初の一つが占位して元のメソッドを走らせ、ほかの呼び出しは占位が消えるのを待ってからキャッシュを読みます（または `defaultValue` を得る）。これはキャッシュ貫通を防ぐためで、汎用の分散ロックには使わないでください。今回の並行共有だけで長期キャッシュしないなら、上の `singleFlight` を直接使います。
 
-元メソッドが `null` のとき **`null` はキャッシュに書かない**（「無い」を長く固定しない）；呼び出し側は `defaultValue`。「明確に無い」結果をキャッシュしたいなら自前キー設計か手動 `cache.set`。
+元のメソッドが `null` を返すと、`null` はキャッシュへ書きません（「ない」を長く固定しないため）。呼び出し側が見るのは `defaultValue` です。本当に「はっきりない」結果をキャッシュしたいなら、自分でキーを設計するか、手書きの `cache.set` に切り替えてください。
 
-全站設定・機能フラグなど**引数なし単一結果**は、固定文字列キーがいちばん直截です：
+サイト全体の設定や機能スイッチのように引数なしの単一結果は、固定文字列キーがいちばん直接です：
 
 ```typescript
-class ConfigService extends Service {
+import { Service } from '@aomex/common';
+import { remember } from '@/services/cache.service';
+
+export default class ConfigService extends Service {
   @remember({ key: 'app:public-config', duration: '5 minutes' })
   async loadPublicConfig() {
     return fetchPublicConfigFromDb();
@@ -414,18 +689,8 @@ class ConfigService extends Service {
 }
 ```
 
-### 複数キャッシュ
+### 複数のキャッシュ
 
-ローカル memory と共有 Redis など：各 `new Caching(adapter)` ごとに `createRemember`。スコープは**インスタンス**単位、`fork()` なし。メソッドに載せた `remember` がどのストアかが決まる。
+手元 memory 1つ、共有 Redis 1つのときは、それぞれ `new Caching(adapter)` を一度し、それぞれ `createRemember` を一度呼びます。スコープはインスタンスで分かれます。業務メソッドにどの `remember` を掛けるかで、どの格納に入ります。
 
-::: warning
-**読み多・書き少・短い TTL でよい照会**だけに載せる。DB 書き込み・SMS・在庫引きなど副作用ありは載せない — キャッシュは古い結果。データ変更後は `cache.delete` かキーバージョン変更（上記「キーの組み立て」）。
-:::
-
-## 次のステップ
-
-- サービス登録とライフサイクル：[サービス層](/ja/core/service)
-- OAuth `state` と `store`：[OAuth2 クライアント](/ja/web/auth/oauth2-client)
-- レート制限 / 試行回数 / 期間クォータ / 悪用の `store`：[リクエストレート制限](/ja/web/security/rate-limit) · [試行回数制限](/ja/web/security/attempt-limit) · [期間業務クォータ](/ja/web/security/quota) · [悪用対策](/ja/web/security/abuse)
-- 認証での session：[統一 Auth](/ja/web/auth/)
-- Bearer と token 戦略：[Bearer 戦略](/ja/web/auth/auth-bearer-strategy)
+読みが多く書きが少ない、短時間で期限切れになってよい照会だけに掛けます。DB 書き込み、SMS 送信、在庫減算のように副作用があるメソッドには付けないでください——キャッシュは古い結果になります。データが変わって無効にするときは、自分で対応キーを `cache.delete` するか、キーのバージョンを変えます（上の「キーの組み立て」）。

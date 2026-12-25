@@ -4,28 +4,28 @@ outline: deep
 
 # rule.decimal()
 
-Проверяет суммы, курсы валют и налоги с помощью **decimal.js** — позволяет избежать проблем с плавающей запятой, таких как `0.1 + 0.2`.
+Суммы, курсы, налоговые ставки чувствительны к точности: обычный number сталкивается с ошибкой вроде `0.1 + 0.2`. `rule.decimal()` через [decimal.js](https://mikemcl.github.io/decimal.js/) приводит значение к экземпляру `Decimal`. По умолчанию `string` / `number` превращаются в `Decimal`. Сложение и вычитание продолжайте на `Decimal`.
 
-Для общих методов цепочки см. [Общие цепочки](../chain); ниже — только **специфичные для rule** API.
+Обычная оценка и доля — [number](./number). Опциональность — [общие цепочки](../chain). `default` у этого правила упаковывает строку / число в `Decimal`, смысл тот же, что на той странице. На [теле запроса](/ru/web/body) неверное число или выход за диапазон обычно **422**.
+
+OpenAPI / фронт часто видят сумму как string. Перед ответом вызывайте `.toString()`. Объект `Decimal` с методами, если положить его в JSON как есть, превратится в кучу внутренних полей.
+
+Вставьте фрагмент в `src/schemas/pay.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const paySchema = schema({
-  amount: rule.decimal().min('0.01').max('50000'), // [!code highlight]
+export const payBody = schema({
+  amount: rule.decimal().min('0.01').max('50000'),
 });
-// body: { amount: '19.99' } → Decimal 实例
 ```
 
-- Значение времени выполнения обычно равно `Decimal` из decimal.js, а не `number`.
-- `default('0')` переносит строку/число в `Decimal` по умолчанию.
-- Перед ответами JSON, обычно `.toString()` — не создавайте `JSON.stringify` объекты с неповрежденными методами.
+- `{ amount: '19.99' }` → экземпляр `Decimal`
+- `{ amount: '0' }` или `'abc'` → 422
 
-Типы OpenAPI/интерфейса часто `string`; конвертируйте на границах вашего бизнеса, чтобы соответствовать времени выполнения `Decimal`.
+## min(value, inclusive?: boolean)
 
-### min(value, inclusive?: boolean)
-
-**Когда использовать:** минимальный платеж, неотрицательный баланс; `value` может быть `string`/`number`/`Decimal`.
+Ограничивает минимум. `value` может быть string, number или `Decimal`. Второй аргумент по умолчанию `true`. Минимальная сумма платежа, баланс не может быть отрицательным — для этого.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -34,9 +34,11 @@ rule.decimal().min('0.01');
 rule.decimal().min(0, false);
 ```
 
-### max(значение включительно?: логическое значение)
+При `min('0.01')` значение `'0.01'` проходит, `'0'` → 422.
 
-**Когда использовать:** ограничение за отправку, скидка не превышает 1.
+## max(value, inclusive?: boolean)
+
+Ограничивает максимум. Форма аргументов как у `min`. Потолок одной операции, скидка не больше 1 — для этого.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,26 +46,16 @@ import { rule } from '@aomex/common';
 rule.decimal().min('0.01').max('50000');
 ```
 
-### по умолчанию(значение)
+`'50000'` проходит; `'50000.01'` → 422.
 
-****Когда использовать:** new account balance starts at 0, optional shipping defaults to 0 (wrapped as `Decimal`).
+## strict(is?: boolean)
 
-```typescript
-import { rule } from '@aomex/common';
-
-rule.decimal().default('0');
-```
-
-### строгий(есть?: логическое значение)
-
-**Когда использовать:** внутренние пути уже передают `Decimal` экземпляров; внешний HTTP обычно сохраняет принятие строки по умолчанию.
+После включения string / number больше не превращаются в `Decimal`, принимается только уже `Decimal`. Внутренние функции уже передают `Decimal` — можно включить. Внешний HTTP обычно оставляют по умолчанию.
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.decimal().strict();'1.5' → 失败
+rule.decimal().strict();
 ```
 
-После проверки оставьте арифметику на `Decimal`; не смешивайте сырые `number` на слоях представления или хранения.
-
-Для общих цепочек см. [Общие цепочки](../chain); см. также [number](./number), [int](./int), [bigint](./bigint).
+`'1.5'` в strict → 422.

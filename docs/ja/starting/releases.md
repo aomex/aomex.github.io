@@ -1,9 +1,9 @@
----
-outline: deep
----
-
 # リリース
 
-このページはブラウザから GitHub API を呼び、[aomex/aomex](https://github.com/aomex/aomex) の公開 Release を表示します（セッションキャッシュ約 15 分）。取得できないときは再試行するか、[GitHub Releases](https://github.com/aomex/aomex/releases) を開いてください。
+下に、[aomex/aomex](https://github.com/aomex/aomex) がすでに公開したバージョンが並びます。ページはブラウザから GitHub にリリースノートを取りに行き、およそ 15 分キャッシュします。出したばかりで一覧が古いままのときは、少し待ってから再読み込みしてください。
 
 <GitHubReleases />
+
+読み込みに失敗したら、ページ上の **再試行** を押すか、[GitHub Releases](https://github.com/aomex/aomex/releases) を直接開いてください。社内ネットワークが GitHub を遮断している場合は、アクセスできるネットワークに切り替えてから試します。リポジトリにまだ公開 Release がないときは、ページに公開された Release がない旨が出ます。
+
+既存プロジェクトを上げるときは、まずそのリリースに何が書かれているかを見てから、`package.json` の `@aomex/` で始まる依存を**同じバージョン番号**に揃え、プロジェクトのルートで `pnpm install` を実行します。どれか一つだけ上げると、起動や型チェックが噛み合わなくなることがあります。まだプロジェクトがない場合は、[クイックインストール](/ja/starting/installation) から始めてください。

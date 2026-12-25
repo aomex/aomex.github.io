@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Aomex
   text: 类型安全的 Node.js 框架
-  tagline: 同一套中间件，同时写 Web 与 Console。路由参数、请求体、上下文到业务代码——类型可推导、可跳转、可补全。
+  tagline: Web 接口和 Console 指令共用同一套中间件。查询串、请求体、路径参数先按规则检查，再进业务代码，编辑器能推导类型、能跳转、能补全。
   actions:
     - theme: brand
       text: 开始使用
@@ -15,15 +15,15 @@ hero:
 
 features:
   - title: TypeScript 贯穿
-    details: 不是「写完再补类型」，而是从中间件挂载那一刻起，ctx 上多出来的字段就会自动流向 action。
-  - title: 一套中间件，两个舞台
-    details: Web HTTP 与 Console 指令共用洋葱模型与组合方式。业务逻辑写一次，挂哪儿都行。
-  - title: 输入先验，再谈业务
-    details: 验证器覆盖字符串到 ULID、文件到 Decimal。过关的数据才进入你的代码，类型也随之收窄。
-  - title: 服务层懒加载
-    details: combineServices 用动态 import + Proxy：按需初始化，方法一律 Promise，创建时登记关停。
-  - title: 开箱生态
-    details: 鉴权、缓存、日志出口、限流、压缩、CORS、Cron、OpenAPI / Swagger / Redoc——按需安装即可。
-  - title: Node ≥ 24
-    details: 紧跟运行时能力：内置压缩算法、更稳的文件与网络 API，少背负一层历史包袱。
+    details: 中间件挂到路由上之后，往 ctx 上挂的字段会出现在后面的 action 里。编辑器能补全，也能跳到声明处。
+  - title: 一套中间件，两处用
+    details: HTTP 接口和终端指令用同一种挂载方式。查库、缓存写一次，Web 和 Console 都能调。
+  - title: 输入先验，再进业务
+    details: 查询串、请求体、路径参数先过规则。没过关的请求进不了你的代码，类型也会收成声明过的形状。
+  - title: 业务服务按需加载
+    details: 用 combineServices 登记服务。第一次调用时再创建，关停时统一释放。两边都用同一套名字调用。
+  - title: 用到再装
+    details: 登录、缓存、日志、限流、跨域、定时任务、接口文档都在独立的 @aomex/* 包里。项目用到哪个再装哪个。
+  - title: Node ≥ 26.13
+    details: 脚手架和框架都要求 Node.js 26.13.0 或更高。装好 Node 后，点「开始使用」用脚手架拉起第一个项目。
 ---

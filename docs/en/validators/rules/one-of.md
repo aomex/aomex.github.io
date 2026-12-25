@@ -4,15 +4,19 @@ outline: deep
 
 # rule.oneOf()
 
-Input must match **exactly one** branch; if several pass, validation **fails** (discriminated unions, mutually exclusive payment methods).
+A payment method can be a card **or** a balance, not both rules at once. `rule.oneOf([rule A, rule B, ...])` requires the input to match **exactly one** of the rules. Matching none fails. Matching two or more also fails. This fits discriminated unions and exclusive shapes.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+After a pass the type is the **union** of each branch output. On failure, mounting on [Request body](/en/web/body) usually returns **422**. A combinator needs at least two rules. Child rules’ own `min` and `match` still apply. There are no dedicated chain methods. Public chains are usually optional / nullable / refine / transform / docs; see [Common chains](../chain). If the type hint has no `default()`, trust the editor.
+
+“At least one match, and several matches still pass” uses [anyOf](./any-of). “Every rule must pass” uses [allOf](./all-of). Pin the discriminant with [literal](./literal) so two rules do not overlap.
+
+Paste this into `src/schemas/pay-method.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const payMethodSchema = schema({
-  method: rule.oneOf([ // [!code highlight]
+export const payMethodBody = schema({
+  method: rule.oneOf([ // [!code focus:10]
     rule.object({
       type: rule.literal('card'),
       last4: rule.string().length(4),
@@ -25,9 +29,10 @@ export const payMethodSchema = schema({
 });
 ```
 
-- Infers as a **union** of branch output types.
-- Sub-rules inside the combo keep their own `min` / `match` etc.; the combinator has no extra chain APIs.
-- No combinator-level `default` / `strict` semantics; use `optional` / `nullable` / `refine` / `transform` / `docs` as usual.
-- When the combinator is `optional` / `default`, if a sub-rule accepts `''` or `null` (for example `literal('')`, `nullable()`), that value is kept and is not treated as missing. See [Common chains](../chain).
+After a pass you have a union of two object shapes. Narrow with `method.type` before you read `last4` or `amount`.
 
-For shared chains see [Common chains](../chain); see also [anyOf](./any-of), [allOf](./all-of), [literal](./literal), [object](./object).
+- `{ method: { type: 'card', last4: '4242' } }` → pass
+- `{ method: { type: 'cash' } }` → matches neither → 422
+- If the two rules are so wide that the same value passes both → also 422
+
+When the combinator has `optional()` on, `''` and `null` (when the combinator itself is not `nullable`) go to the child rules first. If a child accepts the value, it stays. Only when every child treats the value as missing does it become `undefined`. Details are on [Common chains](../chain).

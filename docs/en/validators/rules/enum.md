@@ -4,24 +4,27 @@ outline: deep
 
 # rule.enum()
 
-Restricts a field to a **finite set**: `status`, `sort`, `role` (shows up in OpenAPI `enum`).
+Sort direction, order status, and member role only take a few values. `rule.enum()` limits the field to a finite set. After a pass the type narrows to a union of literals (for example `'asc' | 'desc'`), and OpenAPI writes `enum`.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+A value outside the set usually returns **422** after mounting on [Query string](/en/web/query). When the field can only equal one value, use [literal](./literal). Optional fields and defaults are on [Common chains](../chain).
+
+List sort lives in `src/schemas/list-query.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
 export const listQuery = schema({
-  sort: rule.enum(['asc', 'desc']).default('desc'), // [!code highlight]
+  sort: rule.enum(['asc', 'desc']).default('desc'),
 });
-// ?sort=asc → 'asc'; invalid → fail
 ```
 
-- An array argument infers as a union of literals (e.g. `'asc' | 'desc'`).
-- `pick` / `omit` yield a new enum validator, often keeping `optional` / `default`.
-- Empty `pick` / `omit` or `default` outside the set throws at configuration time.
+- `?sort=asc` → `'asc'`
+- Omit `sort` → `'desc'`
+- `?sort=hot` → 422
 
-When you already have a TypeScript `enum` (or an `as const` enum-like object), pass it straight to `rule.enum`—no need to copy the values into a separate array:
+## Pass a TypeScript enum directly
+
+If the business already has an `enum`, you do not need to copy the array by hand. You can write it in `src/schemas/color.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
@@ -34,37 +37,39 @@ enum Color {
 export const patchBody = schema({
   color: rule.enum(Color), // [!code highlight]
 });
-// { color: 'red' } → Color.Red; 'green' → fail
 ```
 
-The inferred type is the enum member type (`Color`), not a bare `'red' | 'blue'`—so `ctx.body.color` compares cleanly with `Color.Red`. Numeric enums work the same way and infer as `Status`:
+- `{ color: 'red' }` → pass, type is `Color`, and you can compare with `Color.Red`
+- `{ color: 'green' }` → 422
+
+Numeric enums work the same way:
 
 ```typescript
 import { rule } from '@aomex/common';
 
-enum Status {
+enum Status { // [!code focus:6]
   Off = 0,
   On = 1,
 }
 
-rule.enum(Status); // → Status
+rule.enum(Status);
 ```
 
-Without the `enum` keyword, use a const object and pass that; the inferred type is the value union:
+When you have no `enum` keyword, only a constant object, add `as const`:
 
 ```typescript
 import { rule } from '@aomex/common';
 
 const Role = { Admin: 'admin', User: 'user' } as const;
 
-rule.enum(Role); // → 'admin' | 'user'
+rule.enum(Role);
 ```
 
-Object values must be string / number; for booleans use the array form `rule.enum([true, false])`.
+The type is then `'admin' | 'user'`. Object values can only be string or number. A boolean enum is written as `rule.enum([true, false])`.
 
-### pick(...values | values[])
+## pick(...values or values[])
 
-**When to use:** full status set for admin; user publish API only `draft` → `published`.
+**Keep** only the listed values and get a new enum rule. `optional` / `nullable` / `default` come along. Use it when the admin side can see every status, but the user publish endpoint only allows `draft` and `published`.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -74,11 +79,13 @@ status.pick('draft', 'published');
 status.pick(['draft', 'published']);
 ```
 
-With a TS enum, pick / omit take members: `rule.enum(Color).pick(Color.Red, Color.Blue)`.
+When you passed a TS enum, use the members themselves: `rule.enum(Color).pick(Color.Red, Color.Blue)`.
 
-### omit(...values | values[])
+If `pick` leaves an empty set, configuration throws. If the original had `default('archived')` and `pick` drops `archived`, the default is no longer in the set, and configuration throws as well.
 
-**When to use:** create cannot pick `archived`; filter dropdown hides internal states.
+## omit(...values or values[])
+
+**Drop** the listed values and get a new enum rule. Use it when create cannot pick `archived`, or a filter dropdown should hide internal statuses.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -86,17 +93,17 @@ import { rule } from '@aomex/common';
 rule.enum(['draft', 'published', 'archived']).omit('archived');
 ```
 
-After changing `default`, ensure it still lies in the post-`pick`/`omit` set.
+After the omit, `'archived'` returns 422. Make sure `default` still lands in the new set.
 
-### strict(is?: boolean)
+## strict(is?: boolean)
 
-**When to use:** numeric enums when the body is already `number`; query strings usually stay non-strict.
+By default, query `'1'` can become numeric enum `1`, and `'true'` can become boolean `true`. With strict on, that conversion stops. You can turn it on when a JSON body numeric enum is already a number. Query strings usually keep the default.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.enum([0, 1, 2]).strict();
-// '1' → fail; 1 → pass
 ```
 
-For shared chains see [Common chains](../chain); see also [literal](./literal), [oneOf](./one-of), [string](./string).
+- `1` → pass
+- `'1'` → 422

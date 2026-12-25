@@ -4,33 +4,49 @@ outline: deep
 
 # rule.hash()
 
-**16 進ハッシュ文字列の形**（アルゴリズムごとの定長）を検証します：contentMd5、etag、sha256 フィンガープリント（ハッシュは計算せず、形式だけを見ます）。
+アップロードコールバックの `contentMd5`、オブジェクトストレージの etag、ファイルの sha256 指紋は、十六進のダイジェストに見えます。`rule.hash(アルゴリズム)` はハッシュを**計算しません**。その文字列を見て、長さがそのアルゴリズムに合うか、許可するのが `0-9` と `a-f`（大文字小文字どちらも可）かだけを見ます。通過後の型は `string` です。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドだけを書きます。
+長さが違う、`0x` が付いている、`g` のような非十六進文字がある、といったときは、[リクエストボディ](/ja/web/body) に載せたあとふつう **422** です。このルールに専用チェーンメソッドはなく、アルゴリズムはファクトリ引数でだけ選びます。任意 / 既定値は [共通チェーン](../chain)。
 
-```typescript
-import { rule, schema } from '@aomex/common';
+「任意の hex、アルゴリズム長は問わない」なら [string](./string) に `match` を足します。バイトへ変換するなら [buffer](./buffer) または [uint8array](./uint8array) です。クライアントが Base64 を送っても、このルールは自動ではデコードしません。
 
-export const callbackSchema = schema({
-  contentMd5: rule.hash('md5').required(), // [!code highlight]
-});
-// 'd41d8cd98f00b204e9800998ecf8427e' → 通过
-```
-
-- 通過後の型は string です。
-- アルゴリズムはファクトリだけで選びます：md5 / sha1 / sha256 / sha512 など；先頭に `0x` や Base64 だと通常は失敗します。
-
-ファクトリ引数で選びます：`md5`、`sha1`、`sha256`、`sha512` など。アップロードコールバックやオブジェクトストレージの etag では **sha256**（64 桁の 16 進）がよく使われます：
+この断片を `src/schemas/callback.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const objectSchema = schema({
-  etag: rule.hash('sha256').required(),
+export const callbackBody = schema({
+  contentMd5: rule.hash('md5'),
 });
-// 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' → 通过
 ```
 
-未知のアルゴリズムは型ヒントと実行時エラーに従ってください。
+- `'d41d8cd98f00b204e9800998ecf8427e'`（32 桁 hex）→ 通過
+- 1 桁足りない、1 桁多い、または `g` を含む → 422
 
-共通チェーンは [共通チェーン](../chain)；近い形は [string](./string)、[buffer](./buffer)、[file](./file)。
+## ファクトリ引数：アルゴリズム
+
+アルゴリズムは `rule.hash(...)` の括弧に書きます。名前を間違えたときは型ヒントを基準にしてください。
+
+| アルゴリズム | 十六進の長さ | よくある場面 |
+| --- | --- | --- |
+| `md5` / `md4` | 32 | 旧システムのチェックサム |
+| `sha1` | 40 | Git、古い etag |
+| `sha256` | 64 | ファイル指紋、オブジェクトストレージ |
+| `sha384` | 96 | より長い SHA-2 |
+| `sha512` | 128 | より長い SHA-2 |
+| `ripemd128` / `tiger128` | 32 | まれなアルゴリズムの接続 |
+| `ripemd160` / `tiger160` | 40 | まれなアルゴリズムの接続 |
+| `tiger192` | 48 | まれなアルゴリズムの接続 |
+| `crc32` / `crc32b` | 8 | 短いチェック |
+
+オブジェクトストレージの etag では sha256 がよく使われます。
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const objectBody = schema({
+  etag: rule.hash('sha256'),
+});
+```
+
+64 桁 hex は通ります。md5 のような 32 桁にすると 422 になります。

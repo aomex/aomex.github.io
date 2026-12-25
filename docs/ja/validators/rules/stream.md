@@ -4,23 +4,38 @@ outline: deep
 
 # rule.stream()
 
-**Readable ストリーム**（Node Readable）を検証する：エクスポートジョブのソース、子プロセス stdout、内部 job パイプ（JSON body のフィールドではない）。
+エクスポートジョブの源流、子プロセスの stdout、内部 job のパイプでは、手元にあるのは Node.js のストリームオブジェクト（`stream.Stream` のインスタンス）です。`rule.stream()` はこれを確認します。通過後の型はストリームです。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+JSON をデシリアライズしても、本物のストリームにはなりません。普通の HTTP JSON ルートでこのルールを期待しないでください。スクリプト、内部ジョブ、またはすでにプロセス内でストリームを持っている場面に向きます。アップロードしたファイルオブジェクトは [file](./file)。すでにメモリへ読み込んだバイトは [buffer](./buffer)。
+
+`default()` はありません。「省略してよい」ときは [optional](../chain) を使います。ほかの専用チェーンメソッドもありません。手動検証の書き方は [validate](../validate) を見てください。
+
+この断片を `src/schemas/export.schema.ts` に貼ります。
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const exportInput = schema({
+  format: rule.literal('csv'),
+  source: rule.stream(), // [!code highlight]
+});
+```
+
+スクリプトで検証します。`src/scripts/check-export.ts` を新規作成します（import パスはスクリプトの置き場所に合わせて変えます）。
 
 ```typescript
 import { Readable } from 'node:stream';
-import { rule, schema } from '@aomex/common';
+import { validate } from '@aomex/common';
+import { exportInput } from '../schemas/export.schema';
 
-export const exportSchema = schema({
-  format: rule.literal('csv'),
-  source: rule.stream().required(), // [!code highlight]
-});
-// Readable.from([...]) → 通过；{ foo: 1 } → 失败
+const input = { // [!code focus:6]
+  format: 'csv' as const,
+  source: Readable.from(['id,name\n', '1,Ada\n']),
+};
+
+const data = await validate(input, exportInput);
 ```
 
-- 成功後は Readable ストリーム型に狭まる（`Validator.Infer` に従う）。
-- 専用チェーンなし；optional / required は [共通チェーン](../chain) を参照。
-- JSON のデシリアライズ結果に本物のストリームは出ない——HTTP JSON ルートで期待しない。
-
-共通チェーンは [共通チェーン](../chain)；[file](./file)、[buffer](./buffer)、[uint8array](./uint8array)、[literal](./literal)。
+- `Readable.from([...])` → 通過。`data.source` はストリーム
+- `{ format: 'csv', source: { foo: 1 } }` → 検証失敗
+- 同じ schema を HTTP の body に載せると、クライアントはストリームオブジェクトを直接送れず、リクエストはふつう **422**。ファイルアップロードは multipart と [rule.file()](./file) を使う

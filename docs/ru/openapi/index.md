@@ -4,26 +4,40 @@ outline: deep
 
 # Генерация OpenAPI
 
-На маршрутах **объявите контракт**, затем соберите OpenAPI 3.2: в памяти — для скриптов и Swagger, или через Console **запишите в файл** для CI и SDK. Генерация в `@aomex/openapi-generator`; Swagger / Redoc — только способ прочитать этот JSON.
+[OpenAPI](https://spec.openapis.org/oas/latest.html) — JSON- (или YAML-) контракт, который описывает HTTP API: какие есть пути, какие параметры они принимают, как выглядят успех и ошибка. Фронтенд, тесты, SDK и сайты документации читают этот файл. aomex не просит писать всю спецификацию руками — на маршрутах объявляешь `query` / `body` / `params` / `response` / `docs`, затем `@aomex/openapi-generator` сканирует их в OpenAPI.
 
-Маршруты без `query` / `body` / `response` дадут пустые соответствующие разделы — рантайм работает, контракт неполный. Сужение типов для `send` / `throw` — [ограничение ответов](/ru/web/response).
+Результат может остаться в памяти для скрипта или UI документации; либо Console `openapi()` может **записать на диск** как `openapi.json` для CI и SDK. UI документации только читает этот контракт. Как выбрать и как повесить: [как выбрать UI документации](/ru/openapi/choose-ui).
+
+Сначала допиши контракты на маршрутах, затем экспортируй тот же `app`, что и в проде, и сгенерируй `openapi.json`. Открой этот файл: должны быть видны пути, которые ты только что объявил. Маршруты без повешенных `query` / `body` / `response` оставят соответствующие куски в документе пустыми — рантайм всё равно работает, просто контракт неполный. Сужение типов для `send` / `throw`: [ограничение ответа](/ru/web/response).
+
+Если ещё нет запускаемого Web-проекта, сначала пройди [быструю установку](/ru/starting/installation). Нужен хотя бы один маршрут; как его писать: [маршруты API](/ru/web/router). В проекте должен быть `src/web.ts` (или свой Web-вход), и позже этот файл сделает `export` экземпляра `WebApp`. Запись Console ещё требует [вход Console-приложения](/ru/console/). В `package.json` обычно уже есть `"aomex": "node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs"`.
+
+## Установи генератор
+
+Выполни из **корня проекта**:
 
 ```bash
 pnpm add @aomex/openapi-generator
 ```
 
-**Передайте тот же экземпляр `WebApp`, что и в проде** (`app`): генератор читает глобальный `mount` и `envelope`, тогда security, тела ошибок и обёртка с меньшей вероятностью разойдутся с боевой средой.
+Запись Console требует, чтобы в проекте уже был `@aomex/console`. Если `generateOpenapi` вызываешь только из скрипта, CLI пока можно не запускать.
 
-## response и docs на маршрутах
+## Сначала допиши контракт на маршрутах
 
-Контракт с маршрута: `query` / `body` / `params` задают входные схемы, `response()` — выходы по кодам состояния, `docs` — summary и tags. Валидация в рантайме и сужение типов из одного источника; пропущенные части в `openapi.json` останутся пустыми.
+Контракт берётся из объявлений на маршрутах; генератор не угадывает:
 
-Группировка и переопределение tag по умолчанию из имени файла — [теги](/ru/openapi/tags); Markdown в `info.description` и длинных описаниях на маршрутах — [Markdown-тексты](/ru/openapi/markdown).
+- `query` / `body` / `params`: вход
+- `response()`: каждый выход по статус-коду
+- `docs`: `summary`, `tags`, длинное описание
+
+Как группировать: [теги](/ru/openapi/tags). Markdown в `info.description` и длинных описаниях маршрутов: [тексты Markdown](/ru/openapi/markdown).
+
+Открой или создай `src/routers/user.router.ts`:
 
 ```typescript
 // src/routers/user.router.ts
 import { rule } from '@aomex/common';
-import { query, response, Router } from '@aomex/web';
+import { params, query, response, Router } from '@aomex/web';
 
 export const router = new Router({
   prefix: '/users',
@@ -32,35 +46,46 @@ export const router = new Router({
 
 router.get('/', {
   docs: { summary: 'Список пользователей' },
-  mount: [query({ page: rule.int().min(1).default(1) })],
+  mount: [
+    query({ page: rule.int().min(1).default(1) }),
+    response({
+      statusCode: 200,
+      content: rule.array(rule.object({ id: rule.int(), name: rule.string() })),
+    }),
+  ],
   action: async (ctx) => {
     ctx.send([]);
   },
 });
 
-// [!code focus:15]
-router.get('/:id', {
-  docs: { summary: 'Данные пользователя' },
+router.get('/:id', { // [!code focus:15]
+  docs: { summary: 'Карточка пользователя' },
   mount: [
+    params({ id: rule.int() }),
     response({
-      // [!code highlight]
       statusCode: 200,
       description: 'Пользователь найден',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: 'Не найден' }),
+    response({ statusCode: 404, description: 'Не найдено' }),
   ],
   action: async (ctx) => {
-    // …
+    ctx.send({ id: ctx.params.id, name: 'Ada' });
   },
 });
 ```
 
-## Передайте app и сгенерируйте Document
+Проверь, что в `mount` у `src/web.ts` есть `routers('./src/routers')`. После `pnpm start` открой [http://localhost:3000/users](http://localhost:3000/users) — увидишь `[]`. Рантайм уже работает; OpenAPI ещё нужно сгенерировать следующим шагом.
 
-`generateOpenapi` ожидает **экземпляр `WebApp`**: из `app` берутся глобальные middleware и [обёртка ответа](/ru/web/envelope) — единый источник для инъекции в OpenAPI.
+После того как на маршруте повешены `body` / `query` / `params`, `ctx.body` и `ctx.query` в action уже суженные типы, из того же источника, что schema документации. После `response({ statusCode, content })` тело `ctx.send` должно совпасть с `content`. Объявил 200, а вызвал `send(201)` — обычно ошибка типов.
 
-CLI, тесты и скрипты делают `import { app }`. Оберните `app.listen()` в `if (import.meta.main) { … }`: сервер поднимается только при прямом запуске файла; import из Console и т.п. не займёт порт побочным эффектом.
+## Экспортируй WebApp и оберни listen в import.meta.main
+
+`generateOpenapi` хочет **экземпляр `WebApp`** (имя параметра `app`). Генератор читает глобальный `mount` и [обёртку ответа](/ru/web/envelope) этого экземпляра. **Не** передавай генератору второй массив `mount` — две копии конфига легко разъезжаются: в документации нет логина, настоящий вызов возвращает 401.
+
+CLI, тесты и скрипты будут делать `import { app }`. Оберни `app.listen()` в `if (import.meta.main) { … }`: сервер поднимается только при прямом запуске этого файла; запись Console при import порт не займёт.
+
+Открой `src/web.ts`, экспортируй `app` и оберни старт:
 
 ```typescript
 // src/web.ts
@@ -86,8 +111,7 @@ export const app = new WebApp({
   ],
 });
 
-// [!code focus:6]
-if (import.meta.main) {
+if (import.meta.main) { // [!code focus:6]
   app.on('exit', (code) => {
     process.exit(code);
   });
@@ -95,13 +119,21 @@ if (import.meta.main) {
 }
 ```
 
+Если нет `export const app`, `import { app }` в скрипте генерации упадёт. Если нет `import.meta.main`, запуск `pnpm aomex openapi` может ещё и поднять HTTP и занять порт.
+
+Если проект скаффолда делает `listen` прямо в `src/web.ts`, перед записью на диск всё равно экспортируй `app` и ограничь listen случаем «этот файл запущен напрямую».
+
+## Сгенерируй в памяти через generateOpenapi
+
+Создай скрипт, например `scripts/generate-openapi.ts` (нет каталога `scripts` — сначала создай):
+
 ```typescript
+// scripts/generate-openapi.ts
 import { writeFile } from 'node:fs/promises';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/web';
+import { app } from '../src/web';
 
 const document = await generateOpenapi({
-  // [!code focus:11]
   routers: './src/routers',
   app, // [!code highlight]
   docs: {
@@ -109,7 +141,7 @@ const document = await generateOpenapi({
     info: {
       title: 'My API',
       version: '1.0.0',
-      description: 'Внешний HTTP API; auth и пагинация — в описаниях по тегам.',
+      description: 'Публичный HTTP API. Аутентификация и пагинация — в пояснениях каждого tag.',
       termsOfService: 'https://example.com/terms',
       contact: { name: 'Поддержка API', email: 'api@example.com' },
       license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
@@ -124,21 +156,54 @@ const document = await generateOpenapi({
 await writeFile('openapi.json', JSON.stringify(document, null, 2));
 ```
 
-- После `body` / `query` / `params` на маршруте `ctx.body`, `ctx.query` и т.д. в action уже сужены — как в схеме документа.
-- С `response({ statusCode, content })` второй аргумент `ctx.send(200, …)` должен совпадать с `content`; объявили 200, а вызвали `send(201)` — обычно ошибка типов.
-- Если вручную дополняете один ответ через `openapi.onMethod`, **чаще меняется только сгенерированный JSON**, `ctx.send` автоматически не сужается — типы контролируете сами.
+Запусти из корня проекта (алиас `@/` требует своего способа старта; скаффолд может использовать существующую конфигурацию Node):
 
-Частые поля `response()`:
+```bash
+node --import tsx/esm --config-file=node.config.json scripts/generate-openapi.ts
+```
 
-| Поле | Когда |
-| --- | --- |
-| `statusCode` | По одному mount на каждый код (200 / 201 / 204 / 404…) |
-| `content` | Успешное JSON-тело; сужает `ctx.send` |
-| `contentType` | Не JSON по умолчанию: CSV, HTML, бинарник |
-| `headers` | Документировать `X-Request-Id` и т.п. |
-| `example` | Примеры для док-сайта, на рантайм не влияет |
+Если в проекте нет `tsx`, сначала `pnpm add -D tsx`. При успехе в корне появится `openapi.json`. Открой редактором: должны быть `"openapi": "3.2.1"`, а также `/users` и `/users/{id}`.
 
-Пример не-JSON:
+`generateOpenapi` **не поднимает HTTP** и не валидирует маршруты за тебя. Он только читает контракты, которые ты объявил.
+
+### Опции generateOpenapi
+
+Пользуйся так: сначала минимально работающее, потом частые дополнения:
+
+**`routers`**: обязателен. Тот же путь, которым Web сканирует маршруты, обычно `'./src/routers'`. Неверный каталог оставляет `paths` пустым.
+
+**`app`**: обязателен. Передай тот же экземпляр `WebApp`, что и в проде. Типы не пропустят отсутствие. Если передать другой mount / envelope, аутентификация, тела ошибок и обёртка в документации не совпадут с живым приложением.
+
+**`docs`**: обязателен. **`docs.openapi` обязателен** и выбирает версию вывода. Предпочти `'3.2.1'`; если целевой инструмент несовместим, возьми `'3.2.0'`, `'3.1.2'`, `'3.1.1'`, `'3.1.0'`. Пропуск `docs.openapi` не пройдёт проверку типов. `docs.info` можно опустить; тогда заголовок и версия возьмутся из `name` / `version` в `package.json`.
+
+**`fix`**: в конце переписать весь документ, например добавить `servers`, контакт, vendor extensions. Ответы отдельных API пиши на `response()` маршрута; в `fix` по одному их руками не правь.
+
+В `docs` можно ещё писать `tags`, `servers` и другие верхнеуровневые поля OpenAPI. Как работают `tags`: [теги](/ru/openapi/tags).
+
+::: warning
+`app` у `generateOpenapi` должен быть **той же конфигурацией**, что и прод (проще всего тот же экземпляр). Не делай `new WebApp({ mount: [...] })` урезанного приложения только ради генерации документации.
+:::
+
+## Поля на response(), которые влияют на документацию
+
+На каждый выход повесь `response()` один раз. Частые поля:
+
+**`statusCode`**: статус этого выхода, например 200 / 201 / 204 / 404.
+
+```typescript
+response({ statusCode: 404, description: 'Не найдено' });
+```
+
+**`content`**: JSON успешного тела. Сужает `ctx.send` и попадает в OpenAPI.
+
+```typescript
+response({
+  statusCode: 200,
+  content: { id: rule.int(), name: rule.string() },
+});
+```
+
+**`contentType`**: CSV, HTML, binary и другой не-умолчальный JSON.
 
 ```typescript
 response({
@@ -149,7 +214,7 @@ response({
 });
 ```
 
-Фиксированные примеры для партнёров или заголовки ответа в том же `response()` — `example` / `headers` (только OpenAPI, рантайм не меняют):
+**`headers` / `example`**: только документация; на рантайм не влияют. Когда интеграторам нужен фиксированный пример или хочешь отметить `X-Request-Id`, пиши в том же `response()`:
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -157,32 +222,34 @@ import { response } from '@aomex/web';
 
 response({
   statusCode: 200,
-  description: 'Создано, Location указывает на детали',
+  description: 'Создано; Location указывает на карточку',
   content: { id: rule.int(), name: rule.string() },
-  headers: {
+  headers: { // [!code highlight]
     Location: rule.string(),
     'X-Request-Id': rule.string(),
   },
-  example: { id: 42, name: 'Ada' },
+  example: { id: 42, name: 'Ada' }, // [!code highlight]
 });
 ```
 
-Когда валидатор не покрывает ответ (бинарный поток и т.д.), на маршрут повесьте middleware с `openapi.onMethod` — правится только результат генерации:
+Статусы ошибок должны быть объявлены через `response({ statusCode: 4xx/5xx })`, чтобы попасть в документацию. Повесить только глобальный [формат ошибок](/ru/web/errors), не объявив 404 на маршруте, не заставит этот пункт появиться при генерации.
+
+## Ответы, которые валидатор не выражает
+
+Для бинарного потока и похожих ответов можно повесить на этот маршрут middleware с `openapi.onMethod`, **меняя только результат генерации**. Он обычно не сужает `ctx.send`; типы рантайма следи сам.
 
 ```typescript
 import { middleware } from '@aomex/common';
 
-// [!code focus:19]
 export const openapiBinaryFile = middleware.web({
   fn: async (_ctx, next) => {
     return next();
   },
-  openapi: {
+  openapi: { // [!code focus:13]
     onMethod(methodItem) {
-      // [!code highlight]
       methodItem.responses ||= {};
       methodItem.responses['200'] = {
-        description: 'Поток файла',
+        description: 'Файловый поток',
         content: {
           'application/octet-stream': {
             schema: { type: 'string', format: 'binary' },
@@ -194,29 +261,24 @@ export const openapiBinaryFile = middleware.web({
 });
 ```
 
-## Опции generateOpenapi и рантайм
+Когда выход может повесить `response()`, предпочитай `response()`; не гоняй каждый случай через этот хук.
 
-`generateOpenapi` сканирует каталог маршрутов, из `app` подтягивает глобальный `mount` / `envelope` и собирает OpenAPI Document в памяти — файл, Swagger/ReDoc или diff в CI. **HTTP не поднимает** и рантайм `ctx` сам не сужает — сужение по-прежнему через `mount` на маршрутах.
+## Отдай спецификацию динамически в рантайме
 
-| Опция `generateOpenapi` | Когда |
-| --- | --- |
-| `routers` | Обязательно; тот же glob, что у Web |
-| `app` | Тот же `WebApp`, что в проде (несёт `mount`, `envelope`) |
-| `docs` | Обязательно; `openapi` — версия экспорта, `info` — заголовок, версия, описание |
-| `fix` | Дополнить `servers`, контакты, vendor extensions; один ответ лучше через `response()` на маршруте |
-
-Версию экспорта задаёт `docs.openapi`. Рекомендуется `3.2.1` или по совместимости инструментов `3.2.0`, `3.1.2`, `3.1.1`, `3.1.0`; генератор сохраняет структуру и при необходимости понижает до целевой 3.1. Пропустить `docs.openapi` типы уже не позволят.
-
-Динамическая отдача спеки (свой `/openapi.json`):
+Некоторые среды хотят `GET /openapi.json`. Можно вызвать тот же `generateOpenapi` из маршрута. Маршрут, который отдаёт JSON, обычно ставит `docs.showInOpenapi: false`, чтобы документация не описывала саму себя.
 
 ```typescript
+// src/routers/openapi.router.ts
+import { generateOpenapi } from '@aomex/openapi-generator';
+import { Router } from '@aomex/web';
 import { app } from '@/web';
+
+export const router = new Router();
 
 router.get('/openapi.json', {
   docs: { showInOpenapi: false },
   action: async (ctx) => {
-    const document = await generateOpenapi({
-      // [!code highlight]
+    const document = await generateOpenapi({ // [!code focus:8]
       routers: './src/routers',
       app,
       docs: {
@@ -229,15 +291,13 @@ router.get('/openapi.json', {
 });
 ```
 
-Скан на каждый запрос дорог при частых обращениях — кэшируйте или переходите на запись из Console и статический файл ниже.
+После `pnpm start` открой [http://localhost:3000/openapi.json](http://localhost:3000/openapi.json) — должен быть JSON. Каждый запрос сканирует маршруты; при частом доступе добавь кэш или перейди на запись Console + статический файл ниже. Прод-сайты документации обычно пишут на диск.
 
-::: warning
-`app` в `generateOpenapi` **обязателен** (и в типах), конфигурация должна совпадать с продом (**тот же экземпляр** проще всего). Без `app` не соберётся; другой `mount` / `envelope` — в доке разъедутся auth, `formatError` и обёртка с боевой средой.
-:::
+## Запись Console в файл
 
-## Запись в файл из Console: `openapi()` + `pnpm aomex openapi`
+Если не хочешь менять HTTP-процесс и нужно только записать контракт в файл, повесь `openapi({ routers, app, … })` на `mount` у `ConsoleApp`, затем выполни `pnpm aomex openapi`. Результат — тот же контракт, что генерация на HTTP; этот путь — пакетная запись на диск. Вход CLI: [вход Console-приложения](/ru/console/).
 
-Чтобы **записать контракт в файл**, не трогая HTTP-процесс, повесьте в `mount` у `ConsoleApp` `openapi({ routers, app, saveToFile, … })` и выполните `pnpm aomex openapi` (локальный скрипт на [`@aomex/console/bin`](/ru/console/), см. вход Console). Внутри та же генерация, только пакетная запись на диск.
+Открой `src/cli.ts` и добавь `openapi(...)` в `mount`. Импортируй `{ app }` из Web-входа и убедись, что Web-вход уже обернул `listen` в `import.meta.main`.
 
 ```typescript
 // src/cli.ts
@@ -246,14 +306,13 @@ import { commanders, ConsoleApp } from '@aomex/console';
 import { app } from '@/web';
 import { logger } from '@/services/logger.service';
 
-new ConsoleApp({
+const cli = new ConsoleApp({
   logger,
   language: 'ru-RU',
   mount: [
-    openapi({
-      // [!code focus:18]
+    openapi({ // [!code focus:16]
       routers: './src/routers',
-      app, // [!code highlight]
+      app,
       saveToFile: 'openapi.json',
       docs: {
         openapi: '3.2.1',
@@ -270,24 +329,28 @@ new ConsoleApp({
     commanders('./src/commanders'),
   ],
 });
+
+const code = await cli.run();
+await cli.exit(code);
 ```
+
+Из корня проекта:
 
 ```bash
 pnpm aomex openapi
-# или: node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
 ```
 
-После успеха в текущей рабочей директории (или по заданному пути) появится файл контракта. `routers` / `app` / `docs` / `fix` означают то же, что у `generateOpenapi`; дополнительно — `saveToFile` (по умолчанию `openapi.json`).
+Или:
 
-::: tip
-Запись из Console и скрипты генерации импортируют Web-модуль: оберните `app.listen()` в `import.meta.main`, чтобы CLI при запуске не поднимал HTTP.
-:::
+```bash
+node --config-file --env-file-if-exists=.env ./node_modules/@aomex/console/bin.mjs openapi
+```
 
-::: warning
-Путь `saveToFile` должен совпадать с каталогом артефактов CI, иначе пайплайн не найдёт файл и downstream SDK останется на старом контракте. После смены маршрутов или `mount` / `envelope` у `app` снова запустите `pnpm aomex openapi`, чтобы файл в репозитории не отставал.
-:::
+При успехе файл контракта появится в текущем рабочем каталоге (или по настроенному пути). Терминал напечатает ход генерации и проверки. Открой `openapi.json` и убедись, что твои пути на месте.
 
-Пример архивации в CI:
+`routers` / `app` / `docs` / `fix` те же, что у `generateOpenapi`. Дополнительные опции:
+
+**`saveToFile`**: в какой файл писать. По умолчанию `openapi.json`. Путь, заканчивающийся на `.yaml` / `.yml`, сохраняется как YAML. Каталог артефактов CI должен совпасть, иначе пайплайн файл не найдёт, и нижестоящие SDK останутся на старом контракте.
 
 ```typescript
 openapi({
@@ -301,22 +364,46 @@ openapi({
 });
 ```
 
-| Сценарий | Подход |
+**`commandName`**: имя команды, по умолчанию `openapi`. Меняй, когда оно сталкивается с существующей командой.
+
+```typescript
+openapi({
+  commandName: 'docs:openapi', // [!code highlight]
+  routers: './src/routers',
+  app,
+  docs: { openapi: '3.2.1' },
+});
+```
+
+После смены выполни `pnpm aomex docs:openapi`.
+
+**`fileMode`**: права файловой системы у записанного файла. Обычно не трогают; задавай, когда среда деплоя требует конкретные права.
+
+```typescript
+openapi({
+  routers: './src/routers',
+  app,
+  saveToFile: 'openapi.json',
+  fileMode: 0o644, // [!code highlight]
+  docs: { openapi: '3.2.1' },
+});
+```
+
+Запись Console и генерация из скрипта оба `import`ят твой Web-модуль. Оберни `app.listen()` в `import.meta.main`, чтобы CLI не поднимал HTTP. После смены маршрутов или mount / envelope у `app` снова запусти `pnpm aomex openapi`. Файл контракта в репозитории сам не обновится.
+
+## После генерации как смотреть
+
+| Что нужно сейчас | Как |
 | --- | --- |
-| Архивировать контракт на каждой сборке CI | `openapi()` + `pnpm aomex openapi` |
-| Обновить файл локально после правок маршрутов | то же, запустить вручную |
-| Отдавать свежий JSON по запросу в рантайме | Web-маршрут с `generateOpenapi({ routers, app, docs: { openapi, info } })` (`docs.openapi` обязателен) |
-| Пробовать вызовы в разработке | см. [Какой docs UI выбрать](/ru/openapi/choose-ui), затем [Swagger](/ru/openapi/swagger-ui) / [Redoc](/ru/openapi/redoc-ui) / [Scalar](/ru/openapi/scalar-ui) — читать файл с диска или динамический `generateOpenapi` |
+| CI архивирует контракт на каждой сборке | `openapi()` + `pnpm aomex openapi` |
+| обновить файл локально после смены маршрутов | то же, запусти руками |
+| отдавать свежий JSON на каждый запрос в рантайме | в Web-маршруте вызови `generateOpenapi({ routers, app, docs })` |
+| покликать в разработке | сначала [как выбрать UI документации](/ru/openapi/choose-ui), затем повесь [Swagger](/ru/openapi/swagger-ui) / [Redoc](/ru/openapi/redoc-ui) / [Scalar](/ru/openapi/scalar-ui) |
 
-Запись в файл и динамический `/openapi.json` в рантайме — разные вещи: частое онлайн-сканирование грузит CPU; на проде для док-сайта чаще берут запись на диск и статику или UI-плагин поверх файла.
+Запись на диск и динамическая отдача `/openapi.json` — разные задачи. Сканировать весь сайт на каждый запрос стоит CPU.
 
-Где можно — ведите ответы через `response()` на маршрутах, а не только правки в `fix` по одному. Без `docs.summary` и осмысленных tags JSON соберётся, но интеграторам будет тяжело читать документ — группировку и тексты см. [теги](/ru/openapi/tags) · [Markdown-тексты](/ru/openapi/markdown). Маршрут, который отдаёт JSON спеки, обычно помечают `docs.showInOpenapi: false`, чтобы не описывать себя рекурсивно.
+Где можно, поддерживай `response()` на маршруте. Без `docs.summary` / tags генерация всё равно работает, но интеграторам сложнее читать документацию.
 
-## Связанное
+Если на сайте включена [обёртка ответа](/ru/web/envelope), передай тот же `app`; генерация включит обёрнутую форму; статус-коды с `skipEnvelope` остаются как есть.
 
-- [Теги](/ru/openapi/tags)
-- [Markdown-тексты](/ru/openapi/markdown)
-- [Ограничение ответов](/ru/web/response)
-- [Обёртка ответа](/ru/web/envelope) (с `app` успех и ошибка сводятся в 200; коды с `skipEnvelope` остаются как в рантайме)
-- [Формат ошибок](/ru/web/errors)
-- [Какой docs UI выбрать](/ru/openapi/choose-ui) · [Swagger UI](/ru/openapi/swagger-ui) · [Redoc UI](/ru/openapi/redoc-ui) · [Scalar UI](/ru/openapi/scalar-ui)
+Группировка и длинные тексты: [теги](/ru/openapi/tags) · [тексты Markdown](/ru/openapi/markdown).

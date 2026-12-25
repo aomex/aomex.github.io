@@ -4,35 +4,38 @@ outline: deep
 
 # rule.uint8array()
 
-**Uint8Array** のバイトを検証する：ブラウザ / 汎用ランタイムの生バイト、署名、暗号文。Buffer は Uint8Array のサブクラスなので、こちらも受け付ける。
+汎用ランタイムの生バイト、署名、暗号文は、Node の `Buffer` に縛られない `Uint8Array` のほうがよくあります。`rule.uint8array()` が通ると `Uint8Array` が得られます。`Buffer` は `Uint8Array` のサブクラスなので、こちらも受けます。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+既定では本物の `Uint8Array`（Buffer を含む）だけを受けます。JSON body はバイナリを送れないので、対外 API ではほぼ `parseFrom()` と組み合わせ、先に hex / base64 文字列を受けます。エンコードが解けないと、[リクエストボディ](/ja/web/body) に載せたあとふつう **422** です。
+
+Node.js の `Buffer` だけでよく、普通の `Uint8Array` は要らないときは [buffer](./buffer)。hex の形だけ見てバイトへ変換しないときは、[hash](./hash) または [string](./string)。任意 / 既定値は [共通チェーン](../chain)。
+
+この断片を `src/schemas/attestation.schema.ts` に貼ります。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const attestationSchema = schema({
-  signature: rule.uint8array().parseFrom('base64').required(), // [!code highlight]
+export const attestationBody = schema({
+  signature: rule.uint8array().parseFrom('base64'),
 });
-// 'SGVsbG8=' → Uint8Array
 ```
 
-- デフォルトは本物の Uint8Array（Buffer を含む）のみ。parseFrom 未設定時は JSON 文字列は自動変換されない。
-- parseFrom('hex', 'base64') 後もフィールド推論は Uint8Array。
-- Node.js Buffer だけが欲しく、普通の Uint8Array は不要なら [rule.buffer()](./buffer)。
-- ブラウザの JSON body にバイナリは載せられない——外向けはほぼ文字列 + parseFrom。
+- `{ signature: 'SGVsbG8=' }` → `Uint8Array`
+- `parseFrom` を開いていないとき、同じ文字列 → 422
 
-### parseFrom(...encodings: 'hex' | 'base64')
+## parseFrom(...encodings)
 
-**いつ使うか：** REST JSON で hex 署名、base64 の画像バイト。複数並べると実装が順に試す。
+文字列から `Uint8Array` へ戻そうとします。`'hex'`、`'base64'` を書け、両方書くこともできます。REST JSON で十六進の署名や base64 の画像バイトを送るときに使います。hex は `0x` プレフィックスを付けてもよく、長さは偶数である必要があります。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.uint8array().parseFrom('base64').required();
+rule.uint8array().parseFrom('base64');
 rule.uint8array().parseFrom('hex', 'base64');
 ```
 
-「hex っぽい文字列」だけ見てバイトにしないときは [string](./string) + match または定長 [hash](./hash)。
+- `'48656c6c6f'` を `parseFrom('hex')` で受ける → `Uint8Array`
+- 奇数長の hex → 422
+- すでに `Uint8Array` または `Buffer` の値はそのまま通る
 
-共通チェーンは [共通チェーン](../chain)；[buffer](./buffer)、[file](./file)、[hash](./hash)、[string](./string)。
+近いもの：[buffer](./buffer)、[file](./file)、[hash](./hash)、[string](./string)。

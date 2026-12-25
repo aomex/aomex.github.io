@@ -4,93 +4,132 @@ outline: deep
 
 # Response constraints
 
-In a route action you write the response with `ctx.send` / `ctx.throw` / `ctx.redirect`. Mount `response()` to declare which status codes may return and what success bodies look like—does not change how data is sent, but narrows those three methods’ types and feeds OpenAPI. Declared 200 but `send(201)`—the compiler errors on purpose.
+After the API finishes, you write the result back to the client. Success uses `ctx.send`. Business reject uses `ctx.throw`. Redirects use `ctx.redirect`. File downloads use `ctx.download`.
 
-## Writing the response
+If you also want TypeScript and OpenAPI to spell out “which status codes this API may return, and what the success body looks like”, mount `response()` on the route. It does **not** re-check at runtime what you sent, but it narrows the types of those methods and writes them into the API docs. If you declared only 200 and the action `send(201, ...)`, the compiler errors—that is intentional.
 
-Omit the status and `ctx.send` defaults to **200**; for 201, 204, etc. pass the status as the first argument. Business refusals use `ctx.throw` (**4xx / 5xx** only)—do not `throw new Error`, or public 4xx get logged like 5xx. After `if (!user) { … }` when you still need `user`, write `return ctx.throw(...)` so TypeScript narrows; throw without return may still treat it as nullable. Redirects use `ctx.redirect`: permanent **301**, temporary usually **302** (default when status is omitted).
+If the server is not up, or you have no routes yet, see [Web app entry](/en/web/) and [HTTP routes](/en/web/router). Import `response()` from `@aomex/web`. Field rules for the success body use `rule` from `@aomex/common`. Input validation: [Query string](/en/web/query), [Path parameters](/en/web/params), [Request body](/en/web/body). Whether error JSON should be unified as `{ code, message }`: [Error format](/en/web/errors). Wrapping the whole site: [Response envelope](/en/web/envelope).
 
-```typescript
-router.get('/ping', {
-  action: async (ctx) => {
-    ctx.send('plain text'); // [!code highlight]
-  },
-});
-```
+You can `ctx.send` without mounting `response()`. Before you ship, fill in the success status and the common 404 / 422, otherwise OpenAPI and the types have empty responses.
 
-```typescript
-router.post('/users', {
-  action: async (ctx) => {
-    const user = await createUser(ctx.body);
-    ctx.send(201, { id: user.id }); // [!code highlight]
-  },
-});
-```
+## Write the result back first
+
+If you omit the status code, `ctx.send` defaults to **200**. 201, 204, and similar must be written as the first argument.
+
+Business rejects go through `ctx.throw`. The status code can only be **4xx / 5xx**. Do not use `throw new Error(...)` instead: that is more likely to be treated as an unhandled server error. If you still need `user` after `if (!user)`, write `return ctx.throw(...)`, so later types can treat the user as definitely present.
+
+Redirects use `ctx.redirect`. Permanent redirects use **301**. Temporary redirects commonly use **302** (if you pass only the target URL and no status code, the default is 302).
+
+Register the routes below on `src/routers/demo.router.ts` so you can compare how different status codes are sent. The demo uses in-memory data so you can get running.
 
 ```typescript
-router.delete('/sessions/current', {
-  action: async (ctx) => {
-    await revokeSession(ctx);
-    ctx.send(204); // [!code highlight]
-  },
-});
-```
-
-```typescript
+// src/routers/demo.router.ts
 import { rule } from '@aomex/common';
 import { params, Router } from '@aomex/web';
 
-const router = new Router();
+export const router = new Router();
 
-router.get('/users/:id', {
-  // [!code focus:12]
+router.get('/ping', {
+  action: async (ctx) => {
+    ctx.send('plain text');
+  },
+});
+
+router.post('/users', {
+  action: async (ctx) => {
+    ctx.send(201, { id: 1 });
+  },
+});
+
+router.delete('/sessions/current', {
+  action: async (ctx) => {
+    ctx.send(204);
+  },
+});
+
+router.get('/users/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
-    const user = await findUser(ctx.params.id);
-    if (!user) {
-      return ctx.throw(404); // [!code highlight]
+    const id = ctx.params.id;
+    if (id !== 1) {
+      return ctx.throw(404);
     }
-    if (!canView(ctx, user)) {
-      return ctx.throw(403, { code: 'FORBIDDEN' });
-    }
-    ctx.send(user);
+    ctx.send({ id, name: 'Ada' });
   },
 });
-```
 
-```typescript
 router.get('/old-profile', {
   action: async (ctx) => {
-    ctx.redirect(301, '/profile'); // [!code highlight]
+    ctx.redirect(301, '/profile');
   },
 });
 ```
 
-| Status           | How you send                                |
-| ---------------- | ------------------------------------------- |
-| `200`            | `send(body)` or `send(200, body)`           |
-| Other 2xx        | `send(status, body)`                        |
-| 204 etc. no body | `send(status)`                              |
-| 3xx              | `redirect(status, url)` (omit status → 302) |
-| 4xx / 5xx        | `throw(status, …)`                          |
+After start:
 
-`ctx.download(path)` streams a file to the client; the Promise settles when the stream finishes—handy for delete-after-download temp files. Continuous push: [SSE](/en/web/sse).
+```bash
+curl -i http://localhost:3000/ping
+curl -i -X POST http://localhost:3000/users
+curl -i -X DELETE http://localhost:3000/sessions/current
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/2
+curl -i http://localhost:3000/old-profile
+```
 
-## Narrow types with response()
+Compare: `/ping` is 200 plain text; POST `/users` is **201**; DELETE is **204** with no JSON; `/users/1` is 200; `/users/2` is **404**; `/old-profile` is **301**, with `Location`.
 
-Missing resource → `throw(404)`, success → `send`—do not `send(404)`. `response()` constrains compile time and docs—it does **not** re-validate `send` bodies at runtime.
+| What you want | How to write it |
+| --- | --- |
+| 200 + body | `ctx.send(body)` or `ctx.send(200, body)` |
+| Other 2xx | `ctx.send(status, body)` |
+| 204 and similar with no body | `ctx.send(status)` |
+| 3xx redirect | `ctx.redirect(status, url)`. Omitting the status defaults to 302 |
+| 4xx / 5xx | `ctx.throw(status, …)` |
+
+Missing resources use `throw(404)`. Success uses `send`. Do not write `send(404, ...)` to mean failure—after `response()` is mounted, 404 should correspond to `throw`.
+
+`ctx.throw` can also carry a message or a business code. Details: [Error format](/en/web/errors). For example `ctx.throw(403, { code: 'FORBIDDEN' })`.
+
+## Hand a disk file to the client
+
+`ctx.download(file path)` streams a file on disk to the client. By default it downloads as an attachment (`Content-Disposition: attachment`). Pass `'inline'` as the second argument, and the browser tries to open the file instead of prompting a download.
+
+The returned Promise finishes only after the transfer ends (sent, or the connection closed). That fits “delete the temporary file after the download”.
+
+Append this route to `src/routers/demo.router.ts`:
 
 ```typescript
+router.get('/reports/today', {
+  action: async (ctx) => {
+    await ctx.download('./data/today.csv');
+  },
+});
+```
+
+Put `./data/today.csv` in the project first, otherwise the client sees an error response.
+
+```bash
+curl -i http://localhost:3000/reports/today
+```
+
+You should see attachment download headers. If the file does not exist, you will not get that CSV. Continuous event streams: [Server-sent events SSE](/en/web/sse). Do not use download to push SSE.
+
+## Declare 200 and 404 on /me
+
+The `/me` route below: if the user is found, return 200 with `{ id, name }`; otherwise 404. Mount both `response()` declarations.
+
+```typescript
+// src/routers/me.router.ts
 import { rule } from '@aomex/common';
 import { response, Router } from '@aomex/web';
 
 export const router = new Router();
 
-// [!code focus:20]
-router.get('/me', {
+let loggedIn = true;
+
+router.get('/me', { // [!code focus:18]
   mount: [
     response({
-      // [!code highlight]
       statusCode: 200,
       content: {
         id: rule.int(),
@@ -100,50 +139,107 @@ router.get('/me', {
     response({ statusCode: 404 }),
   ],
   action: async (ctx) => {
-    const user = await currentUser(ctx);
-    if (!user) {
+    if (!loggedIn) {
       return ctx.throw(404, 'not found');
     }
-    ctx.send({ id: user.id, name: user.name });
+    ctx.send({ id: 1, name: 'Ada' });
   },
 });
 ```
 
-With `200` `content`, `ctx.send({ id, name })` must match validator inference. After `response({ statusCode: 404 })`, `ctx.throw(404, …)` is a legal exit. **201** and other non-200 2xx need an **explicit status** in `send`; **204** use `ctx.send(204)` without `{}`. **3xx** use `ctx.redirect(status, url)`. Multiple `response()` mounts cover success and error exits.
+After start, hit `/me`. You should get 200 and `{ "id": 1, "name": "Ada" }`. Change `loggedIn` in the file to `false` and request again. You should get **404**.
 
-## Create 201
+After you mount a 200 `content`, `ctx.send({ id, name })` must match the declaration: missing fields, extra fields, or wrong types make the editor error. After you declare `response({ statusCode: 404 })`, `ctx.throw(404, …)` is the failure exit this route allows in the types.
 
-REST “created” often uses **201** with new resource fields in the body. Declare `response({ statusCode: 201, content: ... })` and `ctx.send(201, body)` so types and OpenAPI treat 201 as valid.
+You can mount `response()` more than once on the same route, for success and failure separately. Do not declare the same status code twice.
+
+**201** and other success statuses that are not 200 must write the status code in `send`. **204** uses `ctx.send(204)`. Do not also send `{}`. **3xx** uses `ctx.redirect`.
+
+## What else you can write on response()
+
+`statusCode` is required. The rest are optional; add them as needed:
+
+| Option | What it does | When to write it |
+| --- | --- | --- |
+| `content` | Shape of the success body | To narrow `ctx.send` and write into OpenAPI |
+| `contentType` | Media type in the docs, such as `'application/json'`, `'pdf'`, `'sse'` | When it is not the inferred JSON / text default; SSE must write it |
+| `description` | Description copy for this status in the docs | For people integrating the API |
+| `example` | Example value in the docs | When you want Swagger to show a sample |
+| `headers` | Shape of response headers (one rule per header) | To declare custom response headers in the docs |
+| `skipEnvelope` | When the whole site wraps, write **only this status code** as-is | CSV, PDF downloads, and similar; see below |
+
+If you omit `contentType`: objects or arrays are JSON, ordinary strings are text. Full aliases you can write include `'json'`, `'csv'`, `'pdf'`, and others. Follow the type hints.
+
+With description and example:
 
 ```typescript
-import { body } from '@aomex/web';
+response({
+  statusCode: 200,
+  content: { id: rule.int(), name: rule.string() },
+  description: 'Currently signed-in user',
+  example: { id: 1, name: 'Ada' },
+  headers: {
+    'X-Request-Id': rule.string(),
+  },
+}),
+```
 
-router.post('/users', {
-  // [!code focus:15]
+These fields mainly go into OpenAPI. They do not change how you `send` in the action. To actually write the `X-Request-Id` header, you still set the response header in middleware or the action.
+
+## Declare 201 when creating a resource
+
+A successful create commonly uses **201**, with the new resource id in the body. Declare `statusCode: 201` in mount. The action must `ctx.send(201, body)`.
+
+Create `src/routers/user.router.ts`:
+
+```typescript
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { body, response, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.post('/users', { // [!code focus:15]
   mount: [
     body({
       name: rule.string().trim().length({ min: 1 }),
     }),
     response({
-      // [!code highlight]
       statusCode: 201,
       content: { id: rule.int(), name: rule.string() },
     }),
     response({ statusCode: 422 }),
   ],
   action: async (ctx) => {
-    const user = await createUser(ctx.body);
-    ctx.send(201, { id: user.id, name: user.name });
+    ctx.send(201, { id: 1, name: ctx.body.name });
   },
 });
 ```
 
-## Delete success 204
+```bash
+curl -i -X POST http://localhost:3000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ada"}'
 
-Successful delete with **no JSON** → **204 No Content**. After `response({ statusCode: 204 })`, `ctx.send(204)` is the narrowed correct call—do not send `{}` with 204.
+curl -i -X POST http://localhost:3000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":""}'
+```
+
+The first success is 201. The second has an empty `name`, so **422**. If you declared 201 but wrote `ctx.send({ id, name })` (default 200), type checking fails.
+
+## Successful delete uses 204
+
+When a delete succeeds and you do not need to return JSON, use **204**. After you declare `response({ statusCode: 204 })`, the correct write is `ctx.send(204)`.
+
+Create or edit `src/routers/user.router.ts`:
 
 ```typescript
-import { params } from '@aomex/web';
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { params, response, Router } from '@aomex/web';
+
+export const router = new Router();
 
 router.delete('/users/:id', {
   mount: [
@@ -152,8 +248,7 @@ router.delete('/users/:id', {
     response({ statusCode: 404 }),
   ],
   action: async (ctx) => {
-    const ok = await deleteUser(ctx.params.id);
-    if (!ok) {
+    if (ctx.params.id !== 1) {
       return ctx.throw(404);
     }
     ctx.send(204);
@@ -161,11 +256,27 @@ router.delete('/users/:id', {
 });
 ```
 
-## Redirect 3xx
+```bash
+curl -i -X DELETE http://localhost:3000/users/1
+curl -i -X DELETE http://localhost:3000/users/99
+```
 
-Short links, post-login redirect, legacy URL migration—use **3xx** and `ctx.redirect(status, url)`, not hand-set `Location`. Mount `response({ statusCode: 302 })` (or other 3xx) so `redirect` is a typed legal exit. Allowed codes: **300 / 301 / 302 / 303 / 307 / 308** (deprecated 305 is not included).
+The first is **204** with no JSON. The second is **404**. Do not also `send` a `{}` on 204.
+
+## Short links and old URLs use 3xx
+
+Short links, post-login redirects, and old URLs moving to new ones use 3xx. Write `ctx.redirect` in business code. Do not assemble the `Location` header yourself. Mount the matching `response({ statusCode: 302 })` (or another 3xx) so the types count redirect as an allowed exit.
+
+Allowed status codes are **300 / 301 / 302 / 303 / 307 / 308**.
+
+Create `src/routers/go.router.ts`:
 
 ```typescript
+// src/routers/go.router.ts
+import { response, Router } from '@aomex/web';
+
+export const router = new Router();
+
 router.get('/go', {
   mount: [
     response({ statusCode: 302 }), // [!code highlight]
@@ -176,22 +287,32 @@ router.get('/go', {
 });
 ```
 
-## Paginated list envelope
+```bash
+curl -i http://localhost:3000/go
+```
 
-List APIs often return `{ total, items }` under 200 instead of a bare array. Align `response({ statusCode: 200, content: { total, items: rule.array(...) } })` with [query()](/en/web/query) so the client and OpenAPI see the same shape.
+You should see 302 and a `Location` pointing at `https://example.com`.
+
+## Lists return `{ total, items }`
+
+Lists often return `{ total, items }`, not a bare array. Declare that shape with `response()`, and align it with the pagination input on [query()](/en/web/query), so the frontend and OpenAPI see the same structure.
+
+Change the list in `src/routers/user.router.ts` to:
 
 ```typescript
-import { query } from '@aomex/web';
+// src/routers/user.router.ts
+import { rule } from '@aomex/common';
+import { query, response, Router } from '@aomex/web';
 
-router.get('/users', {
-  // [!code focus:22]
+export const router = new Router();
+
+router.get('/users', { // [!code focus:25]
   mount: [
     query({
       page: rule.int().min(1).default(1),
       size: rule.int().min(1).max(50).default(20),
     }),
     response({
-      // [!code highlight]
       statusCode: 200,
       content: {
         total: rule.int(),
@@ -204,19 +325,32 @@ router.get('/users', {
   ],
   action: async (ctx) => {
     const { page, size } = ctx.query;
-    const { total, items } = await listUsers({ page, size });
-    ctx.send({ total, items });
+    ctx.send({
+      total: 1,
+      items: [{ id: page, name: `page-${size}` }],
+    });
   },
 });
 ```
 
-Error statuses must be declared here explicitly to appear in OpenAPI. For validation-only 422 without a field shape, the body often matches global `formatError` (`formatError` does not write doc slots itself—this `response()` borrows; only **4xx / 5xx** borrow; success codes without `content` do not pick up the error envelope):
+```bash
+curl 'http://localhost:3000/users?page=2&size=10'
+curl -i 'http://localhost:3000/users?page=0'
+```
+
+The first should be 200, with `total` and `items` in the body. The second, `page=0`, should be **422**.
+
+For an error status to appear in OpenAPI, you must declare it here explicitly. Status code only, no `content`:
 
 ```typescript
 response({ statusCode: 422 }),
 ```
 
-SSE exits use `contentType: 'sse'` (or `text/event-stream`); `content` as **event name → data rule** narrows `ctx.sse().send`. Details: [SSE](/en/web/sse).
+If [formatError](/en/web/errors) is mounted globally, **4xx / 5xx** declarations without `content` borrow formatError’s error shape. Success statuses do not borrow the error envelope. formatError itself does not add error statuses to the docs—if the route does not write `response({ statusCode: 422 })`, the generated docs will not invent a 422.
+
+## Push APIs declare an event table
+
+For push APIs, write `contentType` as `'sse'` or `'text/event-stream'`. Write `content` as “event name → rule for this event’s data”. That narrows `ctx.sse().send`. It can only pair with `statusCode: 200`. Full demo: [Server-sent events SSE](/en/web/sse).
 
 ```typescript
 response({
@@ -229,35 +363,39 @@ response({
 }),
 ```
 
-## Skip the response envelope
+## When the whole site wraps, one status still returns as-is
 
-With site-wide [envelope](/en/web/envelope), keep a status **bare** by setting `skipEnvelope: true` on that `response()`. Only that `statusCode` is affected; other statuses on the same route still wrap. Runtime and OpenAPI both register it.
+When the whole site has [envelope](/en/web/envelope), and one status still must **not** be wrapped (for example returning a PDF directly), add `skipEnvelope: true` on the matching `response()`. It only affects the `statusCode` in that declaration. Other statuses on the same route still wrap. Runtime and OpenAPI both follow this registration.
+
+Create `src/routers/report.router.ts`:
 
 ```typescript
-router.get('/report.pdf', {
-  // [!code focus:12]
+// src/routers/report.router.ts
+import { rule } from '@aomex/common';
+import { response, Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/report.pdf', { // [!code focus:14]
   mount: [
     response({
       statusCode: 200,
       contentType: 'application/pdf',
       content: rule.string(),
-      skipEnvelope: true, // [!code highlight]
+      skipEnvelope: true,
     }),
     response({ statusCode: 404 }),
   ],
   action: async (ctx) => {
-    ctx.send(await loadPdf());
+    await ctx.download('./data/report.pdf', 'inline');
   },
 });
 ```
 
-Docs pages and raw OpenAPI JSON can also set `ctx.response.skipEnvelope = true` in the action (unconditional for this write). Prefer the option above on business routes so docs stay accurate.
+Put `./data/report.pdf` in the project first.
 
-`ctx.send` works without `response()`; before production, add success and common 422/404 so OpenAPI and types are not empty. Declared 200 but `send(201)` in the action is a type error—change the status or the `response()` declaration.
+Docs pages, and returning OpenAPI JSON directly, can also write `ctx.response.skipEnvelope = true` in the action. That response is not wrapped at all. Business routes should prefer the `skipEnvelope` option above, so the docs can record the matching status.
 
-## Next steps
+If you declared 200 but the action `send(201)`, types error: either change the send status, or change the `response()` declaration. `response()` does not check the body at runtime, so the action still has to keep queried data consistent with the declaration.
 
-- [Error format](/en/web/errors) (4xx/5xx JSON with response)
-- [Response envelope](/en/web/envelope) (outer HTTP 200, unified body; `skipEnvelope`)
-- [Request body](/en/web/body) / [Query](/en/web/query) (symmetric input side)
-- [OpenAPI generation](/en/openapi/)
+The JSON shape the client gets on failure: [Error format](/en/web/errors).

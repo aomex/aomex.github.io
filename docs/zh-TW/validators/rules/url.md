@@ -4,31 +4,51 @@ outline: deep
 
 # rule.url()
 
-校驗 **URL 字串**：頭像、首頁、回撥地址、文件連結（預設 http / https）。
+頭像地址、首頁、支付回撥、文件連結，都是完整 URL。`rule.url()` 要求字串能解析成 URL，並且協議在允許列表裡。預設只收 `http` 和 `https`。過關後仍是你傳入的那串地址，型別是 `string`。
 
-通用鏈見 [通用鏈式](../chain)，下文只寫**本規則專屬**方法。
+少了 `://`、協議不在列表、或根本不是 URL，掛到 [請求實體](/zh-TW/web/body) 後通常 **422**。可選 / 預設值見 [通用鏈式](../chain)。
+
+頭像可以不填時，把這段貼進 `src/schemas/profile.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const profileSchema = schema({
-  avatar: rule.url().optional(), // [!code highlight]
+export const profileBody = schema({
+  avatar: rule.url().optional(),
 });
-// 'https://cdn.example.com/u/1.png' → 通过；'not a url' → 失败
 ```
 
-- 通過後推斷為 string（通過值常是規範化後的 URL 字串，以執行時為準）。
-- scheme([...]) **覆蓋**預設協議列表，不是追加。
+- `{ avatar: 'https://cdn.example.com/u/1.png' }` → 通過
+- `{ avatar: 'not a url' }` 或 `'ftp://files.example.com/a'`（預設協議列表不含 ftp）→ 422
 
-### scheme(schemes: string[])
+本規則專屬方法是 `scheme()`。
 
-**什麼時候用：** 生產回撥只要 HTTPS；內網映象允許 http+https；少見協議（ftp 等）顯式列出。
+## scheme(schemes: string[])
+
+**覆蓋**允許的協議列表（不是在預設列表上追加）。協議名不區分大小寫。不呼叫時預設 `['http', 'https']`。
+
+生產回撥只要 HTTPS、內網映象同時允許 http 和 https、少見協議（如 ftp）需要你顯式列出時，再改。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.url().scheme(['https']).required();
+rule.url().scheme(['https']);
 rule.url().scheme(['https', 'http']);
 ```
 
-通用鏈見 [通用鏈式](../chain)；[email](./email)、[string](./string)、[ip](./ip)。
+回撥欄位的完整例子：
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const webhookBody = schema({
+  callback: rule.url().scheme(['https']),
+});
+```
+
+- `'https://hooks.example.com/pay'` → 通過
+- `'http://hooks.example.com/pay'` → 422（列表裡沒有 http）
+
+`scheme(['https'])` 會換掉預設列表。若你還想保留 http，把 `'http'` 一併寫上。
+
+相近：[email](./email)、[string](./string)、[ip](./ip)。

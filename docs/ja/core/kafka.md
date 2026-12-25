@@ -4,24 +4,32 @@ outline: deep
 
 # Kafka
 
-このページでは、「注文確定 → メッセージ送信 → 請求処理で受信して処理」という一連の流れを動かします。Producer と Consumer は同じトピック契約を共有します。Web プロセスは `produce` のみを行い、Console コマンドから `consume` を実行します。Producer は最初の送信時に接続し、Consumer は consume を開始したときに初めてコンシューマーグループへ参加します。終了時の切断は自動で行われます。
+[Apache Kafka](https://kafka.apache.org/documentation/) は**メッセージキュー**です。あるプロセスが「注文が作成された」のようなイベントをある**トピック（topic）**へ書き、別のプロセスが自分のペースで読み出して処理します。両側は HTTP の戻りを待ち合う必要がありません。注文後の非同期計上、通知、ピークカットに向きます。手元に Kafka がなければ、先に公式の [Quickstart](https://kafka.apache.org/documentation/#quickstart) に従って broker を起こしてください（待ち受けアドレスはよく `127.0.0.1:9092` です）。
 
-パッケージをインストールします。プロジェクトに [Logger](/ja/core/logger) と [Services](/ja/core/service)（`combineServices`）も必要です。
+このあと「注文成功 → 送り出す → 請求プロセスが受け取って処理する」という一連を通します。トピックは1つの契約を両側で共有します。Web プロセスは `produce` だけを担当し、Console 指令の中で `consume` します。Web だけ動かし、メッセージを送るだけのプロセスは消費グループに入りません。プロジェクトはすでに [クイックインストール](/ja/starting/installation) で立ち上がっており、[ログ](/ja/core/logger)（`src/services/logger.service.ts`）と [サービス層](/ja/core/service)（`src/services/index.ts`）がある前提です。本番ではたいていトピックを先に作ります。ローカルで手間を省きたいときは、後段で `allowAutoTopicCreation` を開けます。
+
+## インストール
+
+プロジェクト根で実行します。`@aomex/kafka` の peer は `@aomex/common` と `@aomex/logger` です：
 
 ```bash
-pnpm add @aomex/kafka
+pnpm add @aomex/kafka @aomex/common @aomex/logger
 ```
 
-ローカルで Kafka を起動しておきます（例：`127.0.0.1:9092`）。本番環境では通常、トピックを事前に作成します。ローカルではサービスのオプションで `allowAutoTopicCreation` を有効にできます。
+## 先に Kafka サービスを掛ける
 
-## まず Kafka サービスを登録する
+`createKafkaService` で引数なしのクラスを作り、`combineServices` に渡します。必須は三つです：
 
-`createKafkaService` は、`combineServices` に渡す引数なしのクラスを返します。broker のアドレス、アプリケーションを識別するため broker のログに表示される `clientId`、そして WebApp / ConsoleApp と**同じ** `logger` インスタンスが必要です（`@/services/logger.service` からインポートします。[ロギング](/ja/core/logger)を参照）。Consumer の `ctx.logger` もこのインスタンスです。
+- `brokers`：broker アドレスのリスト。少なくとも1項目、空文字にはできない
+- `clientId`：空でない任意の文字列。broker のログと監視に出て、どのアプリかを見分ける
+- `logger`：WebApp / ConsoleApp と**同じインスタンス**。`@/services/logger.service` から import します。消費時の `ctx.logger` がこれで、クライアント自身の警告もこのログに書かれます
+
+`src/services/kafka.service.ts` を**新規作成**します：
 
 ```typescript
 // src/services/kafka.service.ts
 import { createKafkaService } from '@aomex/kafka';
-import { logger } from '@/services/logger.service'; // [!code highlight]
+import { logger } from '@/services/logger.service';
 
 export default createKafkaService({ // [!code focus:5]
   brokers: ['127.0.0.1:9092'],
@@ -30,21 +38,24 @@ export default createKafkaService({ // [!code focus:5]
 });
 ```
 
+`src/services/index.ts` を開き、kafka を袋に足します。`() => import(...)` は遅延読み込みです。初めて `await services.kafka` したときにメモリへ入り、初期化が走ります：
+
 ```typescript
 // src/services/index.ts
 import { combineServices } from '@aomex/common';
 
 export const services = await combineServices({
-  kafka: () => import('@/services/kafka.service.js'), // [!code highlight]
-  // …その他のサービス
+  kafka: () => import('./kafka.service.js'), // [!code highlight]
 });
 ```
 
-`() => import(...)` と書くと遅延読み込みになります。`await services.kafka` を最初に実行したときにモジュールが読み込まれ、`onInit` が実行されます。Producer は最初の `produce` まで broker に接続せず、Consumer も `consume` の開始時に初めてグループへ参加します。Web だけを実行してメッセージを送るプロセスはグループに参加しないため、起動も軽くなります。
+`brokers` を `[]` にするか、Kafka が起きていないと、初めてメッセージを送るときに失敗します。`clientId` を `''` にすると、サービス作成時にすぐ例外になります。
 
-## 次にトピック契約を定義する
+## 次にトピック契約を決める
 
-サービスを登録したら、Producer と Consumer が共有するフィールド定義を追加します。これがないと、片方が `amount` を数値で送信し、もう片方が文字列として読み取るといった不一致が起こります。トピックごとに `src/topics/` にファイルを作り、`.topic.ts` で終わる名前を付けます。
+サービスができても、生産と消費で共有するフィールド表がまだ足りません。片方は `amount` を送り、もう片方は文字列として読むと乱れます。トピックごとに一つのファイルを `src/topics/` に置き、ファイル名は `.topic.ts` で終わらせます。検証ルールの書き方は [バリデータ](/ja/validators/) を見てください。
+
+`src/topics/order-created.topic.ts` を**新規作成**します：
 
 ```typescript
 // src/topics/order-created.topic.ts
@@ -57,11 +68,13 @@ export const orderCreatedTopic = defineKafkaTopic('order.created', { // [!code f
 });
 ```
 
-トピック名に使えるのは英字、数字、`.`、`_`、`-` のみで、長さは最大249文字です。`.` と `..` は使えません。メッセージは既定で JSON として扱われるため、ルールに `Date`、`bigint`、`Buffer` など JSON で元に戻せない型を含めないでください。型チェックでも拒否されます。`new KafkaTopic` は使わず、必ず `defineKafkaTopic` を使います。
+トピック名は英数字、`.`、`_`、`-` だけ、最長 249 文字、`.` / `..` にはできません。メッセージ本体の既定は JSON です。ルールに `Date`、`bigint`、`Buffer` のように元に戻せない型を入れないでください——型の段階で止まります。`new KafkaTopic` はせず、一律 `defineKafkaTopic` を使います。
 
-## ルートからメッセージを送信する
+## インターフェースから送り出す
 
-注文が確定したら `services.kafka.produce` を呼び出します。`value` はトピックのルールに一致させる必要があり、フィールドの誤りは TypeScript が検出します。この時点では `ctx.body` の検証が済んでいるので、そのまま渡せます。
+注文が成功したら `services.kafka.produce` を呼びます。`value` はトピックのルールに合わせる必要があり、フィールドを間違えると TypeScript が報告します。戻り値は broker の受領リストです。各条に `topic`、`partitionId`、`offset` があります（文字列。`acks` が `0` か broker が返さないときは `null`）。
+
+`src/routers/order.router.ts` を**新規作成**します（`src/routers` がなければ先にディレクトリを作る）。body の検証は [リクエストボディ](/ja/web/body) を見てください：
 
 ```typescript
 // src/routers/order.router.ts
@@ -94,14 +107,24 @@ router.post('/orders', {
 });
 ```
 
-`partitionKey` は省略可：同じキーは同一パーティションへ、同じ注文のメッセージ順を保てます。
+`partitionKey` は任意です。同じキーは同じパーティションに入り、同じ注文のメッセージは順序を保てます。渡さないときはクライアントが自分でパーティションを割り当てます。
 
-### メッセージヘッダーを付ける
-
-トレース ID やスキーマバージョンなどのメタデータは業務 JSON に詰めず、`headers`（文字列キー値）で別送します。消費側は `ctx.meta.headers` を読みます。header も `maxMessageBytes` に含まれます。
+どのパーティションへ書くかがはっきりしているなら、`partitionId` を渡します。`partitionKey` と同時に渡したときは `partitionId` が優先されます：
 
 ```typescript
-await services.kafka.produce({ // [!code focus:9]
+await services.kafka.produce({
+  topic: orderCreatedTopic,
+  value: { orderId, amount },
+  partitionId: 0, // [!code highlight]
+});
+```
+
+### メッセージヘッダを載せる
+
+トレース ID や電文バージョンのようなメタデータは業務 JSON に入れず、`headers`（文字列のキーと値）で別に載せます。消費側は `ctx.meta.headers` を読みます。header も後述の `maxMessageBytes` に算入されます。同じキーに複数の値があるとき、消費側は最後の一つだけを残します。
+
+```typescript
+await services.kafka.produce({
   topic: orderCreatedTopic,
   value: { orderId, amount },
   partitionKey: orderId,
@@ -112,12 +135,12 @@ await services.kafka.produce({ // [!code focus:9]
 });
 ```
 
-### 一度に複数件送る
+### 一度に複数条送る
 
-同一リクエストで複数メッセージを落とすときは `produceMany` で一括送信（トピックごとにまとめます）。空配列なら即 return。戻り値は broker 応答のリストです。
+同じリクエストで複数条を落とすときは、`produceMany` で一度に提出します（トピックごとにまとめる）。空配列を渡すとすぐ空リストを返します。受領の順番は broker の応答に沿い、入力の添字との対応は保証しません。
 
 ```typescript
-await services.kafka.produceMany([ // [!code focus:12]
+await services.kafka.produceMany([
   {
     topic: orderCreatedTopic,
     value: { orderId: 'a1', amount: 99 },
@@ -132,35 +155,60 @@ await services.kafka.produceMany([ // [!code focus:12]
 ]);
 ```
 
-Web を起動して `POST /orders` を一度実行します。この段階では送信できることだけを確認します。まだ Consumer がない場合、メッセージは次の手順までトピックに保持されます。
+先に Web を起こします：
 
-## メッセージの処理方法を登録する
+```bash
+pnpm start
+```
 
-Consumer の書き方はルートと同様です。`new KafkaConsumer({ groupId })` を作り、`on(トピック, { action })` で処理を登録します。`src/consumers/` に配置し、トピックは先ほどの `.topic.ts` ファイルからインポートすることをおすすめします。
+それから一発送ります（ポートは自分の `PORT` に合わせる）：
+
+```bash
+curl -X POST http://localhost:3000/orders \
+  -H 'content-type: application/json' \
+  -d '{"orderId":"a1","amount":99}'
+```
+
+成功時の応答は `{ "ok": true }` に近い形です。この段階では送り出せることだけを確認します。まだ消費者がいないとき、メッセージはトピックに留まり、次の手順を待ちます。Kafka が起きていないと、このリクエストは失敗します。
+
+## どう処理するかを登録する
+
+消費の書き方はルートに揃えます。先に `new KafkaConsumer({ groupId })`、それから `on(トピック, { action })`。`src/consumers/` に置くのがよく、トピックは上の `.topic.ts` から import します。
+
+`src/consumers/order-created.consumer.ts` を**新規作成**します：
 
 ```typescript
 // src/consumers/order-created.consumer.ts
 import { KafkaConsumer } from '@aomex/kafka';
 import { orderCreatedTopic } from '@/topics/order-created.topic';
 
-export const consumer = new KafkaConsumer({ groupId: 'billing' }); // [!code focus:9]
+export const consumer = new KafkaConsumer({ groupId: 'billing' }); // [!code focus:6]
 consumer.on(orderCreatedTopic, {
   action: async (ctx) => {
-    // ctx.value.orderId / amount は検証済みの型です
-    ctx.logger.info(`請求処理 ${ctx.value.orderId} ${ctx.value.amount}`);
+    ctx.logger.info(`計上 ${ctx.value.orderId} ${ctx.value.amount}`);
   },
 });
 ```
 
-同じ `groupId` を持つ Consumer はパーティションを分担します。`ctx.value` はすでにトピックのルールに従って検証されています。`ctx.logger` は `createKafkaService` に渡したインスタンスです。
+`groupId` は空文字にできません。同じ `groupId` の消費者はパーティションを分け合います。`action` の中の `ctx.value` はすでにトピックのルールで検証済みです。検証に失敗するとオフセットは提出されません。`ctx.logger` は `createKafkaService` に渡したそのインスタンスです。
 
-`ctx.meta` には、そのメッセージの Kafka 上の位置とメタデータがまとまっています。`topic` はトピック名、`partitionId` はパーティション番号、`offset` はパーティション内のメッセージ位置（大きな整数の精度を保つため文字列）、`timestamp` は broker が付けたミリ秒単位のタイムスタンプ（文字列）、`partitionKey` は送信時のキー（未設定なら `null`）、`headers` はメッセージヘッダーです（ヘッダーがなければ空オブジェクト、同じ名前に複数の値があれば最後の値のみ保持）。たとえば、送信側が付けた trace ID は `ctx.meta.headers['trace-id']` で取得できます。
+`ctx.meta` はこのメッセージの位置とメタデータをまとめます：
 
-`ctx.recordKey` は `ctx` のトップレベルにある安定したレコード識別子で、形式は `groupId:topic:partitionId:offset` です（例：`billing:order.created:0:9`）。groupId、topic、offset は URL エンコードされるため、値にコロンなどが含まれても各部分を区別できます。同じ Consumer グループで同じレコードを再処理する場合も値は変わらず、ログの照合や冪等な重複排除に利用できます。業務上の注文 ID や `partitionKey` とは異なり、Consumer グループが異なると `recordKey` も異なります。
+- `topic`：トピック名
+- `partitionId`：パーティション番号
+- `offset`：そのパーティション内のメッセージ位置（文字列。大きな整数の精度落ちを避ける）
+- `timestamp`：broker が付けるミリ秒タイムスタンプ（文字列）
+- `partitionKey`：送信時に使ったパーティションキー（未設定なら `null`）
+- `headers`：メッセージヘッダ（なければ空オブジェクト）
 
-同じインスタンスでトピック名を重複させることはできません。特定の環境でトピックを一時的に処理しない場合は、`on` に `disabled: true` を設定します。
+送信側が付けたトレース ID を読むときは `ctx.meta.headers['trace-id']` にアクセスします。
+
+`ctx.recordKey` は `ctx` 最上位の安定した記録識別子で、形式は `groupId:topic:partitionId:offset`、たとえば `billing:order.created:0:9` です。そのうち groupId、topic、offset は URL エンコードされるので、コロンなどの特殊文字が入っても各段を見分けられます。同じ消費グループが同じ記録を再試行するとき、この値は変わりません。ログの関連付けや冪等の重複排除に使えます。業務の伝票番号でも、`partitionKey` でもありません。消費グループが違えば `recordKey` も違います。
+
+同じインスタンスの中でトピック名は重複できません。ある環境で一時的にこのトピックを受けないときは、`on` に `disabled: true` を付けます。そのトピックは消費グループに登録されません：
 
 ```typescript
+import { KafkaConsumer } from '@aomex/kafka';
 import { orderCreatedTopic } from '@/topics/order-created.topic';
 import { orderShippedTopic } from '@/topics/order-shipped.topic';
 
@@ -168,7 +216,7 @@ export const consumer = new KafkaConsumer({ groupId: 'billing' });
 
 consumer.on(orderCreatedTopic, {
   action: async (ctx) => {
-    ctx.logger.info(`請求処理 ${ctx.value.orderId}`);
+    ctx.logger.info(`計上 ${ctx.value.orderId}`);
   },
 });
 
@@ -180,13 +228,15 @@ consumer.on(orderShippedTopic, {
 });
 ```
 
-::: warning
-`consume` は、プロセスの終了または処理失敗まで実行され続けます。**HTTP action から呼び出さないでください**。リクエストが返らなくなります。次の手順で Console コマンドから実行します。
-:::
+単一トピック専用のミドルウェアは、この `on` の `mount` に書きます。書き方は下の「複数トピックで同じロジックを共有する」と同じで、作用範囲だけが狭いです。
 
-## Console コマンドから実行する
+`consume` はプロセス停止か処理失敗まで走り続けます。HTTP の action に書かないでください——リクエストが固まります。次の手順で Console 指令に置きます。
 
-コマンドを追加し、Consumer のディレクトリを `consume` に渡します。そのディレクトリからエクスポートされた `KafkaConsumer` インスタンスはまとめて処理されます。1回の `consume` に渡すインスタンスは、すべて同じ `groupId` を使う必要があります。
+## Console 指令で走らせる
+
+指令を一つ作り、消費者ディレクトリを `consume` に渡します。ディレクトリが export した `KafkaConsumer` は自動でマージされます。同じ `consume` の中のインスタンスは同じ `groupId` でなければなりません。指令の書き方は [指令ルート](/ja/console/commander) を見てください。
+
+`src/commanders/kafka.cmd.ts` を**新規作成**します：
 
 ```typescript
 // src/commanders/kafka.cmd.ts
@@ -196,32 +246,38 @@ import { services } from '@/services';
 export const commander = new Commander({ prefix: 'kafka:' });
 
 commander.create('consume', { // [!code focus:6]
-  docs: { summary: 'Kafka コンシューマーグループを起動' },
+  docs: { summary: 'Kafka 消費グループを起動する' },
   action: async () => {
     await services.kafka.consume('./src/consumers');
   },
 });
 ```
 
-ConsoleApp の mount に `commanders('./src/commanders')` が設定されていることを確認します（通常、スキャフォールドでは設定済みです）。その後、次のコマンドを実行します。
+ConsoleApp の mount にすでに `commanders('./src/commanders')` があることを確認します（スキャフォールドはたいてい掛け済み）。それからプロジェクト根で：
 
 ```bash
-aomex kafka:consume
+pnpm aomex kafka:consume
 ```
 
-別のターミナルからもう一度 `POST /orders` を実行すると、請求処理のログに注文の処理内容が表示されます。ハンドラーが正常に戻った後で、次のオフセットがコミットされます（少なくとも1回の配信）。`action` が例外を投げるとコミットされず、`consume` の Promise は reject されます。処理を失敗として終了し、問題を修正して再起動してください。そうすれば、処理を飛ばしたままにすることを防げます。
+別の端末でまた `POST /orders` すると、請求プロセスが「計上 …」を出すのが見えます。処理関数が正常に戻ってから、次のオフセットを提出します（少なくとも一回：クラッシュ後に同じ1件をもう一度受け取ることがあるので、処理ロジックは再入可能にしてください）。`action` が例外を投げると提出せず、`consume` の Promise は拒否されます——このときは失敗として終了し、直してから再起動してください。黙ってオフセットを失わないためです。
 
-コミット済みのオフセットがない場合、既定では**最新**の位置から読み込みます（起動後に届いたメッセージのみ）。過去のメッセージも読み込むには、次のようにします。
+ディレクトリに処理器が一つもないとき、`consume` はすぐ戻り、消費グループには入りません。
+
+提出済みの位置がないとき、既定は**最新**から読みます（起動以降の新しいメッセージだけ）。過去を補うならこう変えます：
 
 ```typescript
 await services.kafka.consume('./src/consumers', { fromBeginning: true });
 ```
 
-すでにオフセットがコミットされている場合は、`fromBeginning` の設定にかかわらずその位置から再開します。ディレクトリの代わりに、**単一**の `KafkaConsumer` か**インスタンス配列**も渡せます——配列内はすべて同じ `groupId` である必要があります：
+すでに提出位置があるときは、提出箇所から続き、`fromBeginning` の影響は受けません。単一の `KafkaConsumer` やインスタンス配列も渡せます。ディレクトリ走査は必須ではありません——配列の各インスタンスは同じ `groupId` でなければなりません：
 
 ```typescript
+import { Commander } from '@aomex/console';
+import { services } from '@/services';
 import { consumer as billingConsumer } from '@/consumers/order-created.consumer';
 import { consumer as notifyConsumer } from '@/consumers/notify.consumer';
+
+export const commander = new Commander({ prefix: 'kafka:' });
 
 commander.create('consume-inline', {
   action: async () => {
@@ -230,11 +286,11 @@ commander.create('consume-inline', {
 });
 ```
 
-ここまでで最小の利用可能チェーンが通ります。以下は実際に必要になったときに足してください。
+ここまでで、最小の使える経路は通りました。以下は本当に必要になったときに足す部分です。
 
-## 複数のトピックでロジックを共有する
+## 複数トピックで同じロジックを共有する
 
-複数のトピックで業務処理の前にトレース処理を行う場合は、`middleware.kafka`（または `middleware.mixin`）を使います。`createKafkaService`、`KafkaConsumer`、トピックごとの `on` にある `mount` が受け付けるのは、この2種類だけです。Web や Console の middleware は渡せません。実行順はサービス → Consumer グループ → トピックです。
+複数トピックが先にトレースを出し、それから業務に入るときは、`middleware.kafka`（または `middleware.mixin`）を使います。`createKafkaService`、`KafkaConsumer`、単一トピック `on` の `mount` はこの二種類だけを受け、Web / Console のミドルウェアは入れられません。実行順：サービス級 → 消費グループ級 → トピック級。ミドルウェアの書き方は [ミドルウェア](/ja/core/middleware) を見てください。
 
 ```typescript
 import { middleware } from '@aomex/common';
@@ -242,7 +298,7 @@ import { KafkaConsumer } from '@aomex/kafka';
 import { orderCreatedTopic } from '@/topics/order-created.topic';
 
 const withTrace = middleware.kafka<{ traceId: string }>(async (ctx, next) => { // [!code focus:4]
-  ctx.traceId = ctx.meta.headers['x-trace-id'] ?? crypto.randomUUID();
+  ctx.traceId = ctx.meta.headers['trace-id'] ?? crypto.randomUUID();
   await next();
 });
 
@@ -258,13 +314,36 @@ consumer.on(orderCreatedTopic, {
 });
 ```
 
-`await next()` を忘れると `action` が実行されません。同じインスタンスで `consume` を並行実行することはできません。2つ目のグループが必要な場合は、もう一度 `createKafkaService` を使って別のサービスを作成します。詳しくは [Middleware](/ja/core/middleware) を参照してください。
+`await next()` を忘れないでください。でないと `action` まで届きません。同じインスタンスで二本の `consume` を並行してはいけません。二つ目の消費グループが要るなら、もう一度 `createKafkaService` し、broker ログで見分けやすいように `clientId` を変えます。
 
-## 本番クラスターに接続する
-
-ローカルの平文 broker なら追加設定は不要です。TLS や認証情報が必要な場合は、ファクトリーに設定を追加します（証明書と秘密鍵は PEM 文字列、Buffer、またはそれらの配列を指定します。`aws` SASL はサポートされていません）。
+サービス級ミドルウェアは `createKafkaService` の `mount` に書き、そのサービス配下のすべての消費に効きます：
 
 ```typescript
+import { createKafkaService } from '@aomex/kafka';
+import { middleware } from '@aomex/common';
+import { logger } from '@/services/logger.service';
+
+const withTrace = middleware.kafka<{ traceId: string }>(async (ctx, next) => {
+  ctx.traceId = ctx.meta.headers['trace-id'] ?? crypto.randomUUID();
+  await next();
+});
+
+export default createKafkaService({
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  mount: [withTrace], // [!code highlight]
+});
+```
+
+## 本番クラスタへ繋ぐ
+
+ローカルの平文 broker で足りるなら変えなくて構いません。[TLS](https://kafka.apache.org/documentation/#security) は接続を暗号化します。[SASL](https://kafka.apache.org/documentation/#security_sasl) は Kafka のアカウント認証です（ユーザー名とパスワード、またはトークン）。証明書と秘密鍵は PEM 文字列、Buffer、またはそれらの配列だけを受けます。`aws` 機構は現時点で未対応で、渡すと接続前に例外になります。
+
+TLS だけ開き、システムの既定信頼チェーンを使う：
+
+```typescript
+import { createKafkaService } from '@aomex/kafka';
 import { logger } from '@/services/logger.service';
 
 export default createKafkaService({
@@ -272,6 +351,38 @@ export default createKafkaService({
   clientId: 'shop',
   logger,
   ssl: true, // [!code highlight]
+});
+```
+
+自己署名証明書ならオブジェクトを渡し、CA を載せます：
+
+```typescript
+import { readFileSync } from 'node:fs';
+import { createKafkaService } from '@aomex/kafka';
+import { logger } from '@/services/logger.service';
+
+export default createKafkaService({
+  brokers: ['kafka.example.com:9093'],
+  clientId: 'shop',
+  logger,
+  ssl: {
+    ca: [readFileSync('./certs/ca.pem', 'utf8')], // [!code focus:2]
+    rejectUnauthorized: true,
+  },
+});
+```
+
+ユーザー名とパスワードは `plain` または `scram-sha-256` / `scram-sha-512` です。本番クラスタでは `scram-sha-512` がよくあります：
+
+```typescript
+import { createKafkaService } from '@aomex/kafka';
+import { logger } from '@/services/logger.service';
+
+export default createKafkaService({
+  brokers: ['kafka.example.com:9093'],
+  clientId: 'shop',
+  logger,
+  ssl: true,
   sasl: { // [!code focus:4]
     mechanism: 'scram-sha-512',
     username: process.env['KAFKA_USER']!,
@@ -280,49 +391,123 @@ export default createKafkaService({
 });
 ```
 
-メッセージは既定で JSON です。アプリ全体でエンコードを変えるときだけ `encode` / `decode` のペアを渡し、`encode` の結果も `maxMessageBytes` の制限を受けます。
-
-### プロデューサー・コンシューマーのタイムアウトとサイズ
-
-これらは `createKafkaService` ファクトリに、`brokers` / `clientId` / `logger` と同じ階層で書きます：
-
-| オプション | 役割 | デフォルト / 注意 |
-| --- | --- | --- |
-| `allowAutoTopicCreation` | broker の自動トピック作成を許可 | 既定 `false`；ローカルは `true` 可 |
-| `sessionTimeout` | コンシューマーグループのセッションタイムアウト | 既定 `'30s'`、`DurationInput` 可 |
-| `heartbeatInterval` | 処理中のライブラリ内ハートビート間隔 | 未設定時 `min(3s, sessionTimeout/3)`；**セッションより短く** |
-| `maxMessageBytes` | 1 メッセージ（値+キー+header）の上限バイト | 既定 1 MiB、超えると送受信とも拒否 |
-| `idempotent` + `acks` | 冪等プロデューサー | 既定 `idempotent: true` かつ `acks: -1`；`acks` が `1`/`0` なら `idempotent: false` 必須 |
+OAuth トークンを使うときは `oauthbearer` で、`{ value }` を返す関数を用意します：
 
 ```typescript
-export default createKafkaService({ // [!code focus:11]
+sasl: {
+  mechanism: 'oauthbearer',
+  oauthBearerProvider: async () => {
+    return { value: await fetchKafkaAccessToken() };
+  },
+},
+```
+
+アカウントとパスワード、証明書パスは環境変数から読みます。[環境変数](/ja/core/env) を見てください。
+
+接続タイムアウトと一回のリクエストタイムアウトは、配らなければクライアント既定に従います。ネットワークが遅い、または機房をまたぐときに大きくします。単位はミリ秒か読める時間です：
+
+```typescript
+import { createKafkaService } from '@aomex/kafka';
+import { logger } from '@/services/logger.service';
+
+export default createKafkaService({
+  brokers: ['kafka.example.com:9093'],
+  clientId: 'shop',
+  logger,
+  connectionTimeout: '10s', // [!code highlight]
+  requestTimeout: '30s',
+});
+```
+
+## トピックの自動作成、セッション、サイズ、確認レベル
+
+これらのオプションはすべて `createKafkaService` ファクトリに書き、`brokers` / `clientId` / `logger` と同じ階層です。
+
+ローカルで手間を省き、最初の読み書きで broker がトピックを自動作成してよいとき：
+
+```typescript
+export default createKafkaService({
   brokers: ['127.0.0.1:9092'],
   clientId: 'shop',
   logger,
-  allowAutoTopicCreation: true,
-  sessionTimeout: '45s',
+  allowAutoTopicCreation: true, // [!code highlight]
+});
+```
+
+既定は `false` です。本番ではトピックを先に作り、アプリのアカウントにトピック作成権限を持たせないでください。
+
+消費グループのセッションタイムアウトの既定は `'30s'` です。タイムアウト内にハートビートがないと、broker はこの消費者が落ちたとみなし、パーティションを再割り当てします。1件の処理が長くなり得るときはセッションタイムアウトを大きくし、ハートビート間隔がセッションタイムアウトより小さいことを保証します：
+
+```typescript
+export default createKafkaService({
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  sessionTimeout: '45s', // [!code highlight]
   heartbeatInterval: '10s',
-  maxMessageBytes: 2 * 1024 * 1024,
-  idempotent: true,
+});
+```
+
+`heartbeatInterval` を配らないときは `min(3s, sessionTimeout / 3)` です。`0` 以下にすると、このライブラリは間隔どおりの能動ハートビートをしなくなります。クライアント自身のセッションハートビートは続きます。ハートビート間隔がセッションタイムアウト以上だと、サービス作成時に例外になります。
+
+1件のメッセージ（値 + パーティションキー + header）の既定上限は 1 MiB（`1_048_576` バイト）です。超えると送信も消費も拒否します。業務電文がもっと大きいときに調整します：
+
+```typescript
+export default createKafkaService({
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  maxMessageBytes: 2 * 1024 * 1024, // [!code highlight]
+});
+```
+
+冪等プロデューサは既定でオン（`idempotent: true`）です。このとき `acks` は `-1` でなければなりません（全レプリカの確認を待つ）。でないとサービス作成時に例外になります。既定の組み合わせは次のとおりで、普通は変えません：
+
+```typescript
+export default createKafkaService({
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  idempotent: true, // [!code highlight]
   acks: -1,
 });
 ```
 
-leader だけ待ち replica は待たない（`acks: 1`）にするなら、冪等も同時にオフにしないと検証段階で例外になります：
+`acks: 1` は leader だけを待ちます。`acks: 0` は送り出したあと確認を待ちません（`produce` は空配列を返す）。この二つはどちらも冪等を同時に切る必要があります：
 
 ```typescript
 export default createKafkaService({
   brokers: ['kafka.example.com:9092'],
   clientId: 'shop-fast-ack',
   logger,
-  idempotent: false,
+  idempotent: false, // [!code highlight]
   acks: 1,
 });
 ```
 
-## 次のステップ
+`acks: 0` のとき、broker に問題があってもこちらでは気づかないことがあります。捨ててよいログ流にだけ向きます。
 
-- サービスを App に登録する：[Services](/ja/core/service)
-- Console コマンド：[Commander](/ja/console/commander)
-- 共有 Logger：[ロギング](/ja/core/logger)
-- トピックのフィールド検証：[Validators](/ja/validators/)
+## エンコードを変える
+
+メッセージの既定は JSON です。サイト全体を別のバイト形式に変えるときは、`encode` / `decode` の対を同時に渡し、両側は互いに逆でなければなりません。`encode` の結果も `maxMessageBytes` の制限を受けます：
+
+```typescript
+import { createKafkaService } from '@aomex/kafka';
+import { logger } from '@/services/logger.service';
+
+export default createKafkaService({
+  brokers: ['127.0.0.1:9092'],
+  clientId: 'shop',
+  logger,
+  encode: (value) => { // [!code focus:6]
+    return Buffer.from(JSON.stringify(value), 'utf8');
+  },
+  decode: (buffer) => {
+    return JSON.parse(buffer.toString('utf8'));
+  },
+});
+```
+
+片方だけ変えると、消費側の解析が失敗し、メッセージは提出されません。
+
+トピックフィールドの検証は [バリデータ](/ja/validators/)、消費指令の書き方は [指令ルート](/ja/console/commander) を見てください。

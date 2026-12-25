@@ -4,56 +4,132 @@ outline: deep
 
 # Redoc UI
 
-给产品、对接方一份**适合长文阅读**的 API 说明：左侧导航、折叠 schema，比 Swagger 清爽。Redoc **不能在页内直接试调**——联调仍靠 [Swagger UI](/zh/openapi/swagger-ui)、[Scalar UI](/zh/openapi/scalar-ui) 或自己的客户端。多套 UI 可以同站并存，注意 **路由前缀不要重复**。
+[Redoc](https://redocly.com/docs/redoc) 把 OpenAPI 契约渲染成适合长文阅读的说明页：左侧导航、可折叠的字段说明，看起来像一份接口说明书。它**不能在页内直接试调**。要在浏览器里发请求，请用 [Swagger UI](/zh/openapi/swagger-ui)、[Scalar UI](/zh/openapi/scalar-ui)，或你自己的客户端。
 
-想先感受界面：[官方演示](https://redocly.github.io/redoc/)。契约来源：[生成OpenAPI](/zh/openapi/)。
+想先看看界面，打开 [官方演示](https://redocly.github.io/redoc/)。契约从哪来，见 [生成OpenAPI](/zh/openapi/)。多套 UI 可以同站并存，路径前缀不要重复。
+
+在 `src/web.ts` 挂上 `redocUI` 后，打开 `/redoc`（或你设的前缀），左侧应能看到按分组排好的接口说明。还没有能启动的项目时，先走 [快速安装](/zh/starting/installation)。还没生成过 OpenAPI 的话，先做完 [生成OpenAPI](/zh/openapi/)。动态生成时，Web 入口要 `export` 出 `app`，并用 `import.meta.main` 包住 `app.listen()`。
+
+## 装上 Redoc
+
+在**项目根目录**执行：
 
 ```bash
 pnpm add @aomex/redoc-ui
 ```
 
-mount 里挂 redocUI，团队打开 /redoc（默认）即可读同一份 OpenAPI（JSON 或 YAML 路径都行）。
+动态生成还需要：
 
-## 与 Swagger 分前缀并存
+```bash
+pnpm add @aomex/openapi-generator
+```
+
+## 挂上 Redoc，读落盘文件
+
+打开 `src/web.ts`，在 `mount` 里挂上 `redocUI`。`openapi` 可以是 JSON 或 YAML 路径。先确认项目根已经有这份文件。
 
 ```typescript
+// src/web.ts
+import { redocUI } from '@aomex/redoc-ui';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  mount: [
+    redocUI({ openapi: './openapi.json' }), // [!code highlight]
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
+```
+
+启动：
+
+```bash
+pnpm start
+```
+
+浏览器打开 [http://localhost:3000/redoc](http://localhost:3000/redoc)。你应看到 Redoc 页面：左侧是接口分组，右侧是说明。页面上**没有** Try it out。同前缀下可以打开 [http://localhost:3000/redoc/openapi.json](http://localhost:3000/redoc/openapi.json) 核对规范。
+
+`openapi.yaml` 路径写错、或构建时没把文件拷进运行目录时，线上会打不开。契约走落盘时，改路由后记得再跑 [生成OpenAPI](/zh/openapi/)。
+
+## 运行时生成契约
+
+不想维护静态文件时，把 `openapi` 写成函数。`generateOpenapi` 必须传入与线上同一份 `app`。
+
+```typescript
+// src/web.ts
 import { redocUI } from '@aomex/redoc-ui';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/web';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
 
-mount: [ // [!code focus:13]
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'zh-CN' },
+  proxyIP: { mode: 'detect' },
+  mount: [ // [!code focus:13]
+    redocUI({
+      openapi: () => {
+        return generateOpenapi({
+          routers: './src/routers',
+          app,
+          docs: {
+            openapi: '3.2.1',
+            info: { title: 'My API', version: '1.0.0' },
+          },
+        });
+      },
+    }),
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
+```
+
+`pnpm start` 后打开 [http://localhost:3000/redoc](http://localhost:3000/redoc)。忘了传 `app` 时，文档里的鉴权、套壳会和真环境对不上。
+
+`redocUI` 是普通 Web 中间件，不改变业务路由上 `ctx` 的类型。全站开了 [响应体套壳](/zh/web/envelope) 时，文档页会跳过套壳。
+
+## 和 Swagger 分前缀并存
+
+产品看 Redoc、研发用 Swagger 试调时，两套可以挂在同一个应用上，读同一份文件：
+
+```typescript
+import { swaggerUI } from '@aomex/swagger-ui';
+import { redocUI } from '@aomex/redoc-ui';
+
+mount: [
+  swaggerUI({
+    openapi: './openapi.json',
+    uriPrefix: '/swagger-7c3e9a1f02b48d6e',
+  }),
   redocUI({
-    openapi: './openapi.yaml', // [!code highlight]
-    // 或与 Swagger 一样用函数：
-    // openapi: () => {
-    //   return generateOpenapi({
-    //     routers: './src/routers',
-    //     app,
-    //     docs: { openapi: '3.2.1' },
-    //   });
-    // },
+    openapi: './openapi.json',
+    uriPrefix: '/redoc-a1b2c3d4e5f60718', // [!code highlight]
   }),
   routers('./src/routers'),
 ],
 ```
 
-需要和 Swagger 并存时：
-
-```typescript
-mount: [
-  swaggerUI({ openapi: './openapi.json', uriPrefix: '/swagger' }),
-  redocUI({ openapi: './openapi.json', uriPrefix: '/redoc' }), // [!code highlight]
-  routers('./src/routers'),
-],
-```
+两个前缀写成一样时，后挂上的那套会抢路由，先挂上的页面打不开或内容错乱。
 
 ::: warning
-Redoc **不能在页内试调**；别让 QA 把它当成 Swagger 替代品。与其它文档 UI 并存时 `uriPrefix` 要分开，并建议都带**随机串**（如 `/redoc-7c3e9a1f02b48d6e`），降低被扫到后滥用的风险——详见 [Swagger UI](/zh/openapi/swagger-ui)。
+Redoc 不能在页内试调。把 Redoc 链接发给要联调的同事时，对方只能读、不能点着发请求，容易误以为接口坏了。试调请另给 Swagger / Scalar 地址。
 :::
 
-与 Swagger UI 类似：redocUI 是 Web 中间件配置，不改变业务路由上 ctx 的类型。openapi 为字符串路径或异步返回 Document 的函数；函数写法下 `generateOpenapi` 的选项类型与 [生成OpenAPI](/zh/openapi/) 篇一致。
+## 改文档地址
 
-访问控制、`uriPrefix`（含随机串）、`enable` 等选项和 Swagger / Scalar **同一套思路**——具体字段以安装包的类型提示为准。
+默认前缀是 `/redoc`。建议改成带随机串的路径，降低被扫到的概率。随机串不是鉴权。
 
 ```typescript
 redocUI({
@@ -62,19 +138,40 @@ redocUI({
 });
 ```
 
-生产若不想暴露文档页：`enable` 的类型是**函数**（每次 GET 都会问），返回 `false` 即走业务路由、不渲染 Redoc（不能写成 `enable: false`）：
+改完后打开新地址。仍访问 `/redoc` 会打不开这份文档。
+
+## 要不要开放文档页
+
+`enable` 是函数，每次 GET 都会问。返回 `false` 时不渲染 Redoc。不能写成 `enable: false`。
+
+生产关掉文档页：
 
 ```typescript
 redocUI({
   openapi: './openapi.json',
   uriPrefix: '/redoc-7c3e9a1f02b48d6e',
-  enable: () => {
+  enable: () => { // [!code highlight]
     return process.env.NODE_ENV !== 'production';
   },
 });
 ```
 
-站点图标或额外 `<head>` 标签用 `headTags`（与 [Scalar UI](/zh/openapi/scalar-ui) 同结构）：
+按请求做门槛：
+
+```typescript
+redocUI({
+  openapi: './openapi.json',
+  uriPrefix: '/redoc-7c3e9a1f02b48d6e',
+  enable: (ctx) => { // [!code highlight]
+    const ipOk = ctx!.request.ip === '127.0.0.1';
+    const tokenOk =
+      ctx!.request.headers['x-docs-token'] === process.env.DOCS_TOKEN;
+    return ipOk || tokenOk;
+  },
+});
+```
+
+## 给文档页加图标
 
 ```typescript
 redocUI({
@@ -92,10 +189,6 @@ redocUI({
 });
 ```
 
-和 Swagger / Scalar 的对照、并存与场景选型见 [怎么选文档 UI](/zh/openapi/choose-ui)。静态 `openapi.yaml` 路径写错或构建未拷贝文件时，线上会 404；契约走落盘时，改路由后记得再跑 [生成OpenAPI](/zh/openapi/)。
+`selfClosing` 默认 `true`。结构和 [Scalar UI](/zh/openapi/scalar-ui) 相同。
 
-## 相关
-
-- [怎么选文档 UI](/zh/openapi/choose-ui)
-- [Swagger UI](/zh/openapi/swagger-ui) · [Scalar UI](/zh/openapi/scalar-ui)
-- [生成OpenAPI](/zh/openapi/)
+怎么选、三套对照，见 [怎么选文档 UI](/zh/openapi/choose-ui)。

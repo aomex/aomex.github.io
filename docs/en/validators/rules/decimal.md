@@ -4,28 +4,28 @@ outline: deep
 
 # rule.decimal()
 
-Validates amounts, FX rates, and tax with **decimal.js**—avoids float issues like `0.1 + 0.2`.
+Amounts, exchange rates, and tax rates care about precision: ordinary number hits float error such as `0.1 + 0.2`. `rule.decimal()` uses [decimal.js](https://mikemcl.github.io/decimal.js/) and yields a `Decimal` instance. By default `string` / `number` are converted to `Decimal`. Keep adding and subtracting on `Decimal`.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+Ordinary scores and ratios can use [number](./number). Optional fields are on [Common chains](../chain). This rule’s `default` wraps a string / number as `Decimal`; the semantics are still on that page. After mounting on [Request body](/en/web/body), a bad number or a value out of range usually returns **422**.
+
+OpenAPI / frontends often treat amounts as strings. Call `.toString()` before sending the response. A `Decimal` object with methods, put straight into JSON, becomes a pile of internal fields.
+
+Paste this into `src/schemas/pay.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const paySchema = schema({
-  amount: rule.decimal().min('0.01').max('50000'), // [!code highlight]
+export const payBody = schema({
+  amount: rule.decimal().min('0.01').max('50000'),
 });
-// body: { amount: '19.99' } → Decimal instance
 ```
 
-- Runtime value is usually `Decimal` from decimal.js, not `number`.
-- `default('0')` wraps string/number into `Decimal` for the default.
-- Before JSON responses, typically `.toString()`—do not `JSON.stringify` objects with methods intact.
+- `{ amount: '19.99' }` → `Decimal` instance
+- `{ amount: '0' }` or `'abc'` → 422
 
-OpenAPI / frontend types are often `string`; convert at your business boundary to match runtime `Decimal`.
+## min(value, inclusive?: boolean)
 
-### min(value, inclusive?: boolean)
-
-**When to use:** minimum payment, non-negative balance; `value` may be `string` / `number` / `Decimal`.
+Limit the minimum. `value` can be string, number, or `Decimal`. The second argument defaults to `true`. Use it for a minimum payment, or a balance that cannot go negative.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -34,9 +34,11 @@ rule.decimal().min('0.01');
 rule.decimal().min(0, false);
 ```
 
-### max(value, inclusive?: boolean)
+With `min('0.01')`, `'0.01'` passes and `'0'` → 422.
 
-**When to use:** per-tx cap, discount not above 1.
+## max(value, inclusive?: boolean)
+
+Limit the maximum. Argument shape matches `min`. Use it for a per-transaction cap, or a discount that cannot exceed 1.
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -44,27 +46,16 @@ import { rule } from '@aomex/common';
 rule.decimal().min('0.01').max('50000');
 ```
 
-### default(value)
+`'50000'` passes; `'50000.01'` → 422.
 
-**When to use:** new account balance starts at 0, optional shipping defaults to 0 (wrapped as `Decimal`).
+## strict(is?: boolean)
 
-```typescript
-import { rule } from '@aomex/common';
-
-rule.decimal().default('0');
-```
-
-### strict(is?: boolean)
-
-**When to use:** internal paths already pass `Decimal` instances; external HTTP usually keeps default string acceptance.
+When on, string / number are no longer converted to `Decimal`; only a value that is already a `Decimal` is accepted. You can turn it on when internal functions already pass `Decimal`. Public HTTP usually keeps the default.
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.decimal().strict();
-// '1.5' → fail
 ```
 
-After validation, keep arithmetic on `Decimal`; do not mix raw `number` in presentation or storage layers.
-
-For shared chains see [Common chains](../chain); see also [number](./number), [int](./int), [bigint](./bigint).
+`'1.5'` under strict → 422.

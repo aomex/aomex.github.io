@@ -2,30 +2,69 @@
 outline: deep
 ---
 
-# Web アプリケーション入口
+# Web アプリのエントリ
 
-HTTP サービスを起動する：`new WebApp` で必須項目を埋め、`routers('./src/routers')` でルートを掛ける。このページでは**アプリレベルの設定**だけ——各フィールドとオブジェクト内サブプロパティの役割、いつ変えるか、誤設定の影響。ルート内の `send` / `throw` / `redirect` は [レスポンスの制約](/ja/web/response) を参照。
+HTTP サービスは `src/web.ts` から起動します。`new WebApp({ ... })` し、サイト全体の必須項目を埋め、ルートを載せます。ブラウザやほかのクライアントがポートに届くと、リクエストはあなたが書いた API に入ります。
+
+このページは**サイト全体の設定**を扱います。一本の API で `send` / `throw` / `redirect` する書き方は [レスポンスの制約](/ja/web/response) を見てください。ファイルで URL を分けるのは [API ルート](/ja/web/router) です。
+
+手元に Node が入っている必要があります。まだプロジェクトがないときは、先に [クイックインストール](/ja/starting/installation) でスキャフォールドから作ります。中に `src/web.ts`、`src/services/logger.service.ts`、`src/routers/` が揃っています。パスの別名 `@/` は `src/` を指します。別名がないときは、`@/` を相対パスに替えてください。例: `./services/logger.service.js`。データベースやキャッシュの置き方は [サービス層](/ja/core/service) を見てください。このページの demo はメモリ上のデータだけを使います。
+
+自分でプロジェクトを作るときは、**プロジェクトのルート**で実行します。
 
 ```bash
 pnpm add @aomex/web @aomex/common @aomex/logger
 pnpm add tsx -D
 ```
 
+`@aomex/web` は `WebApp` とルートを提供し、`@aomex/logger` はログを提供します。開発時は `tsx` で TypeScript を直接動かします。
+
+## /hello を動かす
+
+先に 3000 番ポートを待ち、`/hello` を一本載せます。
+
+まだ logger がないときは、`src/services/logger.service.ts` を新しく作ります。
+
+```typescript
+// src/services/logger.service.ts
+import { Logger, ConsoleTransport } from '@aomex/logger';
+
+export const logger = new Logger({
+  transports: [{ transport: new ConsoleTransport() }],
+});
+```
+
+続けて `src/routers/hello.router.ts` を新しく作ります。ファイル名は `*.router.ts` にし、`router` という名前のインスタンスをエクスポートします。そうしないと、あとの `routers('./src/routers')` が拾えません。
+
+```typescript
+// src/routers/hello.router.ts
+import { Router } from '@aomex/web';
+
+export const router = new Router();
+
+router.get('/hello', {
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
+});
+```
+
+それからエントリ `src/web.ts` を書きます。`logger`、`language`、`proxyIP` は必ず書き、どれか一つ欠けるとコンパイラがエラーを出します。`mount` は省略できますが、外向けに API を出すときはルートを載せる必要があります。
+
 ```typescript
 // src/web.ts
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-const app = new WebApp({
-  // [!code focus:5]
-  logger, // [!code highlight]
-  language: { mode: 'fixed', language: 'zh-CN' },
+export const app = new WebApp({ // [!code focus:6]
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
-  mount: [routers('./src/routers')], // [!code highlight]
+  mount: [routers('./src/routers')],
 });
 
 app.listen(3000, () => {
-  console.log('HTTP サービスが起動しました');
+  console.log('HTTP サービスを起動しました');
 });
 
 declare module '@aomex/web' {
@@ -36,196 +75,236 @@ declare module '@aomex/web' {
 }
 ```
 
-`new WebApp({ ... })` で **logger、language、proxyIP** のいずれかを欠くとコンパイラがエラーになる。`mount`、`shutdown`、`body`、`envelope` は任意——未指定ならフレームワーク既定または空キュー。業務サービスは [サービス層](/ja/core/service)。
+`declare module` はそのまま貼ってください。TypeScript に、グローバルなミドルウェアがリクエストのコンテキスト（以下 ctx）へ付けたフィールドを見せるためです。いまは独自フィールドを載せていないので、書いてもエラーにはなりません。書き忘れると、あとで ctx にフィールドを付けたとき、実行時には値があるのに、型にはありません。
 
-::: warning
-グローバル `mount` で `middleware.web` が `ctx` にフィールドを載せたのに、上の `declare module` を書いていないと、実行時には値があるのに型にない——業務で `as` が増える。
-:::
+スキャフォールドのプロジェクトは `pnpm start` を使います。このページどおりゼロから組んだ場合は、プロジェクトのルートで実行します。
 
 ```bash
 node --import tsx/esm --watch src/web.ts
 ```
 
-ブラウザで [http://localhost:3000](http://localhost:3000) を開く。起動コマンドは `package.json` の scripts に書き、チームで `pnpm start` に揃えるとよい。
+ターミナルに「HTTP サービスを起動しました」が出るはずです。ブラウザで [http://localhost:3000/hello](http://localhost:3000/hello) を開くと、次が見えるはずです。
 
-以下のフィールドはすべて `new WebApp({ ... })` で触る。ルートは「このパスで何をするか」、ここは「サイト全体をどう回すか」。
+```json
+{ "ok": true }
+```
+
+存在しないパス（たとえば `/no-such`）にアクセスすると **404** とプレーンテキストになります。まだこのルートがないためです。
+
+`logger` / `language` / `proxyIP` を書き忘れると、型チェックが通りません。`app.listen(3000)` を忘れると、プロセスには App オブジェクトがあるだけで、ブラウザからは届きません。`mount` に `routers('./src/routers')` を書いていない、またはルートファイルが `*.router.ts` でない、`export const router` がないと、プロセスは上がっても、どのパスも 404 です。
+
+下のフィールドはどれも `new WebApp({ ... })` の中に書きます。ルートは「このパスが何をするか」だけを受け持ち、これらは「サイト全体がどう動くか」です。
 
 ## logger
 
-`logger` は [`Logger`](/ja/core/logger) インスタンス（`new Logger({ transports })`）。業務は `import { logger } from '@/services/logger.service'`；`ctx.logger` は**同一参照**で、サードパーティミドルウェアと app 内ミドルウェア向け。
+`logger` は一つのログインスタンスです。検証失敗、受け止めなかった例外、あなた自身の `logger.info(...)` は、既定ではここに出ます。業務コードは直接 `import { logger } from '@/services/logger.service'` します。`ctx.logger` と同じもので、ctx しか取れないミドルウェア向けです。
+
+毎回 `new WebApp` するときに渡す必要があります。渡さないと型チェックが通りません。
 
 ```typescript
+import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger, // [!code highlight]
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  mount: [routers('./src/routers')],
+});
+```
+
+ログをコンソールにするかファイルにするか、レベルをどう絞るかは [ログ](/ja/core/logger) を見てください。キャッシュは [キャッシュ](/ja/core/cache) です。
+
+`undefined` を渡す、または一時的に別の logger を `new` すると、エントリと業務が別々にログを出し、調査のときに同じリクエストへ揃えにくくなります。
+
+## language
+
+`language` は **body() / query() の検証失敗、フレームワークに付いている案内**をどの言語にするかを決めます。司るのはフレームワークの文言で、フロントのコンポーネントライブラリの locale でも、あなた自身の業務の用語でもありません。業務の多言語は [上級: 業務の国際化](/ja/advanced/i18n) を見てください。Console は一つの言語に固定できます。[Console アプリのエントリ](/ja/console/#language) を見てください。
+
+言語コードはハイフンで書きます。`ja-JP`、`en-US`。`zh_CN` とは書かないでください。`zh_CN`、`zh-cn` のような書き方は、規範のコードに揃います。
+
+| 欲しい効果 | `mode` | さらに必ず書くもの |
+| --- | --- | --- |
+| サイト全体を一つの言語に固定 | `'fixed'` | `language`: 言語コード |
+| リクエストヘッダで切り替える | `'dynamic'` | `fallback`: 合わないときの控えの言語。`header` は省略可 |
+
+### サイト全体を一つの言語に固定する: `mode: 'fixed'`
+
+社内の管理画面、一つの言語だけを扱うときはこれです。`language` は必ず書き、`header` / `fallback` は書かないでください。
+
+```typescript
+const app = new WebApp({
+  logger,
+  language: {
+    mode: 'fixed', // [!code highlight]
+    language: 'ja-JP',
+  },
   proxyIP: { mode: 'detect' },
 });
 ```
 
-初回ログで遅延接続。App 終了時は内部ライフサイクルで自動破棄。捕まえられない例外も**既定**でこの logger に出る（ログのためだけに [app.on('error')](#apponerror) を購読する必要は通常ない）。キャッシュは [`Caching`](/ja/core/cache)。
+`language: 'en-US'` に変えると、同じ検証失敗の案内が英語になります。
 
-## language
+### リクエストヘッダで切り替える: `mode: 'dynamic'`
 
-**`body()` / `query()` 検証失敗とフレームワーク組み込みメッセージ**の言語を決める。フレームワーク側の文言であり、フロントの Ant Design / Day.js の locale や業務用語ではない——業務多言語は [上級：業務 i18n](/ja/advanced/i18n)。
+複数のクライアントに公開する API ではこれです。`fallback` は必ず書きます。`header` を書かないときの既定は `accept-language` を読みます。
 
-オブジェクトのサブプロパティ：
+| `header` | このヘッダの読み方 | いつ使うか |
+| --- | --- | --- |
+| `'accept-language'`（既定） | ブラウザが好みの順に並べた言語リスト | ブラウザ、標準的な HTTP クライアント |
+| `'x-language'` などの独自ヘッダ | カンマ区切りの言語コード | App 側が決めた言語ヘッダ |
 
-| サブプロパティ | 出現                 | 役割                                                             |
-| -------------- | -------------------- | ---------------------------------------------------------------- |
-| `mode`         | 必須                 | `'fixed'` サイト全体一言語；`'dynamic'` リクエストヘッダーで協議 |
-| `language`     | `fixed` のみ         | 固定言語コード（例 `zh-CN`）                                     |
-| `header`       | `dynamic` のみ、任意 | 読むヘッダー；既定 `accept-language`                             |
-| `fallback`     | `dynamic` のみ、必須 | ヘッダー欠落・未認識時のフォールバック言語コード                 |
-
-言語コードはハイフン：`zh-CN`、`en-US`（`zh_CN` は不可）。`zh_CN`、`zh-cn` などの別名は正規コードに正規化される。
-
-### mode: 'fixed'
-
-イントラ管理、単一言語 SaaS——リクエストヘッダーを読まない。このとき `language` は必須。`header` / `fallback` は書かない。
+ブラウザの言語に合わせる:
 
 ```typescript
-language: {
-  mode: 'fixed', // [!code highlight]
-  language: 'zh-CN',
-},
+const app = new WebApp({
+  logger,
+  language: {
+    mode: 'dynamic', // [!code highlight]
+    header: 'accept-language',
+    fallback: 'ja-JP', // [!code highlight]
+  },
+  proxyIP: { mode: 'detect' },
+});
 ```
 
-### mode: 'dynamic'
-
-公開マルチクライアント API でリクエストごとに協議。このとき `fallback` は必須；`header` は省略可（既定 `accept-language`）。
-
-`header` は読むヘッダーと解析方法を決める：
-
-| `header`                    | 解析方法                    | いつ使うか                 |
-| --------------------------- | --------------------------- | -------------------------- |
-| `'accept-language'`（既定） | RFC の `q` でソート         | ブラウザ、標準クライアント |
-| `'x-language'` などカスタム | カンマ区切り、通常 `q` 無視 | アプリ独自の言語ヘッダー   |
-
-Accept-Language：
+独自ヘッダ:
 
 ```typescript
-language: {
-  mode: 'dynamic', // [!code highlight]
-  header: 'accept-language',
-  fallback: 'zh-CN', // [!code highlight]
-},
+const app = new WebApp({
+  logger,
+  language: {
+    mode: 'dynamic',
+    header: 'x-language', // [!code highlight]
+    fallback: 'ja-JP',
+  },
+  proxyIP: { mode: 'detect' },
+});
 ```
 
-カスタムヘッダー：
-
-```typescript
-language: {
-  mode: 'dynamic',
-  header: 'x-language', // [!code highlight]
-  fallback: 'zh-CN',
-},
-```
-
-自前確認：
+自分で確かめるときは、先にわざと検証が失敗するリクエストを送ります（ルートに query を載せる必要があります。[クエリ文字列](/ja/web/query) を見てください）。例:
 
 ```bash
-curl -H 'Accept-Language: en-US' http://localhost:3000/users
+curl -H 'Accept-Language: en-US' 'http://localhost:3000/users?page=0'
 ```
 
+`page` が `min(1)` を宣言していれば、英語の検証文が見えます。このリクエストヘッダを外すと、`fallback` の中国語に戻ります。
+
 ::: warning
-遅いミドルウェアで言語を変えない——その前に `body()` / `query()` が既定語で既にエラーを返しているかもしれない。フレームワーク文言は `WebApp.language` に任せる。Console 側は文字列固定のみ、[Console アプリ入口](/ja/console/#language) 参照。
+言語は `new WebApp` で設定してください。ずっと後ろのミドルウェアまで待って言語を変えると、前の body() / query() が、その時点の言語でエラーを出していることがあります。
 :::
+
+`dynamic` なのに `fallback` を書かないと、型チェックが通りません。言語コードを規範のコードに合わない形で書くと、クライアントが見るのはやはり控えの言語です。
 
 ## proxyIP
 
-`ctx.request.ip` を埋める。レート制限、リスク管理、監査はこのフィールドを読む——誤設定は対象者を取り違える。
+`proxyIP` は `ctx.request.ip` にどのアドレスを入れるかを決めます。レート制限、リスク管理、監査はこのフィールドを読むので、設定を誤ると人を取り違えます。
 
-| サブプロパティ | 出現                 | 役割                                                                                |
-| -------------- | -------------------- | ----------------------------------------------------------------------------------- |
-| `mode`         | 必須                 | `'detect'` 一般的なプロキシヘッダーを探す；`'specify'` 指定ヘッダーと段数で厳密取得 |
-| `header`       | `specify` のみ、必須 | 読むプロキシ IP ヘッダー                                                            |
-| `hops`         | `specify` のみ、必須 | 手前のリバースプロキシ段数（ヘッダー内のどの区切りを取るか）                        |
+| 欲しい効果 | `mode` | さらに必ず書くもの |
+| --- | --- | --- |
+| 手元、テスト。先に動かす | `'detect'` | なし |
+| 本番。自分たちのリバースプロキシだけ信じる | `'specify'` | `header`、`hops` |
 
-### mode: 'detect'
+### 手元で先に動かす: `mode: 'detect'`
 
-ローカル `tsx`、単体テスト——手前に反代があるか不明なとき、まず通す。フレームワークは `X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` などを探す——**クライアント偽造可能**で、ローカル／テスト向け。
+手元で `tsx` を動かす、または単体テストのときはこれです。フレームワークはよくあるプロキシヘッダ（`X-Forwarded-For`、`X-Real-IP`、`CF-Connecting-IP` など）を見ます。どれもなければ、直接つながったアドレスを使います。
 
 ```typescript
 proxyIP: { mode: 'detect' },
 ```
 
 ::: warning
-公開本番で `detect` を長期使わない。クライアントが一般的なプロキシヘッダーを偽造でき、レート制限と監査が人を取り違える。本番は `specify` で自社リバースプロキシが書いたヘッダーだけ信頼する。
+公開の本番では `detect` を長く使わないでください。クライアントが自分でこれらのヘッダを付けられるので、レート制限と監査が人を取り違えます。公開したら `specify` に変え、自分たちのリバースプロキシが書いたヘッダだけを信じてください。
 :::
 
-### mode: 'specify'
+### 本番で厳密に取る: `mode: 'specify'`
 
-公開本番はこちら。`header` と `hops` を両方書く。
+`header` と `hops` を同時に書く必要があります。
 
-`header` のよくある値：
+`header` のよく使う値:
 
-| `header`                                               | 典型ソース                                                   |
-| ------------------------------------------------------ | ------------------------------------------------------------ |
-| `x-forwarded-for`                                      | Nginx / Caddy が追記（最多）                                 |
-| `x-real-ip`                                            | 反代が上書き（例 `proxy_set_header X-Real-IP $remote_addr`） |
-| `cf-connecting-ip`                                     | Cloudflare 橙クラウドが渡す実クライアント IP                 |
-| `forwarded` / `true-client-ip` / `fastly-client-ip` 等 | その他 CDN／プラットフォームの約定                           |
+| `header` | よくある出どころ |
+| --- | --- |
+| `x-forwarded-for` | Nginx / Caddy が追加する（いちばん多い） |
+| `x-real-ip` | リバースプロキシが上書きして書く（例: `proxy_set_header X-Real-IP $remote_addr`） |
+| `cf-connecting-ip` | Cloudflare のオレンジクラウドが通すクライアント IP |
+| `forwarded` / `true-client-ip` / `fastly-client-ip` など | ほかの CDN / プラットフォームの取り決め |
 
-自社反代のカスタムヘッダー名でもよい。
+リバースプロキシが独自に決めたヘッダ名も書けます。
 
-`hops` は手前のリバースプロキシ段数で、実トポロジと一致させる：
+`hops` は「前にリバースプロキシが何層あるか」で、実際の配置と一致させます。
 
-| `hops` | 意味                                                                                                       |
-| ------ | ---------------------------------------------------------------------------------------------------------- |
-| `0`    | プロキシヘッダーを無視、`request.ip` = `socket.remoteAddress`（直結；反代経由なら多くはプロキシ自身の IP） |
-| `1`    | 1 段 Nginx / Caddy が `X-Forwarded-For` を追記                                                             |
-| `2`    | CDN + 自社 Nginx の 2 段がともに追記                                                                       |
+| `hops` | 意味 |
+| --- | --- |
+| `0` | プロキシヘッダを見ない。`ctx.request.ip` は直接つながったアドレス。Node の前にまだリバースプロキシがあると、読むのはたいていプロキシ自身の IP |
+| `1` | 一層の Nginx / Caddy が `X-Forwarded-For` を追加した |
+| `2` | たとえば CDN と自分たちの Nginx の二層がどちらも追加した |
 
-プロキシヘッダー**右端**から n 区切りを切り出し、その中の最左の合法 IP を取る——左側のクライアント偽造を防ぐ。`hops` 誤りは前跳び内網アドレスや CDN ノードを読み、ログイン異常検知などのリスク管理が狂う。
-
-```typescript
-proxyIP: {
-  mode: 'specify', // [!code highlight]
-  header: 'x-forwarded-for', // [!code highlight]
-  hops: 1, // [!code highlight]
-},
-```
-
-トポロジ対照：
-
-| トポロジ                                 | 設定例                                           |
-| ---------------------------------------- | ------------------------------------------------ |
-| Node が公開網直結／開発機直結            | `detect`、または `specify` で `hops: 0`          |
-| 1 段 Nginx → Node                        | `specify` + `x-forwarded-for`、`hops: 1`         |
-| CDN + 自社 Nginx                         | `x-forwarded-for`、`hops: 2`（実段数に合わせる） |
-| トラフィックが Cloudflare 橙クラウドのみ | `specify` + `cf-connecting-ip`、`hops: 1`        |
+一層の Nginx が Node へプロキシするとき:
 
 ```typescript
-proxyIP: {
-  mode: 'specify',
-  header: 'cf-connecting-ip', // [!code highlight]
-  hops: 1,
-},
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: {
+    mode: 'specify',
+    header: 'x-forwarded-for', // [!code highlight]
+    hops: 1, // [!code highlight]
+  },
+});
 ```
+
+トラフィックが Cloudflare のオレンジクラウドだけを通り、Node が直接 `CF-Connecting-IP` を見るとき:
+
+```typescript
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: {
+    mode: 'specify',
+    header: 'cf-connecting-ip', // [!code highlight]
+    hops: 1,
+  },
+});
+```
+
+配置ごとの対照:
+
+| あなたの配置 | どう設定するか |
+| --- | --- |
+| 手元の直接接続 / 開発機 | `detect`、または `specify` で `hops: 0` |
+| 一層の Nginx → Node | `specify` + `x-forwarded-for`、`hops: 1` |
+| CDN + 自分たちの Nginx | `x-forwarded-for`。`hops` は実際の層数にする（よく `2`） |
+| Cloudflare のオレンジクラウドだけ | `specify` + `cf-connecting-ip`、`hops: 1` |
+
+自分で確かめる: ルートの action で `ctx.send({ ip: ctx.request.ip })` すると、手元では `127.0.0.1` や `::1` のようなアドレスが見えるはずです。
+
+`hops` を一層少なく書くと、一つ前の hop の内部アドレスを読むことがあります。一層多く書くと、クライアントが自分で偽装した部分を読むことがあります。ログインの遠隔地通知や、IP ごとのレート制限がずれます。
 
 ## mount
 
-`mount` はサイト全体のミドルウェアキュー。各リクエストが配列順に入る（オニオンモデル、`await next()` の前後で処理）。CORS、サイト全体認証、アクセスログ、`routers('./src/routers')` でスキャンした API はここに掛ける。
+`mount` はサイト全体のミドルウェア一覧です。各リクエストは配列を**前から後ろへ**進みます。前のものが先にリクエストを受け取ります。ミドルウェアが `await next()` のあとにもコードを持っていれば、その部分は後ろの処理が終わってから実行されます。
 
-配列の各要素はミドルウェア token：`middleware.web(...)`、`formatError(...)`、`routers(...)` など。**順序が意味を持つ**——手前が先に入り、後から出る。通常、認証／ログを前、`routers(...)` を後ろへ。
+一覧の各項目は一つのミドルウェアです。たとえば自分で書いた `middleware.web(...)`、[formatError](/ja/web/errors)、および `routers('./src/routers')` が拾った API。**順番には意味があります。** 認証、アクセスログは普通前に置き、`routers(...)` は後ろ寄りに置きます。
 
-特定 URL グループだけのロジックは [Router](/ja/web/router) または単一ルートの mount へ。WebApp に全部詰めない。
+あるグループの URL だけに効く処理は、[Router](/ja/web/router) か一本のルートの mount に置き、全部を WebApp に詰め込まないでください。
+
+`mount` を書かないのは空の一覧と同じです。プロセスは上がりますが、ルートは一つもなく、ブラウザは 404 だけを受け取ります。
+
+既存のエントリに「所要時間を一行ログする」層を足します。`src/web.ts` を次のように変えます。
 
 ```typescript
+// src/web.ts
 import { middleware } from '@aomex/common';
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-const app = new WebApp({
+export const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:9]
-    middleware.web(async (ctx, next) => {
-      // [!code highlight]
+    middleware.web(async (ctx, next) => { // [!code focus:7]
       const start = Date.now();
       await next();
       const cost = Date.now() - start;
@@ -235,88 +314,115 @@ const app = new WebApp({
     routers('./src/routers'),
   ],
 });
+
+app.listen(3000, () => {
+  console.log('HTTP サービスを起動しました');
+});
 ```
 
-グローバルミドルウェアが `ctx` にフィールドを載せた（例 `ctx.tenant`）ら、入口ファイルで `declare module '@aomex/web' { namespace WebApp { interface Props ... } }` を書き、業務の型が見えるようにする。ルートに [response()](/ja/web/response) があると `ctx.send` / `ctx.throw` の body 形状は宣言に沿って狭まる。
+もう一度 `/hello` にアクセスすると、ターミナルに `GET /hello 2ms` のような一行が増えるはずです。
 
-`mount` 未指定は空キュー——プロセスは起動するがルートがなく、ブラウザはフレームワーク既定の未マッチ動作に当たる。
+あるグローバルなミドルウェアが ctx にフィールドを付けたとき（たとえば `ctx.tenant`）、エントリファイルの `declare module '@aomex/web'` は残し、`WebApp.Infer<typeof app>` は**この** `app` を指していなければなりません。ルートが [response()](/ja/web/response) を載せていると、`ctx.send` / `ctx.throw` の形は宣言に合わせて絞られます。
+
+`routers(...)` を認証の前に書くと、後ろの認証は、すでにマッチしたルートに届かないことがあります。ミドルウェアが `await next()` を忘れると、リクエストはこの層で止まり、ブラウザは回り続けるか、業務の結果を得られません。詳細は [ミドルウェア](/ja/core/middleware) を見てください。
 
 ## shutdown
 
-プロセスが `SIGTERM` / `SIGINT`（`docker stop`、Ctrl+C、K8s ローリングなど）を受けると、WebApp は**グレースフルシャットダウン**：`onShutdown` フックと `server.close()` を並行実行 → タイムアウトで強制切断 → 登録済み `combineServices` 袋と `registerLifecycle` を破棄 → **`exit` イベント**を発火。リソース解放が済めばプロセスは自然終了する；[app.on('exit')](#apponexit) で `process.exit` を強制するのは**できるだけ避ける**——ハングはまだ終わっていないロジックがあるサイン。
+プロセスが `SIGTERM` / `SIGINT`（`docker stop`、Ctrl+C、オーケストレーションのローリング更新）を受け取ると、WebApp は先に、処理中のリクエストができるだけ終わるのを待ち、それからポートを閉じます。この区間を優雅なシャットダウンと呼びます。
 
-| サブプロパティ | 必須 | 役割                                                         | 既定             |
-| -------------- | ---- | ------------------------------------------------------------ | ---------------- |
-| `timeout`      | 任意 | 進行中リクエスト終了の上限；期限で強制 `closeAllConnections` | `5000`（ミリ秒） |
+| 子プロパティ | 必須 | 何をするか | 既定 |
+| --- | --- | --- | --- |
+| `timeout` | いいえ | 進行中のリクエストが終わるのを待つ上限。単位は**ミリ秒**。期限が来ると、まだ終わっていない接続を強制切断する | `5000`（5 秒） |
 
-`timeout` は**ミリ秒の数値のみ**（例 `10_000`）。`'10s'` は書かない。ローカル開発ではめったに変更しない。本番でアップロード、ロングポーリング、遅いクエリがあるなら最悪のリクエスト時間に合わせて延ばす。
+`timeout` は数字だけを書きます。たとえば `10_000` は 10 秒で、`'10s'` とは書かないでください。ローカル開発ではほとんど変えません。本番でアップロード、ロングポーリング、遅い問い合わせがあるなら、いちばん悪い一本の所要時間に合わせて大きくします。
 
 ```typescript
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   shutdown: {
     timeout: 10_000, // [!code highlight]
   },
+  mount: [routers('./src/routers')],
 });
 ```
 
-シャットダウン中は新規リクエスト不可——ロードバランサは先にインスタンスを外してからシグナルを送る。WebSocket 使用時、`WebsocketApp.attach` がシャットダウンフックを登録し `server.close` と並行で接続を drain——自分でシグナルを二重に束ねる必要はない。
+シャットダウン中は新しいリクエストが入りません。ロードバランサは、先にこのインスタンスを外してから停止信号を送るべきです。WebSocket を載せていると、[WebSocket アプリのエントリ](/ja/websocket/) の `attach` が接続を一緒に空けるので、別の信号をもう一組結ぶ必要はありません。マルチプロセスの拡張は `pm2-runtime` / `clusterListen` / オーケストレーションのレプリカの **どれか一つ** で、[マルチプロセスとスケール](/ja/advanced/cluster) を見てください。
+
+`timeout` が短すぎると、遅いリクエストが切られます。`'10s'` を文字列として渡すと、型が合いません。シャットダウン後もプロセスが終わらないなら、接続、タイマー、サービスがまだ閉じ切れていません。先に [サービス層](/ja/core/service) の解放を調べ、最初から `process.exit` しないでください。
+
+## シャットダウン前に余分な接続を先に空ける: `onShutdown`
+
+`app.onShutdown(フック)` は、「シャットダウンを始めたら先にやり切る」後始末を登録します。たとえば新しい WebSocket の握手を先に止める。HTTP サービスの終了と一緒に進みます。戻り値は登録を取り消す関数です。
+
+同じプロセスに余分な長い接続を自分で載せ、ポートを閉じる前に相手へ知らせる必要があるときだけ書きます。普通の HTTP だけなら書かなくて構いません。ここでデータベースや Redis を閉じないでください。それらはリクエストがすべて終わったあと、サービスの解放処理が扱うべきです。[サービス層](/ja/core/service) を見てください。下の `drainMyLongConnections` を自分の排水関数に置き換えてください。
+
+```typescript
+const stopExtra = app.onShutdown(async () => {
+  await drainMyLongConnections();
+});
+```
+
+フックの中でデータベースを先に切ると、まだ処理中の HTTP リクエストが急に失敗します。
 
 ## body
 
-アップロード API や大きな JSON の webhook を開く前に、既定で足りるか確認。足りなければアプリレベルで厳しく／緩くする。**サイト全体**のリクエストボディ解析上限で、ルートの [body()](/ja/web/body) 検証とは別レイヤー。
+アップロードの API、または大きな JSON を開く webhook の前に、既定の上限で足りるかを見てください。ここで制限するのは**サイト全体**のリクエストボディの大きさで、ルート上の [body()](/ja/web/body)「フィールドがどんな形か」とは別の層です。包みが大きすぎると、フィールド検証に入る前に拒否されます。
 
-| サブプロパティ | 役割                                                                   |
-| -------------- | ---------------------------------------------------------------------- |
-| `payload`      | 非ファイルボディ（JSON / urlencoded / text）の制限；全体メモリ読み込み |
-| `formData`     | `multipart/form-data` アップロード制限                                 |
+| 子プロパティ | 何をするか |
+| --- | --- |
+| `payload` | JSON、フォームのキーと値、プレーンテキストのような、ファイルではない本文。全体をメモリに読む |
+| `formData` | `multipart/form-data` のアップロード |
 
-両方とも任意；未指定なら下表既定。
+どちらも省略できます。書かないときは下の既定値です。
 
 ### payload
 
-対象 Content-Type：`application/json`、`application/*+json`、`application/csp-report`、`application/x-www-form-urlencoded`、`text/*`。
+対象の Content-Type: `application/json`、`application/*+json`、`application/csp-report`、`application/x-www-form-urlencoded`、`text/*`。
 
-| サブプロパティ | 役割                                                | 既定    | 超過         |
-| -------------- | --------------------------------------------------- | ------- | ------------ |
-| `maxSize`      | パッケージ全体上限；数値はバイト、または `'2mb'` 等 | `'2mb'` | HTTP **413** |
+| 子プロパティ | 何をするか | 既定 | 超えたとき |
+| --- | --- | --- | --- |
+| `maxSize` | 全体のサイズ上限。数字はバイト、`'2mb'` とも書ける | `'2mb'` | HTTP **413** |
 
 ```typescript
-body: {
-  payload: {
-    maxSize: '1mb', // [!code highlight]
+const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ja-JP' },
+  proxyIP: { mode: 'detect' },
+  body: {
+    payload: {
+      maxSize: '1mb', // [!code highlight]
+    },
   },
-},
+  mount: [routers('./src/routers')],
+});
 ```
 
-::: tip
-公開 webhook や大 JSON の前に既定クォータを確認：全体が先にメモリへ入り、超過は **413** で **422** 検証失敗とは別。ルートだけ変え、アプリレベル `body.payload` を触らないと足りないことが多い。
-:::
+フィールド検証の失敗は **422**、包みが大きすぎるときは **413** です。ルートだけ変え、アプリ側の `body.payload` を変えないと、大きすぎる JSON は解析の段階でまだ拒否されることがあり、逆に既定の 2mb を大きくしすぎることもあります。
 
 ### formData
 
-multipart アップロードを管轄。ルートの `body()` でファイルフィールドを宣言すると、こことの上限の**より厳しい方**が効く。アップロード詳細は [ファイルアップロード](/ja/web/attach)。
+multipart のアップロードを受け持ちます。ルートの body() がファイルフィールドを宣言していると、ここの上限と**より厳しい方**を取ります。アップロードの書き方は [ファイルアップロード](/ja/web/attach) を見てください。
 
-| サブプロパティ | 役割                                        | 既定                        |
-| -------------- | ------------------------------------------- | --------------------------- |
-| `maxFileSize`  | 単一ファイル上限（バイト数または `'20mb'`） | `50mb`（`52428800` バイト） |
-| `maxFiles`     | 1 リクエストあたりのファイル数上限          | `10`                        |
-| `maxFields`    | テキスト＋ファイルフィールド合計上限        | `100`                       |
+| 子プロパティ | 何をするか | 既定 |
+| --- | --- | --- |
+| `maxFileSize` | 単一ファイルのサイズ上限（バイト数または `'20mb'`） | `50mb`（`52428800` バイト） |
+| `maxFiles` | 一回のリクエストで許すファイル数の上限 | `10` |
+| `maxFields` | テキストフィールド + ファイルフィールドの合計個数の上限 | `100` |
 
 ```typescript
+import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
-  // [!code focus:8]
-  body: {
+  body: { // [!code focus:8]
     payload: { maxSize: '1mb' },
     formData: {
-      maxFileSize: '20mb', // [!code highlight]
+      maxFileSize: '20mb',
       maxFiles: 5,
       maxFields: 50,
     },
@@ -325,24 +431,26 @@ const app = new WebApp({
 });
 ```
 
+アバターの API がフィールドに `maxSize('2mb')` を書き、アプリ側の `maxFileSize` がまだ 50mb なら、より厳しい 2mb が正です。逆に、フィールドが 20mb を許し、アプリ側が 10mb しか出さないと、10mb を超えると **413** です。
+
 ## envelope
 
-**成功と失敗を同じ JSON 外殻**にし、外側 HTTP を **200** 固定（実ステータスは body 内）するなら `new WebApp` で `envelope`。ルートでは従来どおり `send` / `throw`、書き出し前にラップ。
+チームが**成功と失敗で同じ JSON の外側**を使い、外側の HTTP を **200** に固定する（本当のステータスコードは body に書く）なら、`new WebApp` に `envelope` を設定します。ルートでは普段どおり `send` / `throw` し、フレームワークがクライアントに応答を渡す前に外側を付けます。自分で `mount` にもう一層入れる必要はありません。
 
-| サブプロパティ | 必須 | 役割                                                                             |
-| -------------- | ---- | -------------------------------------------------------------------------------- |
-| `content`      | 必須 | ラップ構造の宣言ツリー：組み込みスロット／`envelope.slot` で最終 JSON 形状を組む |
-| `description`  | 任意 | OpenAPI に書く説明文                                                             |
+| 子プロパティ | 必須 | 何をするか |
+| --- | --- | --- |
+| `content` | はい | 外側の形。組み込みスロットか `envelope.slot` で最終的な JSON を組み立てる |
+| `description` | いいえ | OpenAPI に書く説明文 |
 
-`content` の葉は組み込みスロットか `envelope.slot` のみ、通常オブジェクトのネストも可。直接 `rule.string()` を入れない——実行時の値の出所がない。
+`content` の葉は組み込みスロットか `envelope.slot` だけで、普通のオブジェクトを入れ子にすることもできます。`rule.string()` を直接入れないでください。その書き方には実行時の値の出どころがありません。
 
-| 組み込みスロット      | 実行時の意味                                                |
-| --------------------- | ----------------------------------------------------------- |
-| `envelope.success`    | 元ステータスが `< 400` か                                   |
-| `envelope.payload`    | ラップ前のレスポンス body                                   |
-| `envelope.statusCode` | ラップ前の HTTP ステータス（書き出し後の外側は 200 のまま） |
+| 組み込みスロット | 実行時は何か |
+| --- | --- |
+| `envelope.success` | 元のステータスコードが 400 未満か |
+| `envelope.payload` | 包む前の応答 body |
+| `envelope.statusCode` | 包む前の HTTP ステータスコード（書き出したあとも外側は 200） |
 
-フィールド名を `data`、`result`、`payload` のどれにするかは任意——組み込みスロットをどのキーに載せるかで決まる。よく [formatError](/ja/web/errors) と併用。特定ステータスだけ素の応答は `response({ skipEnvelope: true })`。完全ルール（カスタム slot、リダイレクト／204／SSE 等の自動スキップ）は [レスポンスのエンベロープ](/ja/web/envelope)。
+フィールド名を `data`、`result`、`payload` のどれにするかはあなたが決めます。組み込みスロットをどのキーに載せるかだけです。よく [formatError](/ja/web/errors) と一緒に使います。個別の状態をそのまま書き出したいときは `response({ skipEnvelope: true })` を使います。独自スロット、どの応答が包まれないかは [レスポンスのエンベロープ](/ja/web/envelope) を見てください。
 
 ```typescript
 import { rule } from '@aomex/common';
@@ -351,17 +459,16 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
-  // [!code focus:9]
-  envelope: {
+  envelope: { // [!code focus:9]
     content: {
       success: envelope.success,
       statusCode: envelope.statusCode,
       data: envelope.payload,
     },
     description:
-      '統一業務外殻：success は成否、statusCode はアプリ層ステータス、data はペイロード',
+      '共通の業務用の外側: success が成否、statusCode がアプリ層のステータス、data がペイロード',
   },
   mount: [
     formatError({
@@ -378,85 +485,95 @@ const app = new WebApp({
 });
 ```
 
-`envelope` を設定すると、フレームワークがグローバルミドルウェアの最外層にラップ処理を自動挿入する（OpenAPI 生成も 200 外殻に揃う）。自分で mount を二重に書く必要はない。
+設定したあと `/hello` にアクセスすると、HTTP はまだ 200 で、body は次のような形です。
+
+```json
+{ "success": true, "statusCode": 200, "data": { "ok": true } }
+```
+
+`envelope` だけ設定して `formatError` を設定しないと、失敗の応答も外側に入りますが、`data` にはよくプレーンテキストが入り、期待する `{ code, message }` にはなりません。クライアントがまだ HTTP ステータスコードだけを見ていると、業務上の失敗も成功とみなします。
 
 ## listen、http、https
 
-`listen` が HTTP をポートにバインドする。呼ばないとプロセス内に App だけ残り外部から届かない。`app.listen(port)` は `app.http({}).listen(port)` と同等で平文 HTTP。
+`listen` が初めてサービスをポートに結びます。呼ばないと、外からは届きません。`app.listen(3000)` は平文の HTTP で、先に `app.http({})` してから `listen` するのと同じです。
 
-`http(options)` / `https(options)` は Node の `http.Server` / `https.Server` を作る（まだ listen しない）。`options` は Node ネイティブと同じ。フレームワークが独自の `IncomingMessage` / `ServerResponse` を注入する——この 2 つは上書きしない。
+`http(options)` / `https(options)` は、まだ待ち受けを始めていない Node のサービスオブジェクトを作ります。`options` は Node のドキュメントと同じで、たとえばキープアライブのタイムアウトです。フレームワークが自分のリクエスト / レスポンスの型を埋めるので、これら二項目は変えないでください。変えるべきでもありません。
 
-よく触る項目：
+| メソッド | よく変えるもの | 何をするか |
+| --- | --- | --- |
+| `http` | `keepAliveTimeout`、`headersTimeout` など | 接続のキープアライブ、リクエストヘッダを待つタイムアウト。単位はミリ秒。意味は [Node HTTP](https://nodejs.org/api/http.html) と同じ |
+| `https` | `key`、`cert`（または `pfx` など） | TLS の秘密鍵と証明書。欠けると HTTPS は上がらない |
 
-| メソッド | よく変えるオプション             | 役割                                                            |
-| -------- | -------------------------------- | --------------------------------------------------------------- |
-| `http`   | `keepAliveTimeout` 等            | キープアライブ、タイムアウト（ミリ秒、Node ドキュメントと同義） |
-| `https`  | `key`、`cert`（または `pfx` 等） | TLS 秘密鍵と証明書；欠けると HTTPS は起動しない                 |
+手元の開発では `app.listen(3000)` で足ります。前に Nginx のキープアライブがあるときは、Node のキープアライブをリバースプロキシより少し大きくするのがよくあります。
 
 ```typescript
 app.http({ keepAliveTimeout: 65_000 }).listen(3000);
 ```
 
-同一プロセスで WebSocket を掛ける、または `Server` オプションを自分で制御するときは、先に `app.http({})` で server を取り、そのあと `listen`（[WebSocket アプリ入口](/ja/websocket/)）。
+同じプロセスに WebSocket を載せる、または Server を自分で持ってから `listen` するときは、先に `app.http({})` します。[WebSocket アプリのエントリ](/ja/websocket/) を見てください。
+
+本番でよくあるのは、Nginx / Caddy が TLS を終え、Node の HTTP へリバースプロキシすることです。このときは必ず [proxyIP](#proxyip) を `specify` にしてください。Node が直接外に HTTPS を出すときだけ、エントリで証明書を読みます。
 
 ```typescript
 import fs from 'node:fs';
 import path from 'node:path';
 
 app
-  .https({
-    key: fs.readFileSync(path.resolve('ca', 'cert.key')), // [!code highlight]
+  .https({ // [!code focus:4]
+    key: fs.readFileSync(path.resolve('ca', 'cert.key')),
     cert: fs.readFileSync(path.resolve('ca', 'cert.pem')),
   })
   .listen(443);
 ```
 
-本番では Nginx / Caddy が TLS を終端し Node HTTP にリバースプロキシすることが多い——`proxyIP` も合わせる。
+証明書のパスや権限が違うと、最初のリクエストまで待たず、プロセスの起動時にエラーになります。
 
-`http()` / `https()` を複数回呼ぶと複数 Server が作られ、同一のシグナルシャットダウンを共有する。最後の Server を閉じたときに登録済み services / lifecycle が破棄される。マルチプロセス拡張は `pm2-runtime` / `clusterListen` / replicas の**三択**、[マルチプロセスとスケール](/ja/advanced/cluster)。
+`http()` / `https()` を何度も呼んで複数のポートを持てます。それらは同じ信号によるシャットダウンを共有します。マルチプロセスの拡張をここと重ねて使わないでください。[マルチプロセスとスケール](/ja/advanced/cluster) を見てください。
 
-## app.on('error')
+## app.on('error') {#apponerror}
 
-action／ミドルウェアで捕まえられない例外は、フレームワークが `emit('error', err, ctx)` し、**既定**で `expose` に応じて `logger.error` するかどうかを決める（`expose: true` の公開 4xx は汚いログを出さない）。日常の観測は渡した [logger](/ja/core/logger) とその出口（コンソール、ファイル、SentryTransport など）で足りる——報告のためだけに再度 `error` を購読する**必要はない**。
+API やミドルウェアで受け止めなかったエラーは、フレームワークが `error` イベントを出します。既定では、詳細をクライアントに見せるべきでないエラー（よくあるのは、公開してよいと印していない 5xx）は、あなたが渡した [logger](/ja/core/logger) に出ます。普段はコンソールかファイルを見ればよく、報告のために `error` をもう一度聞く必要は**ありません**。
 
-コールバックの 2 引数：
+コールバックは二つの引数です。
 
-| 引数  | 意味                                                            |
-| ----- | --------------------------------------------------------------- |
-| `err` | 未処理の `HttpError`（`statusCode`、`expose`、`code` 等を含む） |
-| `ctx` | 現在のリクエストコンテキスト（path、headers などを取得できる）  |
+| 引数 | 意味 |
+| --- | --- |
+| `err` | 今回受け止めなかったエラー。`statusCode`、`message`、`code` などを持つ |
+| `ctx` | いまのリクエスト。パス、リクエストヘッダなどを取れる |
 
-いつ購読するか：ログとは**無関係**なサイド効果（パス別のメトリクス、サーキットブレーカーのカウントなど）が必要なとき。大半の入口では書かなくてよい；本当に聴くときもコールバック内で「エラーログ」を手書きせず、レスポンス body も変えない。
+**ログとは関係ない**横の処理をするときだけ聞きます。たとえばパスごとのカウント。ほとんどのエントリは書かなくて構いません。本当に聞くときは、コールバックの中でエラーログをもう一式手書きしないでください。応答ボディも変えないでください。
+
+```typescript
+app.on('error', (err, ctx) => {
+  metrics.increment('http_error', {
+    path: ctx.request.pathname,
+    status: String(err.statusCode),
+  });
+});
+```
+
+`metrics.increment` は自分のカウント関数に置き換えてください。
 
 ::: warning
-**ここでレスポンス body を変えない**——タイミングが遅く、既に書き出した応答と衝突しやすい。サイト全体の統一 JSON エラー形状は [formatError](/ja/web/errors)；成功失敗とも同じ外殻・外側 200 固定は [レスポンスのエンベロープ](/ja/web/envelope)。
+`app.on('error')` の中で応答ボディを変えないでください。この時点では、応答はすでに書き始めていることが多いです。サイト全体で揃えた JSON のエラーの形は [formatError](/ja/web/errors) です。成功も失敗も同じ外側、外側を 200 に固定するときは [レスポンスのエンベロープ](/ja/web/envelope) です。
 :::
 
 ## app.on('exit')
 
-シャットダウン完了後、フレームワークは `emit('exit', code)` するが、代わりに `process.exit` は**しない**。イベントループが空になれば（接続、タイマー、`onDestroy` / `registerLifecycle` が片付いたあと）プロセスは**自分で終了する**——それが正常な経路。
+シャットダウンが終わると、フレームワークは `exit` イベントを出します。引数は `code` です。きれいに終われば `0`、シャットダウンのフックやサービスの解放が失敗すれば `1` です。フレームワークは代わりに `process.exit` を呼びません。接続、タイマー、サービスの解放がすべて収まり、イベントループが空になれば、プロセスは自分で終わります。
 
-それでもリスナーを書いた場合は、「終了コードどおりにプロセスを強制終了する」と明確に決めた少数の場面に限る。コールバックに業務クリーンアップを積まない——クリーンアップは Service の `onDestroy` / `registerLifecycle` に置く。
+それでも聞くなら、「終了コードどおりにプロセスを終わらせる」ことがはっきりしている少数の場面だけです。コールバックに業務の後始末を詰め込まないでください。後始末は Service の解放処理に置きます。
 
 ```typescript
 app.on('exit', (code) => {
-  // code：正常終了は 0；onShutdown またはサービス破棄失敗は 1
   process.exit(code);
 });
 ```
 
-[clusterListen](/ja/advanced/cluster#clusterlisten) を使うときの各 worker の終了規約はそのページを参照。
+[clusterListen](/ja/advanced/cluster#clusterlisten) を使っているときの、各ワーカープロセスの終わり方はそのページを見てください。
 
 ::: warning
-**できるだけ** `exit` を聴いてから `process.exit` で強引に締めない。Ctrl+C / `SIGTERM` のあとプロセスがハングするなら、まだ正常終了していないロジックやハンドルがある（閉じ忘れた DB / Redis、消していない `setInterval`、サービスの `onDestroy` が終わっていないなど）。先にライフサイクルを調べ、`process.exit` で覆い隠さない。
+できるだけ、`exit` を聞いてから `process.exit` で強制的に締めないでください。Ctrl+C や `SIGTERM` のあとプロセスが残るなら、まだ終わっていない処理やハンドルがあります（閉じ忘れたデータベース / Redis、消していない `setInterval` など）。先にこれらの解放手順を調べてください。
 :::
 
-## 次のステップ
-
-- [HTTP ルート](/ja/web/router)：ファイル単位の URL と HTTP 動詞；action で `send` / `throw` / `redirect`
-- [レスポンスの制約](/ja/web/response)：ステータスと body 形状を宣言し型と OpenAPI を狭める
-- [query](/ja/web/query) / [params](/ja/web/params) / [body](/ja/web/body)：入力検証の三つ
-- [サーバープッシュ SSE](/ja/web/sse)：`ctx.sse` / stream / 再接続
-- [エラー形式](/ja/web/errors)：`ctx.throw` 後の JSON エラー体
-- [レスポンスのエンベロープ](/ja/web/envelope)：統一 JSON 外殻、外側 HTTP 200
-- [マルチプロセスとスケール](/ja/advanced/cluster)：`pm2-runtime` / `clusterListen` / replicas の三択
+API をファイルに分け、GET / POST をどう登録するかは、続けて [API ルート](/ja/web/router) を見てください。

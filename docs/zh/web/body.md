@@ -4,19 +4,28 @@ outline: deep
 
 # 请求实体
 
-给 POST / PUT / PATCH，以及带请求体的 [HTTP QUERY](/zh/web/router#http-方法) 写清 JSON 或表单正文：在 mount 里挂 body()，用验证器描述字段。过关后 ctx.body 类型收窄；字段形状不对 **422**，包太大 **413**（在 [Web 应用入口](/zh/web/) 调 body.payload / body.formData）。上传解析失败时，formidable 给出的客户端状态码（常见 400 / 413）会原样透传，与字段校验的 422 分开。QUERY 缺少 `Content-Type` 也会 **400**（RFC 10008）。
+POST / PUT / PATCH 提交的那段内容，常见是 JSON 或表单，叫请求实体（也叫 body、请求体）。带请求体的 [HTTP QUERY](/zh/web/router#http-方法) 也走同一套。
+
+在路由 mount 里挂 `body()`，用 [验证器](/zh/validators/) 描述字段。通过之后，`ctx.body` 的类型会收窄。字段形状不对返回 **422**；整包太大返回 **413**（上限在 [Web 应用入口](/zh/web/#body) 的 `body.payload` / `body.formData` 里改，默认 JSON 上限是 `'2mb'`）。上传解析失败时，状态码常见是 **400** 或 **413**，和字段校验的 422 分开。QUERY 请求缺少 `Content-Type` 也会 **400**。
+
+服务还没起来时，先看 [Web 应用入口](/zh/web/) 和 [接口路由](/zh/web/router)。`body()` 从 `@aomex/web` 导入，`rule` 从 `@aomex/common` 导入。上传文件见 [文件上传](/zh/web/attach)；本页先做 JSON。不必为解析 JSON 再装 `body-parser` 一类的包。不要自己去读原始请求流再 `JSON.parse`——容易和已经解析好的内容冲突，体积上限也不统一。
+
+常见 Content-Type：`application/json`、`application/x-www-form-urlencoded`、`text/*`。字段里出现 `rule.file()` 时，按 `multipart/form-data` 解析。
+
+## 用 JSON 创建用户
+
+新建 `src/routers/user.router.ts`：
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { body, Router } from '@aomex/web';
 
 export const router = new Router();
 
-router.post('/users', {
-  // [!code focus:13]
+router.post('/users', { // [!code focus:12]
   mount: [
     body({
-      // [!code highlight]
       username: rule.string().length({ min: 2, max: 32 }),
       age: rule.int().min(0).max(150).optional(),
     }),
@@ -28,38 +37,61 @@ router.post('/users', {
 });
 ```
 
-常见 Content-Type：application/json、application/x-www-form-urlencoded、text/\*；出现 `rule.file()` 时按 multipart/form-data 解析。
+`username` 必填，长度 2 到 32。`age` 可省略；若传了，必须是 0 到 150 的整数。通过之后，`ctx.body.username` 是 string，`age` 是 `number | undefined`。
 
-`body({ username: rule.string(), age: rule.int().optional() })` 之后，ctx.body.username 是 string，age 是 number | undefined。`body(createPostSchema.partial())` 用于 PATCH 时，各字段变为可选，但共用同一套规则。根级 `body(rule.array(...))` 或 `body(rule.oneOf([...]))` 时，ctx.body 是整个数组或联合类型。没挂 body() 时不要用 ctx.body 当初审过的输入。
+启动后：
 
-别自己读 req 流做 JSON.parse——容易和框架已解析的 ctx.body 冲突，配额也不统一。
+```bash
+curl -X POST http://localhost:3000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"ada","age":20}'
 
-## 应用级 JSON 上限
+curl -X POST http://localhost:3000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"a"}'
+```
 
-`WebApp.body.payload.maxSize` 限制**整站** JSON / 文本体的体积；超大包在进 body() 校验前就被拒，返回 **413**。开放 API、公网 webhook 防拖垮内存时在这里设上限，路由级 schema 管不住「根本解析不完」的情况。
+第一条 HTTP 状态 **201**，body 类似 `{ "username": "ada", "age": 20 }`。第二条 `username` 太短，**422**。
 
-开放 API / webhook 防大包：
+没挂 body() 时，不要把 `ctx.body` 当成已经检查过的输入。客户端忘了带 `Content-Type: application/json` 时，框架可能解析不到 JSON 字段，必填项会 422，或看起来像空对象。
+
+JSON 整包超过应用级 `payload.maxSize` 时，还没轮到字段校验就会 **413**。字段规则管的是「形状对不对」，管不住「包大到解析不完」。
+
+## 把整站 JSON 上限收到 1mb
+
+开放给公网的接口、webhook，若担心超大 JSON 占满内存，在 `src/web.ts` 收紧整站上限：
 
 ```typescript
+// src/web.ts
+import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
-new WebApp({
+export const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'zh-CN' },
   proxyIP: { mode: 'detect' },
-  // [!code focus:3]
-  body: {
-    payload: { maxSize: '1mb' }, // [!code highlight]
+  body: { // [!code focus:3]
+    payload: { maxSize: '1mb' },
   },
   mount: [routers('./src/routers')],
 });
 ```
 
-## 整段数组体
+超过 1mb 的 JSON 会 **413**。各子属性的默认值和 formData 上限，见 [Web 应用入口 · body](/zh/web/#body)。可以先准备一个超过 1mb 的 `too-big.json`，再：
 
-有的客户端把**根级 JSON 直接建成数组**（批量 ID、事件列表），而不是 `{ items: [...] }`。在 `body()` 里传 `rule.array(...)` 或整段 schema，过关后 `ctx.body` 就是数组类型。
+```bash
+curl -i -X POST http://localhost:3000/users \
+  -H 'Content-Type: application/json' \
+  -d @./too-big.json
+```
 
-批量 ID、webhook 数组体：
+应看到 **413**。合法的短 JSON 仍按上一节的字段规则走。
+
+## 根级直接提交数组
+
+有的客户端把 JSON 根建成数组（一批 id、事件列表），而不是 `{ items: [...] }`。在 `body()` 里传入 `rule.array(...)`，通过后 `ctx.body` 就是数组。
+
+把下面这条追加到 `src/routers/user.router.ts`：
 
 ```typescript
 router.post('/batch-delete', {
@@ -70,16 +102,34 @@ router.post('/batch-delete', {
 });
 ```
 
-## oneOf 互斥形状
+```bash
+curl -X POST http://localhost:3000/batch-delete \
+  -H 'Content-Type: application/json' \
+  -d '[1,2,3]'
 
-同一 URL 可能收到多种「按 `type` 分支」的 JSON，但任意时刻只能匹配其中一种。`rule.oneOf([...])` 让校验器依次尝试，恰好一种过线才算合法；两种都能过或都不达标会 **422**。
+curl -i -X POST http://localhost:3000/batch-delete \
+  -H 'Content-Type: application/json' \
+  -d '{"ids":[1,2,3]}'
+```
+
+第一条应看到 `{ "deleted": 3 }`。第二条根是对象而不是数组，**422**。
+
+## 同一地址只接受一种形状
+
+同一 URL 可能收到按 `type` 分支的 JSON，但一次只能是其中一种。`rule.oneOf([...])` 会要求**恰好一种**能通过；两种都能过、或一种都不过，都是 **422**。oneOf 的细节见 [rule.oneOf](/zh/validators/rules/one-of)。
+
+新建 `src/routers/event.router.ts`：
 
 ```typescript
-// [!code focus:14]
+// src/routers/event.router.ts
+import { rule } from '@aomex/common';
+import { body, Router } from '@aomex/web';
+
+export const router = new Router();
+
 router.post('/events', {
-  mount: [
+  mount: [ // [!code focus:8]
     body(
-      // [!code highlight]
       rule.oneOf([
         rule.object({ type: rule.literal('a'), a: rule.int() }),
         rule.object({ type: rule.literal('b'), b: rule.string() }),
@@ -87,14 +137,26 @@ router.post('/events', {
     ),
   ],
   action: async (ctx) => {
-    ctx.send({ ok: true });
+    ctx.send({ ok: true, body: ctx.body });
   },
 });
 ```
 
-## 创建与 PATCH
+```bash
+curl -X POST http://localhost:3000/events \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"a","a":1}'
 
-创建用完整 schema，局部更新用同一 schema 的 `.partial()`：PATCH 里各字段变为可选，规则仍和 POST 共用一套。抽到 `src/schemas/*.schema.ts` 后，路由只引用一份定义，改字段不必两处对齐。
+curl -i -X POST http://localhost:3000/events \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"a","b":"x"}'
+```
+
+第一条应 200。第二条对不上任何一种形状，**422**。
+
+## 创建用完整字段，PATCH 用可选版
+
+创建时字段往往都要填；局部更新时客户端只传要改的键。把字段收到 `src/schemas/post.schema.ts`，POST 用完整 schema，PATCH 用 `.partial()`：各字段变为可选，规则仍共用一套。
 
 ```typescript
 // src/schemas/post.schema.ts
@@ -107,62 +169,95 @@ export const createPostSchema = schema({
 ```
 
 ```typescript
-import { body } from '@aomex/web';
+// src/routers/post.router.ts
+import { body, Router } from '@aomex/web';
 import { createPostSchema } from '@/schemas/post.schema';
 
-// [!code focus:6]
-router.post('/posts', {
-  mount: [body(createPostSchema)], // [!code highlight]
+export const router = new Router();
+
+router.post('/posts', { // [!code focus:13]
+  mount: [body(createPostSchema)],
   action: async (ctx) => {
-    ctx.send(201, await createPost(ctx.body));
+    ctx.send(201, ctx.body);
   },
 });
 
 router.patch('/posts/:id', {
-  mount: [body(createPostSchema.partial())], // [!code highlight]
+  mount: [body(createPostSchema.partial())],
   action: async (ctx) => {
-    ctx.send(await patchPost(ctx.params.id, ctx.body));
+    ctx.send({ id: ctx.request.params['id'], patch: ctx.body });
   },
 });
 ```
 
+真正改库时，路径里的 id 应再挂 [params()](/zh/web/params)。上面为了先跑通，暂时从 `ctx.request.params` 读字符串。
+
+```bash
+curl -X POST http://localhost:3000/posts \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"hello","content":"world"}'
+
+curl -X PATCH http://localhost:3000/posts/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"new"}'
+
+curl -i -X POST http://localhost:3000/posts \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"hello"}'
+```
+
+前两条应分别 201 和 200。第三条缺 `content`，POST 应 **422**。
+
 ::: warning
-partial() 下空对象 {} 也能过校验——若必须「至少改一个字段」，在 action 里再判。客户端忘传 Content-Type 时，空 body 可能按 {} 处理，全 optional 时会静默「没改任何东西」。
+`partial()` 之后，空对象 `{}` 也能通过校验。若业务要求「至少改一个字段」，在 action 里再判断。客户端忘传 Content-Type 时，空 body 可能被当成 `{}`；字段又全是可选时，会看起来像「什么都没改」却返回成功。
 :::
 
-## 带文件
+## 请求里带文件
 
-头像、附件走 `rule.file()`，细节见 [文件上传](/zh/web/attach)：
+头像、附件在 body() 里把字段标成 `rule.file()`。通过后从 `ctx.body` 拿到临时文件信息。完整步骤、体积和类型限制见 [文件上传](/zh/web/attach)。
+
+新建 `src/routers/avatar.router.ts`：
 
 ```typescript
+// src/routers/avatar.router.ts
+import { rule } from '@aomex/common';
+import { body, Router } from '@aomex/web';
+
+export const router = new Router();
+
 router.post('/avatar', {
-  // [!code focus:12]
-  mount: [
+  mount: [ // [!code focus:6]
     body({
       name: rule.string(),
-      avatar: rule.file().maxSize('2mb').mimeTypes('image/*'), // [!code highlight]
+      avatar: rule.file().maxSize('2mb').mimeTypes('image/*'),
     }),
   ],
   action: async (ctx) => {
-    const { avatar } = ctx.body;
-    await saveAvatar(avatar);
-    ctx.send({ ok: true });
+    const { name, avatar } = ctx.body;
+    ctx.send({ name, size: avatar.size });
   },
 });
 ```
 
-| 写法                                                     | 结果                              |
-| -------------------------------------------------------- | --------------------------------- |
-| `{ avatar: rule.file() }`                                | 单个文件，字段名 = 表单 name      |
-| `{ photos: rule.array(rule.file()).length({ max: 5 }) }` | 同名字段多 part，最多 5 个        |
-| 嵌套对象里包 `rule.file()`                               | 一般对不上 multipart 的平铺字段名 |
+```bash
+curl -i -X POST http://localhost:3000/avatar \
+  -F 'name=Ada' \
+  -F 'avatar=@./logo.png'
 
-字段级 maxSize 与应用 formData **取更严**，413 时两层配置都要查。
+curl -i -X POST http://localhost:3000/avatar \
+  -F 'name=Ada'
+```
 
-大段过滤条件若改成 POST + body()，文档和缓存策略要说清楚，别还按 GET 语义对外承诺。
+第一条应 200，JSON 里有 `name` 和 `size`。第二条漏传 `avatar`，**422**。
 
-## 下一步
+| 写法 | 结果 |
+| --- | --- |
+| `{ avatar: rule.file() }` | 单个文件，字段名等于表单里的 name |
+| `{ photos: rule.array(rule.file()).length({ max: 5 }) }` | 同名字段多个文件，最多 5 个 |
+| 嵌套对象里再包 `rule.file()` | 通常对不上 multipart 的平铺字段名，不要这样写 |
 
-- [文件上传](/zh/web/attach)
-- [约束响应](/zh/web/response)
-- [Web 应用入口](/zh/web/)：body 全站配额
+字段上的 `maxSize` 与应用级 `formData.maxFileSize` **取更严**的一方。出现 413 时两层都要查。
+
+若把很长的过滤条件改成 POST + body()，文档和缓存策略要写清楚，不要再按 GET 对外承诺。
+
+校验失败文案的语言跟 [WebApp.language](/zh/web/#language) 走。成功响应的形状若要写进 OpenAPI，再挂 [response()](/zh/web/response)。

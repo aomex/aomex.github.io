@@ -4,31 +4,48 @@ outline: deep
 
 # rule.ip()
 
-校驗 **IP 字面量**：白名單裡的 clientIp、VPN 對端、解析器地址（v4 / v6 在工廠選）。
+白名單裡的客戶端地址、VPN 對端、解析器地址，要的是 IP **字面量**，不是主機名。`rule.ip()` 在工廠裡選版本：`'v4'`、`'v6'`，或同時允許兩種。過關後型別是 `string`。本規則不解析 `example.com` 這種名字。
 
-通用鏈見 [通用鏈式](../chain)，下文只寫**本規則專屬**方法。
+格式不對或版本對不上時，掛到 [請求實體](/zh-TW/web/body) 後通常 **422**。可選 / 預設值見 [通用鏈式](../chain)。CIDR 網段判斷放到 action，用專門的庫。
+
+把這段貼進 `src/schemas/allowlist.schema.ts`：
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const allowlistSchema = schema({
-  peer: rule.ip('v4').required(), // [!code highlight]
+export const allowlistBody = schema({
+  peer: rule.ip('v4'),
 });
-// '203.0.113.10' → 通过；'2001:db8::1' 在只 v4 时 → 失败
 ```
 
-- 通過後推斷為 string。
-- **版本只在工廠** rule.ip('v4' | 'v6' | [...])，沒有 .v6() 鏈式。
+- `{ peer: '203.0.113.10' }` → 通過
+- `{ peer: '2001:db8::1' }`（你限定了 v4）或 `'example.com'` → 422
 
-### match(pattern: RegExp)
+## 工廠引數：版本
 
-**什麼時候用：** 在 IP 合法後再擋一段明顯非公網段（複雜 CIDR 建議用專門庫在 action 裡做）。
+版本只在工廠裡選，沒有 `.v6()` 這種鏈式方法。
+
+```typescript
+import { rule } from '@aomex/common';
+
+rule.ip('v4');
+rule.ip('v6');
+rule.ip(['v4', 'v6']);
+```
+
+同時允許兩種時，v4 和 v6 字面量都能過。
+
+## match(pattern: RegExp)
+
+IP 已經合法之後，再疊一層正則。只放行某一段明顯的內網字首（例如以 `10.` 開頭）時可以用；完整 CIDR 請放到 action。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.ip('v4').match(/^10\./);
-// '10.0.0.1' → 通过；'203.0.113.1' → 失败
 ```
 
-通用鏈見 [通用鏈式](../chain)；[string](./string)、[url](./url)、[hash](./hash)。
+- `'10.0.0.1'` → 通過
+- `'203.0.113.1'` → IP 合法，但 match 失敗 → 422
+
+相近：[string](./string)、[url](./url)。

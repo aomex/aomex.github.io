@@ -2,19 +2,33 @@
 outline: deep
 ---
 
-# ワンタイムコード挑戦
+# ワンタイム確認コードチャレンジ
 
-登録、パスワード再設定、電話番号の変更などでは SMS / メールの確認コードが必要です：挑戦を登録し、平文コードを発行して送信し、最後に検証して消費します。`@aomex/otp-challenge` が管轄するのは**挑戦の状態**（キャッシュ上の登録、冷却、失敗回数、HMAC）だけで、**送信はしません**——メール / SMS は自分でつなぎます。
+登録、パスワード再設定、電話番号の変更では、たいてい SMS かメールで確認コードを送ります。先にサーバーでこのチャレンジを登録し、確認コードを生成して送り、最後にユーザーに入力してもらって照合します。照合が成功したら、この確認コードはもう使えません。
+
+`@aomex/otp-challenge` はチャレンジの状態だけを扱います。登録、冷却、誤入力回数、それにキャッシュに保存する検証材料です。送信は担当しません。メールと SMS のチャネルは自分で繋ぎます。データは共有の [`Caching`](/ja/core/cache) に置きます。キャッシュに確認コードの平文は置かず、サーバーの鍵で計算した検証値だけを置きます。平文の確認コードは発行に成功したとき一度だけ返り、送信に使います。
+
+組み合わせの根にまだ `cache` が無いときは、先に [キャッシュ](/ja/core/cache) に沿って作ります。本番では Redis をよく使い、複数マシンで冷却と「確認コードは 1 回だけ使える」を共有します。サーバー側の鍵を用意します。以下では **pepper** と呼びます。環境変数に置きます。例えば `.env` の `OTP_PEPPER`。リポジトリに書かず、`123456` のような推測しやすい値も使いません。クライアント IP は `ctx.request.ip` から来るので、先に [proxyIP](/ja/web/#proxyip) を設定します。時間は `'10 minutes'`、`'90s'`、またはミリ秒数で書けます。[キャッシュ：時間 DurationInput](/ja/core/cache#時間-durationinput) を見てください。HTTP サービスがまだ起動していないときは、先に [Web アプリの入口](/ja/web/) を見てください。
+
+## パッケージを入れる
+
+プロジェクトのルートで実行します：
 
 ```bash
 pnpm add @aomex/otp-challenge
 ```
 
-共有の [`Caching`](/ja/core/cache)（本番では Redis が多い）と、サーバー側の **pepper**（HMAC 秘密）が必要です。キャッシュにはハッシュだけを置き、平文コードは `issue` 成功時に一度だけ返ります。
+キャッシュのパッケージがまだ無ければ：
 
-## コンポジションルートで 1 インスタンス
+```bash
+pnpm add @aomex/cache
+```
 
-サービス層（または `src/services`）で 1 回作り、サイト全体で使い回します。まず動かす最小構成は **`store` + `pepper`** だけで足ります。残りは既定値あり——次の節で 1 項目ずつ設定します。
+## サービス層にインスタンスを 1 つ作る
+
+`src/services/otp.service.ts` で一度作り、サイト全体で共有します。最小設定は **`store` + `pepper`** だけで足ります。ほかのオプションには既定値があり、あとから項目ごとに変えます。
+
+`payload` には `action` フィールドが必須で、「登録」か「パスワード再設定」かを分けます。検証が成功したら、渡した `action` に合わせて絞り込んだ型が得られます。
 
 ```typescript
 // src/services/otp.service.ts
@@ -22,26 +36,27 @@ import { OtpChallenge } from '@aomex/otp-challenge';
 import { cache } from '@/services/cache.service';
 
 type OtpPayload =
-  { action: 'register' } | { action: 'reset-password'; userId: number };
+  | { action: 'register' }
+  | { action: 'reset-password'; userId: number };
 
-// [!code focus:4]
-export const otp = new OtpChallenge<OtpPayload>({
+export const otp = new OtpChallenge<OtpPayload>({ // [!code focus:4]
   store: cache,
   pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-`payload` は `action` でシナリオを分けます。`verify` では渡す `expected.action` で型を狭めます。
+ローカルで起動する前に、プロセスが `OTP_PEPPER` を読めることを確認します。スキャフォールドはよく `--env-file-if-exists=.env` を使います。Node を直接走らせるなら、先に今のシェルでこの変数を export します。pepper が空、または空白だけだと、インスタンス作成時に投げ、アプリは起動しません。
 
-## 3 段階：create → issue → verify
+既定：チャレンジは **10 分**生きる、同じメール / 電話番号への 2 回の発行は少なくとも **90 秒**空ける、1 回のチャレンジで誤入力は最大 **5** 回、確認コードは **6** 桁の数字。
 
-1. **`create`**：挑戦を登録（まだ使えるコードは無い、`status: 'pending'`）、`challengeId` を得る
-2. **`issue`**：その destination の冷却を取り、数字コードを生成してハッシュ保存；成功時のみ平文 `code` を返す（この瞬間だけ）
-3. **`verify`**：コードと `expected` を照合；成功すれば挑戦を消費（キー削除）
+## 3 段で通す：create → issue → verify
 
-登録用コードの送信：
+`create` はチャレンジを登録します。この時点ではまだ使える確認コードは無く、`challengeId` が得られます。`issue` はこの配信先の冷却を占有し、数字のコードを生成します。成功したときだけ平文の `code` を返します（この一度だけ取れます）。`verify` は確認コードと場面を照合します。成功するとこのチャレンジは消費され、二度は使えません。
+
+先に「登録用の確認コードを送る」を作ります。`src/routers/auth.router.ts` を新しく作ります。`sendMail` は自分の送信関数に置き換えてください：
 
 ```typescript
+// src/routers/auth.router.ts
 import { body, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { otp } from '@/services/otp.service';
@@ -56,29 +71,27 @@ router.post('/auth/register/send-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:18]
-    const { challengeId } = await otp.create({
-      destination: ctx.body.email,
+    const email = ctx.body.email.trim().toLowerCase();
+    const { challengeId } = await otp.create({ // [!code focus:16]
+      destination: email,
       ip: ctx.request.ip,
       payload: { action: 'register' },
     });
 
     const issued = await otp.issue(challengeId);
     if (!issued.ok) {
-      // cooling_down / challenge_not_found：クライアントには「後で再試行」に統一；残り時間は issued.cooldown
-      ctx.throw(429, {
-        code: 'OTP_COOLDOWN',
-        message: 'しばらくしてから再度お試しください',
-      });
+      // cooling_down / challenge_not_found：外にはまとめて「しばらくしてから再試行」
+      // カウントダウンには issued.cooldown（ミリ秒）を使う
+      return ctx.throw(429, { code: 'OTP_COOLDOWN', message: 'しばらくしてから再試行してください' });
     }
 
-    await sendMail(ctx.body.email, issued.code); // 平文コードをログに書かない
+    await sendMail(email, issued.code); // 平文の確認コードはログに書かない
     ctx.send({ challengeId, cooldown: issued.cooldown });
   },
 });
 ```
 
-検証：
+続けて「確認コードを提出する」：
 
 ```typescript
 router.post('/auth/register/verify-code', {
@@ -89,34 +102,99 @@ router.post('/auth/register/verify-code', {
     }),
   ],
   action: async (ctx) => {
-    // [!code focus:12]
-    const result = await otp.verify(ctx.body.challengeId, {
+    const result = await otp.verify(ctx.body.challengeId, { // [!code focus:16]
       code: ctx.body.code,
       expected: {
         action: 'register',
-        ip: ctx.request.ip, // create で IP を紐付けた場合、ここも同じであること
+        ip: ctx.request.ip, // 登録時に IP を結んだなら、ここも同じである必要がある
       },
     });
 
     if (!result.ok) {
-      // reason はログ / 分岐用；列挙対策のため reason をそのままクライアントに返さない
-      ctx.throw(400, { code: 'OTP_INVALID', message: '確認コードが無効です' });
+      // reason はログと分岐用。外には一件ずつ返さず、探られないようにする
+      return ctx.throw(400, { code: 'OTP_INVALID', message: '確認コードが無効です' });
     }
 
-    // result.payload.action は 'register' に狭まる
+    // このとき result.payload.action の型はすでに 'register'
     await registerUser(result.destination);
     ctx.send({ ok: true });
   },
 });
 ```
 
-ブラウザ IP が無い（キュー、CLI）場合は `create` で `ip: null`；そのとき `verify` の `expected` に **ip を付けない**——付けると `ip_mismatch` になります。
+`registerUser` は自分の登録処理に置き換えてください。ローカルでまだメールを繋いでいないときは、自分だけが見られる開発ログに確認コードを一時的に出してよいです。平文のコードをブラウザへ返さないでください。
 
-`verify` の第 2 引数：`code` はユーザー入力の平文（文字列）；`expected.action` は必須；`expected.destination` / `expected.ip` は任意——渡した場合は `create` 登録と一致すること（destination は同じ正規化）。destination を省略すれば照合をスキップし、成功時も `result.destination` は得られます。
+こう受け入れするのがおすすめです：
 
-## 送信しないときの見せかけ成功：touchCooldown
+1. `POST /auth/register/send-code` が成功したとき、JSON に `challengeId` と `cooldown`（既定ではだいたい `90000` ミリ秒）がある
+2. 90 秒以内に同じメールへもう一度送ると **429** になるはず
+3. 誤った確認コードを提出すると **400** になるはず
+4. 正しい確認コードを提出すると成功するはず。同じ `challengeId` をもう一度提出すると失敗するはず（すでに使った）
+5. 既定の 10 分を過ぎて提出しても失敗するはず
 
-リスクで「本日分は枯渇」やテストで実 SMS を飛ばさないときも、destination に冷却を書いて連打を防ぎます。**`touchCooldown`**：`issue` と同様 `setIfNotExists` で冷却を取りますが、**コードは発行せず**失敗回数も**消しません**。既に冷却中なら残り時間を維持し、連続呼び出しで延長しません。
+`issue` が失敗したとき：`reason` が `'cooling_down'` ならまだ冷却中。`'challenge_not_found'` ならチャレンジが存在しない、または期限切れ。どちらの失敗にも `cooldown` のミリ秒数が付き、フロントがカウントダウンしやすくなります。
+
+ブラウザ IP が無い場面（キュー、コマンドライン）では、`create` 時に明示的に `ip: null` を渡します。このとき `verify` の `expected` に `ip` を付けてはいけません。付けると失敗します。
+
+`verify` の第 2 引数：
+
+| フィールド | 必須 | 何をするか |
+| --- | --- | --- |
+| `code` | はい | ユーザーが入力した平文の確認コード。文字列を使う |
+| `expected.action` | はい | `create` 時の `payload.action` と一致する必要がある |
+| `expected.destination` | いいえ | 渡すときは登録した配信先と一致する必要がある（同じ正規化） |
+| `expected.ip` | いいえ | IP を登録したときは同じ値を渡す必要がある。渡し忘れても失敗する |
+
+`destination` を省略すると配信先の照合はしませんが、成功結果には `result.destination` が残ります。
+
+## view
+
+あるチャレンジを読み取り専用で見ます。発行も検証も消費もしません。戻り値に確認コードも、キャッシュ内の検証材料も含みません。チャレンジが存在しない、または期限切れのときは `null` を返します。
+
+```typescript
+router.get('/auth/otp/:challengeId', {
+  action: async (ctx) => {
+    const view = await otp.view(ctx.params.challengeId); // [!code highlight]
+    if (!view) {
+      return ctx.throw(404, 'チャレンジが存在しないか、期限切れです');
+    }
+    ctx.send({
+      status: view.status,
+      destination: view.destination,
+      action: view.payload.action,
+    });
+  },
+});
+```
+
+`status` が `'pending'` なら、すでに `create` しただけで、まだ成功した `issue` が無い。`'issued'` なら、使える確認コードをすでに発行した、という意味です。本番ではこの読み取り専用 API を匿名ユーザーに公開しないでください。`challengeId` で配信先を探られることがあります。調査のときはサーバーで直接 `view` を呼べばよく、公開ルートにする必要はありません。
+
+## isCoolingDown と cooldownRemaining
+
+ある配信先がまだ発行の冷却中か、残り何ミリ秒かを照会します。冷却中でないとき、残り時間は `0` です。
+
+```typescript
+const cooling = await otp.isCoolingDown(email);
+const remainMs = await otp.cooldownRemaining(email);
+ctx.send({ cooling, remainMs });
+```
+
+発行に成功した直後に照会すると、`cooling` は `true`、`remainMs` は `otp.cooldown` に近いはずです。
+
+## cooldown と ttl
+
+インスタンス上の `otp.cooldown`、`otp.ttl` は、解析後のミリ秒数です。`'90s'` を渡すと、ここで読めるのは `90000` です。偽の送信、フロントのカウントダウンは、この 2 つの数字を直接使えます。
+
+```typescript
+ctx.send({
+  cooldown: otp.cooldown,
+  ttl: otp.ttl,
+});
+```
+
+## touchCooldown
+
+確認コードは発行せず、この配信先に冷却だけを書きます。リスク判定が「今日はもう送れない」としたとき、またはテスト環境で本当の SMS を飛ばすときに使い、API の連打を避けます。すでに冷却中にもう一度呼んでも、冷却時間は延びず、今の残りミリ秒だけを返します。
 
 ```typescript
 if (skipSend) {
@@ -126,55 +204,49 @@ if (skipSend) {
 }
 ```
 
-冷却の確認：`isCoolingDown(destination)` / `cooldownRemaining(destination)`。インスタンスの `otp.cooldown` / `otp.ttl` は既定のミリ秒値で、見せかけ成功の応答を揃えるのに使えます。
+偽の成功経路で `issue` も `touchCooldown` もしないと、攻撃者は送信 API を止めずに打てます。`touchCooldown` は、すでにある誤入力回数を消しません。
 
-`view(challengeId)` は読み取り専用の挑戦ビュー（ハッシュ不含；無い／期限切れは `null`）——発行・検証・消費はしません。`delete(challengeId)` は挑戦と失敗回数を削除し、destination 冷却は**動かしません**。
+## delete
 
-## コンストラクタ引数：1 項目ずつ
-
-### store（必須）
-
-**役割：** 挑戦、失敗回数、destination 冷却はすべてこの共有 [`Caching`](/ja/core/cache) に載ります。マルチプロセス / 複数レプリカでは同じバックエンド（多くは Redis）が必須——そうでないと冷却と「1 コード 1 回」は 1 台だけで効きます。
-
-**書き方：** コンポジションルートで `new Caching(adapter)` し、`store` に渡す——Session / Abuse と**同じインスタンス**にし、別の memory を立てないこと。
+このチャレンジと、その誤入力カウントを消します。この配信先の冷却は解除しません。ユーザーが手続きを取り消したとき、またはこのチャレンジを無効にすると決めたときに呼びます。
 
 ```typescript
-import { Caching } from '@aomex/cache';
-import { CacheRedisAdapter } from '@aomex/cache-redis-adapter';
-import { OtpChallenge } from '@aomex/otp-challenge';
-
-const cache = new Caching(new CacheRedisAdapter({/* … */}));
-
-export const otp = new OtpChallenge({
-  store: cache, // [!code highlight]
-  pepper: process.env['OTP_PEPPER']!,
-});
+await otp.delete(challengeId);
+const view = await otp.view(challengeId);
+// view は null のはず。同じメールが直前にコードを発行していれば、まだ冷却中のことがある
 ```
 
-ローカル単体テストでは memory で可。本番で Redis に差し替えずクラスタ全体の冷却を期待すると、レート制限が壊れたように見えます。
+## store
 
-### pepper（必須）
-
-**役割：** サーバー側 HMAC 秘密。キャッシュに載るのはハッシュだけで平文ではありません。Redis が漏れても pepper が守られていれば、短いコードのオフライン総当たりは困難です。
-
-**書き方：** 環境変数やシークレット管理から注入（`process.env` はブラケット記法）。空文字・空白のみは構築時に例外。`issue` は**常に**現在の `pepper` で新ハッシュを書きます。
+チャレンジ、誤入力回数、発行の冷却は、この [`Caching`](/ja/core/cache) に置きます。組み合わせの根のあの `cache` を渡します。複数プロセスでは同じバックエンドを共有する必要があります。そうしないと A マシンで出したコードを B マシンでは検証できず、冷却も本機だけで効きます。
 
 ```typescript
 export const otp = new OtpChallenge({
   store: cache,
-  pepper: process.env['OTP_PEPPER']!, // [!code highlight]
+  pepper: process.env['OTP_PEPPER']!,
 });
 ```
 
-::: warning
-リポジトリに pepper を直書きしたり、推測しやすい弱い値にしないこと。ローテーション時は `previousPeppers` なしで唯一の鍵だけ差し替えないでください——移行期間中、既発行で未検証のコードはすべて失敗します。
-:::
+ローカルの単体テストは memory でよいです。本番でも memory のまま「クラスタ全体の冷却」として調べると、制限が壊れたと思い込みます。
 
-### previousPeppers
+## pepper
 
-**役割：** pepper ローテーション時の**移行用旧鍵リスト**。`verify` のみが「現在の pepper → 旧鍵」の順で試行；`issue` は現在鍵のみ。空・空白のみの項目は不可；現在 `pepper` と同じ項目は無視。比較は全鍵を試してから返すため、「何番目の鍵が当たったか」のタイミング差を抑えます。
+サーバー側の鍵です。キャッシュが漏れても pepper が漏れていなければ、攻撃者は短い確認コードをオフラインで総当たりしにくいです。環境変数や鍵管理から注入します。`issue` はいつも今のこの pepper で新しい検証値を書きます。
 
-**いつ使う：** `OTP_PEPPER` を変更したが、旧鍵で発行された未期限挑戦がまだ残っているとき。移行が終わったらリストから旧鍵を外します。
+```typescript
+export const otp = new OtpChallenge({
+  store: cache,
+  pepper: process.env['OTP_PEPPER']!,
+});
+```
+
+pepper をリポジトリに直書きしないでください。鍵を輪番するとき、この 1 本だけ変えて下の `previousPeppers` を設定しないと、すでに送り、ユーザーがまだ入力していない確認コードがすべて失敗します。
+
+## previousPeppers
+
+pepper を輪番するときの古い鍵のリストです。`verify` だけが「今の pepper → 古い鍵」の順で試します。`issue` はやはり今の鍵だけを使います。渡さないときは、今の pepper でしか検証できません。
+
+すでに `OTP_PEPPER` を変えたが、本番には期限切れでなく、古い鍵で発行したチャレンジが残っているときは、古い鍵をリストに入れます。移行期間が終わったら、リストから外します。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -184,13 +256,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-未設定なら現在鍵だけが通る——鍵を変えた瞬間、旧挑戦はすべて失敗します。
+リストの各項目は空文字や空白だけではいけません。今の `pepper` と同じ項目は無視されます。古い鍵を設定せずに新しい鍵へ直接替えると、古いチャレンジはすぐにすべて検証できなくなります。
 
-### ttl
+## ttl
 
-**役割：** 挑戦がキャッシュに残る時間（登録から自動消失まで）。既定 **`10 minutes`**。ミリ秒または `'10m'` / `'15 minutes'` などの [`DurationInput`](/ja/core/cache#期間-durationinput)。0 以下は構築時に例外。
+チャレンジがキャッシュで生きられる時間。期限が過ぎると `view` は `null`、`verify` は失敗します。既定は `'10 minutes'`（インスタンス上の `otp.ttl` は `600000`）。正の時間である必要があります。
 
-**いつ変える：** SMS 遅延や入力が遅い → やや長く（例 `'15 minutes'`）；セキュリティ重視で早く無効化 → やや短く。インスタンスの `otp.ttl` は解決後のミリ秒です。
+SMS の遅延が大きく、ユーザーの入力が遅いときは `'15 minutes'` まで少し大きくしてよいです。確認コードを早く無効にしたいときは少し小さくできます。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -200,13 +272,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-単一の `create` では独自の `ttl` を渡せます（その挑戦だけ）——下記 [create の引数](#create-の引数) を参照。
+1 回の `create` に自分の `ttl` も渡せます。効くのはこのチャレンジだけで、後述します。
 
-### cooldown
+## cooldown
 
-**役割：** 同一 `destination`（メール / 電話）で**発コード**する最短間隔。`issue` と `touchCooldown` はどちらも `setIfNotExists` で冷却鍵を取る——**取ったあと延長できない**；冷却中に再呼び出ししても残り時間を読むだけ。既定 **`90s`**、0 より大きいこと。
+同じ配信先で 2 回発行するあいだの最短間隔です。`issue` と `touchCooldown` はどちらもこの冷却を占有し、占有したあとはもう一度呼んでも延長できません。既定は `'90s'`（`otp.cooldown` は `90000`）。正の時間である必要があります。
 
-**いつ変える：** キャリア制限や濫用懸念 → 長く（例 `'2 minutes'`）；プロダクトが「60 秒で再送」→ `'60s'` とし、UI カウントダウンを `issued.cooldown` / `otp.cooldown` に合わせる。
+キャリアの制限が厳しい、連打が怖いときは `'2 minutes'` まで大きくできます。製品が 60 秒で再送を求めるなら `'60s'` と書き、フロントのカウントダウンを `issued.cooldown` に揃えます。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -216,13 +288,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-冷却は destination 単位で、**challengeId 単位ではありません**。「再送信」連打は `cooling_down`；見せかけ送信は必ず `touchCooldown`、さもないと枠枯渇後も実 SMS 経路を叩かれる可能性があります。
+冷却は配信先ごとに計算します。ユーザーが「再送信」を連打すると、冷却の失敗になります。
 
-### maxAttempts
+## maxAttempts
 
-**役割：** **1 挑戦**あたりの検証失敗上限（`challengeId` 単位、destination ではない）。既定 **`5`**、正の整数。ハッシュ比較**前**に枠を取る——超過は `too_many_attempts` で比較コストをかけない。`issue` 成功時はその挑戦の失敗カウントをクリア（冷却後の再発行向け）。
+このチャレンジで何回まで誤入力できるか。`challengeId` ごとに数えます。既定は `5` で、正の整数である必要があります。
 
-**いつ変える：** 6 桁は空間が大きく既定 5 で足りることが多い。`codeLength` を 4 に下げるなら回数を**絞る**か `ttl` を短くする。
+6 桁のコードに 5 回なら、普通は足ります。桁を 4 に下げるなら、同時に回数を締めるか、`ttl` を短くします。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -233,11 +305,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-枯渇後は同じ挑戦で検証しても `too_many_attempts` のみ——ユーザーは `create` + `issue` をやり直し（冷却の制約あり）。`maxAttempts` を「1 日あたりの電話番号全体」ではない——日次枠は業務層で実装してください。
+回数を使い切ったあと、また提出しても失敗するだけです。ユーザーがやり直すには、もう一度 `create` + `issue` が必要で、冷却の制限も残ります。成功した `issue` は、そのチャレンジにすでにある誤入力回数を消し、冷却が終わったあとの再送を楽にします。`maxAttempts` を「各電話番号が 1 日に合計何回」と理解しないでください。日次の枠は [時間帯の業務枠](/ja/web/security/quota) を使います。
 
-### codeLength
+## codeLength
 
-**役割：** 数字コードの桁数。既定 **`6`**、**4～12**（整数）。既定では**先頭ゼロなし**（先頭 1～9、一様に `10^(n-1) … 10^n - 1`）——JSON / 数値検証で `000042` が `42` になるのを避けます。固定 n 桁で先頭ゼロを含めたいときは下の `leadingZero` を有効にします。
+数字の確認コードは何桁か。既定は `6`。許される範囲は **4〜12** の整数で、範囲外だと作成時に投げます。
+
+既定では先頭のゼロを付けません（先頭は 1〜9）。誰かが確認コードを数値として扱い、`000042` を `42` にしてしまうのを避けるためです。製品が固定の n 桁で先頭ゼロを許すなら、下の `leadingZero` を開きます。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -247,11 +321,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-桁が短いほど `maxAttempts` / `cooldown` / `ttl` を厳しく。4～12 外は構築時に例外。
+桁が短いほど、より厳しい `maxAttempts`、`cooldown`、`ttl` と組み合わせます。
 
-### leadingZero
+## leadingZero
 
-**役割：** 先頭ゼロを許すか。既定 **`false`**：常に n 桁で先頭は 0 以外。**`true`** のとき `0 … 10^n - 1` から一様に取り左ゼロ埋め（例 `000042`）——ルートでは `rule.string()` で受け、`Number(code)` は使わないこと。
+確認コードが `0` で始まることを許すか。既定は `false`。このとき 6 桁のコードに `000042` のような形は出ません。
+
+`true` にすると、先頭ゼロ付きのコードが出ることがあります。ルートでは `rule.string()` で受け、number は使わず、`Number(code)` もしないでください。
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -262,11 +338,13 @@ export const otp = new OtpChallenge({
 });
 ```
 
-多くの SMS / メールでは既定のままで足ります。製品が「常に n 桁表示（先頭ゼロ含む）」を要求するときだけ有効にしてください。
+ほとんどの SMS / メールの場面は既定のままで足ります。
 
-### keyPrefix
+## keyPrefix
 
-**役割：** キャッシュ鍵の接頭辞片、既定 **`otp-challenge`**。内部で `challenge` / `attempts` / `cooldown` などを連結。同一 `Caching` 上で無関係な OTP 業務を並走させる、他モジュールとの衝突が心配なときは独自接頭辞に。
+キャッシュで、確認コードの業務を区別する接頭辞です。既定は `otp-challenge`。
+
+同じ `Caching` の上で、互いに無関係な 2 組の確認コード業務（例えばログインの確認コードと決済の確認コード）を動かすときは、それぞれ別の接頭辞を使います：
 
 ```typescript
 export const otp = new OtpChallenge({
@@ -276,55 +354,62 @@ export const otp = new OtpChallenge({
 });
 ```
 
-接頭辞変更は別鍵空間——旧接頭辞の未期限挑戦は新インスタンスから見えません。リネームは移行扱いか、旧 TTL が切れるまで待つ。
+接頭辞を変えるとデータを入れ替えたのと同じで、古い接頭辞の下でまだ期限切れでないチャレンジを、新しいインスタンスは読めません。公開後の改名は移行として扱うか、古いチャレンジが自然に期限切れになるのを待ちます。
 
 ## create の引数
 
-`create` は未発行（`pending`）の挑戦を登録し `{ challengeId }` を返します。
+`create` はまだ発行していないチャレンジを 1 件登録し、`{ challengeId }` を返します。
 
 ### destination
 
-配送先（メール、電話など）——**あなた**が正規化してから渡す（大小文字、国番号、空白除去）。空文字は例外。冷却鍵は destination のハッシュ——同一論理宛先には常に同じ正規化文字列を渡さないと冷却が無意味になります。`verify` で `expected.destination` を渡して二重確認できます；不一致は `destination_mismatch`、省略すれば照合をスキップします。
+配信先（メール、電話番号など）。先に正規化してから渡します。メールは小文字にして空白を除き、電話番号は国番号を揃えます。空文字や空白だけだと投げます。冷却は配信先ごとに計算します。同じ論理上の宛先には、いつも同じ正規化結果を渡す必要があります。そうしないと冷却は形だけになります。
 
 ### payload
 
-業務ペイロード；判別可能な `action` が**必須**（リテラルユニオン推奨）。`verify` で `expected.action` を渡すと、成功時の `payload` がその action に狭まります。パスワード等の秘密は payload に入れない——キャッシュに載ります。
+業務のペイロードで、判別できる `action` が必須です。パスワードなどの機微なフィールドを payload に入れないでください。キャッシュに入ります。検証が成功したら、`result.payload` で登録時に書いたデータを取り出せます。
 
 ### ip
 
-クライアント IP の紐付け。ブラウザリクエストでは `ctx.request.ip`（先に [`proxyIP`](/ja/web/#proxyip) を設定）；キュー / CLI など IP 無しは明示的に **`null`**。IP を登録したら `verify` の `expected.ip` も同じ（省略も失敗）；登録が `null` なのに `expected.ip` を渡すと `ip_mismatch`。
+ブラウザからのリクエストがあるときは `ctx.request.ip` を渡します。キュー、コマンドラインなど IP が無い場面では、明示的に `null` を渡します。IP を登録したあと、`verify` は同じ `expected.ip` を付ける必要があります。
 
-### ttl（任意、インスタンス既定の上書き）
+### ttl
 
-**この 1 回**の挑戦の生存だけ延ばす / 短くする；インスタンス既定や cooldown には影響しません。
+任意。このチャレンジの生存時間だけを変え、インスタンスの既定値も冷却も変えません。
 
 ```typescript
 const { challengeId } = await otp.create({
-  // [!code focus:8]
   destination: email,
   ip: ctx.request.ip,
   payload: { action: 'reset-password', userId },
-  ttl: '20 minutes', // 今回だけ長く；省略時はコンストラクタの ttl
+  ttl: '20 minutes', // [!code highlight]
 });
 ```
 
-## verify の reason（内部用）
+`ttl` を省略すると、構築時のインスタンス既定値を使います。
 
-失敗は `{ ok: false, reason }`。**reason をエンドユーザーにそのまま返さない**（列挙対策では汎用の失敗メッセージに統一）：
+## verify の失敗理由（サーバーだけが見る）
 
-| reason                                                     | 意味                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `challenge_not_found`                                      | 無い、期限切れ、または成功後に消費済み                                     |
-| `code_not_issued`                                          | まだ `pending`（create 後 issue 未成功；touchCooldown のみの見せかけ含む） |
-| `invalid`                                                  | コード誤り、`maxAttempts` 未満                                             |
-| `action_mismatch` / `destination_mismatch` / `ip_mismatch` | 登録内容と不一致                                                           |
-| `too_many_attempts`                                        | 失敗回数上限（ハッシュ比較前に判定し、余計な計算を省く）                   |
+失敗時は `{ ok: false, reason }` を返します。`reason` を端末のユーザーへそのまま返さないでください。外には「確認コードが無効です」にまとめれば足ります。
 
-発行前は action / IP が違っても `code_not_issued` を返し、reason で挑戦内容を探られないようにします。
+| reason | 意味 |
+| --- | --- |
+| `challenge_not_found` | 存在しない、期限切れ、または成功後に消費済み |
+| `code_not_issued` | まだ発行待ち：`create` だけ、または `touchCooldown` の偽成功だけ |
+| `invalid` | 確認コードが違い、まだ `maxAttempts` に達していない |
+| `action_mismatch` | 場面が登録時と一致しない |
+| `destination_mismatch` | `expected.destination` を渡したが、登録と一致しない |
+| `ip_mismatch` | IP の束縛が通らなかった |
+| `too_many_attempts` | このチャレンジの誤入力回数が満杯 |
 
-## 次のステップ
+チャレンジがまだ発行されていないときは、`action` や IP が違っても先に `code_not_issued` を返し、別人が違う失敗理由でチャレンジの内容を探れないようにします。
 
-- 共有キャッシュ：[キャッシュ](/ja/core/cache)（`setIfNotExists` / `setIfExists`）
-- ログインセッション：[Session ストラテジー](/ja/web/auth/auth-session-strategy)
-- 認証の入口：[Auth](/ja/web/auth/)
-- エラー封筒：[エラー形式](/ja/web/errors)
+サーバーのログには `reason` を残してよいです。「ユーザーが間違えた」と「チャレンジの期限切れ」を分けやすくします：
+
+```typescript
+if (!result.ok) {
+  logger.info({ reason: result.reason }, 'otp verify failed');
+  return ctx.throw(400, { code: 'OTP_INVALID', message: '確認コードが無効です' });
+}
+```
+
+1 日の送信上限は [時間帯の業務枠](/ja/web/security/quota) を見てください。ログインセッションは [Session ストラテジー](/ja/web/auth/auth-session-strategy) を見てください。本当の IP は [proxyIP](/ja/web/#proxyip) を見てください。

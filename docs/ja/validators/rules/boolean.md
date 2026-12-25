@@ -4,54 +4,53 @@ outline: deep
 
 # rule.boolean()
 
-スイッチ系入力を **boolean** にまとめる：公開フラグ、?featured=1、JSON の isAdmin。
+公開するか、特集にするか、JSON の `isAdmin` は、どれもスイッチです。`rule.boolean()` は入力を `true` または `false` に収めます。
 
-共通チェーンは [共通チェーン](../chain) を参照。以降は**このルール専用**のメソッドのみ記す。
+既定で真とみなす値：`1`、`'1'`、`true`、`'true'`。既定で偽とみなす値：`0`、`'0'`、`false`、`'false'`。それ以外の値は [クエリ文字列](/ja/web/query) に載せたあと、ふつう **422** です。このルールに `strict()` はなく、ゆるさは真値 / 偽値のリストだけで決まります。任意 / 既定値は [共通チェーン](../chain)。
+
+三段階の状態（未選択 / はい / いいえ）を boolean に無理に入れないでください。「未選択」は [optional](../chain) で表すか、[enum](./enum) に変えます。
+
+一覧の絞り込みは `src/schemas/list-query.schema.ts` に書きます。
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
 export const listQuery = schema({
-  published: rule.boolean().default(false), // [!code highlight]
+  published: rule.boolean().default(false),
 });
-// ?published=1 → true；省略 → false
 ```
 
-- 成功後の型推論は boolean。
-- デフォルトで真/偽リテラル（'true'、1 など）を bool にマッピング；リスト変更後はリスト内のみ通過。
-- default(false) 後、未送信でも型上は boolean。
+- `GET /posts?published=1` → 通過し、`true` になる
+- `published` を省略 → `false`
+- `?published=yes`（既定リストにない）→ 422
 
-デフォルト真値は 1 / '1' / true / 'true'、偽は 0 / '0' / false / 'false'。三択 UI（未選択/はい/いいえ）は boolean に無理やり詰めない——optional() か別 enum。
+## setTruthyValues(values)
 
-### setTruthyValues(values: any[])
-
-デフォルト真値リストを**上書き**（追記ではない）。
-
-**いつ使うか：** 旧システムや HTML が yes / on / Y を true 以外で送る。
+既定の真値リストを**上書き**します（追加ではありません）。以降、リストにある値だけが `true` になります。旧システムや HTML フォームが `yes` / `on` / `Y` を送るときに変えます。
 
 ```typescript
 import { rule } from '@aomex/common';
 
 rule.boolean().setTruthyValues(['yes', 'on', 'Y', 1, true]);
-// 'on' → true；覆盖后默认的 'true' 可能不再认
 ```
 
-setTruthyValues だけ変えて偽値リストを更新し忘れると、「オフにできない」や中間値が全部 400 になりやすい。
+上書きしたあと、既定の `'true'` は真と認識されなくなることがあります。偽側も認識し続けたいなら、同時に `setFalsyValues` を変えます。
 
-### setFalsyValues(values: any[])
+## setFalsyValues(values)
 
-デフォルト偽値リストを**上書き**。
-
-**いつ使うか：** 真値リストと対で、no / off でオフを表す相手側。
+既定の偽値リストを**上書き**します。真値リストと対で使い、相手が `no` / `off` でオフを表すときに合わせます。
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.boolean()
+rule
+  .boolean()
   .setTruthyValues(['yes', 'on', 1, true])
-  .setFalsyValues(['no', 'off', 0, false]);
+  .setFalsyValues(['no', 'off', 0, false]); // [!code highlight]
 ```
 
-両リストのどちらにも無い値は即失敗；strict() はなく、緩急はリスト次第。
+- `'on'` → `true`
+- `'off'` → `false`
+- `'maybe'` → 422
 
-共通チェーンは [共通チェーン](../chain)；多段状態は [enum](./enum)、テキストスイッチ名は [string](./string)。
+真値だけ変えて偽値を忘れると、「オンにはできるがオフにできない」が起きます。

@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Aomex
   text: Type-safe Node.js framework
-  tagline: One middleware stack for Web and Console. Route params, request bodies, and context flow into your handlers—with types you can infer, jump to, and autocomplete.
+  tagline: Web APIs and Console commands share the same middleware. Query strings, request bodies, and path parameters are checked against rules before they reach business code, so the editor can infer types, jump to declarations, and autocomplete.
   actions:
     - theme: brand
       text: Get started
@@ -14,16 +14,16 @@ hero:
       link: https://github.com/aomex/aomex
 
 features:
-  - title: TypeScript end to end
-    details: Types are not an afterthought—fields you add on ctx through middleware flow into actions from the moment you mount them.
-  - title: One middleware, two runtimes
-    details: Web HTTP and Console commands share the same onion model and composition. Write business logic once and mount it where you need it.
+  - title: TypeScript throughout
+    details: After you mount middleware on a route, fields that middleware adds on ctx show up in later actions. The editor can autocomplete them and jump to the declaration.
+  - title: One middleware stack, two places
+    details: HTTP APIs and terminal commands use the same mount style. Write database and cache access once, then call it from Web and Console.
   - title: Validate input first
-    details: Validators cover strings through ULID, files through Decimal. Only data that passes reaches your code, and types narrow accordingly.
-  - title: Lazy-loaded services
-    details: combineServices uses dynamic import plus Proxy—init on demand, methods always return Promises, registers for shutdown on create.
-  - title: Batteries-included ecosystem
-    details: Auth, cache, logging, rate limits, compression, CORS, Cron, OpenAPI / Swagger / Redoc—install what you need.
-  - title: Node ≥ 24
-    details: Stays close to the runtime—built-in compression, stabler file and network APIs, less legacy baggage.
+    details: Query strings, request bodies, and path parameters go through rules first. Requests that fail never reach your code, and types narrow to the shape you declared.
+  - title: Business services load on demand
+    details: Register services with combineServices. They are created on first call and released together on shutdown. Both sides call them by the same names.
+  - title: Install when you need it
+    details: Auth, cache, logging, rate limits, CORS, Cron, and API docs live in separate @aomex/* packages. Install the ones your project uses.
+  - title: Node ≥ 26.13
+    details: The scaffold and the framework both require Node.js 26.13.0 or later. After Node is installed, click Get started and use the scaffold to create your first project.
 ---

@@ -2,15 +2,21 @@
 outline: deep
 ---
 
-# Тексты на Markdown
+# Тексты Markdown
 
-Многие поля **description** в OpenAPI рендерятся как **CommonMark** (Swagger UI и Redoc). Отдельного синтаксиса aomex нет: пишете Markdown в строках, после генерации его показывает сайт документации.
+Многие поля **description** в OpenAPI рендерятся как [CommonMark](https://spec.commonmark.org/). Swagger UI, Redoc и Scalar разбирают эти пояснения. aomex не придумывает другой синтаксис: ты пишешь Markdown в строке; после генерации он попадает в контракт, и страница документации его показывает.
 
-Подходит для: контекста API, auth, пагинации, таблиц кодов. `summary` держите **одной короткой строкой** — в списках и сайдбаре виден в первую очередь он.
+Удобно писать: фон API, пояснения по аутентификации, правила пагинации, описания ошибок. `summary` оставляй **коротким заголовком в одну строку** — сайдбар и список смотрят в основном на него.
 
-## В `generateOpenapi`
+Общесайтовые пояснения пиши в `docs.info.description`, групповые — в `docs.tags[].description`, одно API — в `docs.description` на уровне метода. После смены текстов сгенерируй снова; открыв UI документации, ты должен увидеть заголовки и списки уже отрисованными. Шаги генерации: [генерация OpenAPI](/ru/openapi/). При генерации передавай тот же `app`, что и в проде; `mount` руками не пиши. Откуда берутся имена групп: [теги](/ru/openapi/tags). Удобно, если одна из UI уже открыта и видно рендер; какую выбрать: [как выбрать UI документации](/ru/openapi/choose-ui).
 
-Описание всего API — `docs.info.description`; описание группы — `docs.tags[].description` (имя tag как на маршрутах, см. [группировка Tags](/ru/openapi/tags)).
+Если в тексте есть угловые скобки вроде `` `Bearer <token>` ``, в **Markdown самого сайта документации** оберни их в обратные кавычки. Внутри строки OpenAPI description пиши как обычный текст.
+
+## Напиши общесайтовые пояснения в generateOpenapi
+
+Общесайтовые пояснения — в `docs.info.description`. Групповые — в `docs.tags[].description`; имена должны совпадать с тегами на маршрутах.
+
+Создай или измени скрипт генерации (тот же `docs` можно передать в Console `openapi()`):
 
 ```typescript
 import { generateOpenapi } from '@aomex/openapi-generator';
@@ -19,65 +25,74 @@ import { app } from '@/web';
 await generateOpenapi({
   routers: './src/routers',
   app,
-  docs: { // [!code focus:18]
+  docs: {
     openapi: '3.2.1',
-    info: {
+    info: { // [!code focus:18]
       title: 'My API',
       version: '1.0.0',
       description: `
-面向内部服务的 HTTP API。
+HTTP API для внутренних сервисов.
 
-## 鉴权
+## Аутентификация
 
-除标注为公开的接口外，请带 \`Authorization: Bearer <token>\`。
+Кроме маршрутов, помеченных как публичные, передавай \`Authorization: Bearer <token>\`.
 
-## 约定
+## Соглашения
 
-| 项 | 说明 |
+| Пункт | Пояснение |
 | --- | --- |
-| 分页 | \`page\` 从 **1** 起 |
-| 时间 | ISO-8601，UTC |
-`, // [!code highlight]
+| Пагинация | \`page\` начинается с **1** |
+| Время | ISO-8601, UTC |
+`,
     },
     tags: [
       {
         name: 'User',
-        description: '用户域。\n\n详见 [用户模型](https://wiki.example.com/user)。',
+        description:
+          'Домен пользователей.\n\nСм. [модель пользователя](https://wiki.example.com/user).',
       },
     ],
   },
 });
 ```
 
-Переносы из template string попадают в Document; таблицы и заголовки в Redoc часто читаются лучше, чем в Swagger. Ссылки — обычный Markdown.
+Переводы строк в шаблонной строке попадают в контракт. Таблицы, заголовки, жирный и inline-код в Redoc обычно читаются легче, чем в Swagger. Ссылки — обычные Markdown-ссылки.
 
-::: tip
-Запись через Console (`openapi()` / `pnpm aomex openapi`) принимает те же `docs`, результат только пишется в файл.
-:::
+Запись Console тоже принимает `docs`; поля те же, только результат пишется в файл. См. раздел Console-записи на странице [генерация OpenAPI](/ru/openapi/).
 
-## На маршруте
+После генерации открой UI документации: вверху страницы должны появиться пояснения «Аутентификация» и «Соглашения». Если изменил только скрипт, не сгенерировал снова, а UI всё ещё читает старый `openapi.json`, страница не изменится.
 
-Длинный текст operation — в `docs.description` на методе; `summary` — короткая строка для списка. На Router можно `deprecated` и т.д., мелкое слияние с методом. Снять весь файл с эксплуатации — один раз `deprecated` на `new Router`, и все operation в UI с зачёркиванием:
+## Напиши длинное описание на одном маршруте
+
+Длинное описание одного API пиши в `docs.description` на уровне метода. `summary` — короткая строка для списка. На уровне Router можно задать `deprecated` и т.п.; с уровнем метода это поверхностное слияние.
+
+Когда весь файл уходит в офлайн, отметь это один раз на `new Router`; API из этого файла в UI документации будут зачёркнуты:
 
 ```typescript
+// src/routers/legacy.router.ts
+import { Router } from '@aomex/web';
+
 export const router = new Router({
   prefix: '/legacy',
   docs: {
     tags: ['Legacy'],
-    deprecated: true,
+    deprecated: true, // [!code highlight]
   },
 });
 
 router.get('/ping', {
-  docs: { summary: '旧版心跳（请改用 /v2/ping）' },
+  docs: { summary: 'Старый heartbeat (используй /v2/ping)' },
   action: async (ctx) => {
     ctx.send({ ok: true });
   },
 });
 ```
 
+Напиши описание для карточки пользователя и объяви успешный / неуспешный выходы:
+
 ```typescript
-import { response, Router } from '@aomex/web';
+// src/routers/user.router.ts
+import { params, response, Router } from '@aomex/web';
 import { rule } from '@aomex/common';
 
 export const router = new Router({
@@ -85,58 +100,64 @@ export const router = new Router({
   docs: { tags: ['User'] },
 });
 
-router.get('/:id', { // [!code focus:22]
+router.get('/:id', { // [!code focus:27]
   docs: {
-    summary: '用户详情',
+    summary: 'Карточка пользователя',
     description: `
-按主键取用户。
+Взять пользователя по первичному ключу.
 
-- 存在 → **200** + 用户对象
-- 不存在 → **404**（见全局错误格式）
+- Есть → **200** + объект пользователя
+- Нет → **404** (см. глобальный формат ошибок)
 
 \`\`\`
 GET /users/42
 \`\`\`
-`, // [!code highlight]
+`,
   },
   mount: [
+    params({ id: rule.int() }),
     response({
       statusCode: 200,
-      description: '找到用户；body 为资料字段',
+      description: 'Пользователь найден; body — поля профиля',
       content: { id: rule.int(), name: rule.string() },
     }),
-    response({ statusCode: 404, description: '用户不存在' }),
+    response({ statusCode: 404, description: 'Пользователь не найден' }),
   ],
   action: async (ctx) => {
-    // …
+    ctx.send({ id: ctx.params.id, name: 'Ada' });
   },
 });
 ```
 
-В `response({ description })` и `rule.*.docs({ description })` тоже можно короткий Markdown (в параметрах без тяжёлых таблиц).
+Сгенерируй снова и обнови UI документации, открой «Карточка пользователя» — должны быть видны список и пример запроса выше. Переводы строк в `summary` сжимают заголовок сайдбара в комок.
+
+## Короткие пояснения к параметрам и ответам
+
+`response({ description })` и `.docs({ description })` на валидаторах тоже принимают короткий Markdown. В пояснениях параметров лучше без сложных таблиц: места в сайдбаре мало.
 
 ```typescript
+import { query } from '@aomex/web';
+import { rule } from '@aomex/common';
+
 query({
   page: rule.int().min(1).default(1).docs({
-    description: '页码，从 **1** 起', // [!code highlight]
+    description: 'Номер страницы, начиная с **1**', // [!code highlight]
   }),
-}),
+});
 ```
 
-## На что смотреть при написании
+Повесь это на маршрут списка; после генерации в колонке параметров UI должно быть «начиная с **1**».
 
-| Сценарий | Совет |
+## Куда что писать
+
+| Случай | Куда |
 | --- | --- |
-| Заголовок в сайдбаре | `summary`, без переносов |
-| Описание operation / пример | `docs.description` |
-| Общие правила API | `generateOpenapi` → `docs.info.description` |
-| Ввод по группе | `docs.tags[].description` |
-| Блоки кода | \`\`\` внутри template string; следите, чтобы не ломать внешний TypeScript fence |
+| заголовок в сайдбаре | `docs.summary`, без переводов строк |
+| пояснения и пример запроса одного API | `docs.description` на уровне метода |
+| общесайтовые соглашения | `docs.info.description` у `generateOpenapi` / `openapi()` |
+| введение к группе | `docs.tags[].description` |
+| ограждение кода | в шаблонной строке пиши \`\`\`; если мешает внешнему TypeScript-fence, используй блок с отступом |
 
-После правок снова `generateOpenapi` или обновите динамический Swagger / Redoc. В статическом `openapi.json` снова [генерация OpenAPI](/ru/openapi/).
+После смены текстов снова вызови `generateOpenapi` или `pnpm aomex openapi`, затем обнови UI документации. В режиме статического `openapi.json` файл нужно записать заново, иначе страница не обновится.
 
-## Дальше
-
-- [Группировка Tags](/ru/openapi/tags): откуда имена и как переопределить
-- [Генерация OpenAPI](/ru/openapi/): обход маршрутов и `app`
-- [Swagger UI](/ru/openapi/swagger-ui) · [Redoc UI](/ru/openapi/redoc-ui): как выглядит Markdown
+Чтобы посмотреть рендер Markdown, открой [Swagger UI](/ru/openapi/swagger-ui) · [Redoc UI](/ru/openapi/redoc-ui) · [Scalar UI](/ru/openapi/scalar-ui).

@@ -4,67 +4,112 @@ outline: deep
 
 # Swagger UI
 
-Повесьте на локалку или внутреннюю сеть документацию, которую **можно сразу дернуть**. Нужен OpenAPI Document (файл `openapi.json` или `generateOpenapi` в рантайме). Для длинных текстов — [Redoc UI](/ru/openapi/redoc-ui); современный try-out — [Scalar UI](/ru/openapi/scalar-ui). Несколько UI рядом — **разные префиксы**.
+[Swagger UI](https://swagger.io/tools/swagger-ui/) — страница документации API, которую можно открыть в браузере. Она читает контракт OpenAPI: список API, параметры, ответы, и можно нажать **Try it out**, чтобы отправить настоящий запрос прямо со страницы. Удобно для отладки на localhost или в интранете.
 
-Демо: [официальный Petstore](https://petstore.swagger.io/). Откуда контракт: [генерация OpenAPI](/ru/openapi/).
+Сначала посмотреть, как выглядит интерфейс: [официальное демо](https://petstore.swagger.io/). Откуда контракт: [генерация OpenAPI](/ru/openapi/). Длинное чтение: [Redoc UI](/ru/openapi/redoc-ui); другой UI с пробными вызовами: [Scalar UI](/ru/openapi/scalar-ui). Несколько UI можно повесить сразу; префиксы путей не должны повторяться.
+
+После монтирования открой в браузере `/swagger` (или свой префикс): увидишь список API и убедишься, что страница подтянула контракт. Если ещё нет запускаемого Web-проекта aomex, сначала пройди [быструю установку](/ru/starting/installation). Если контракт ещё не генерировал, сначала сделай [генерацию OpenAPI](/ru/openapi/): либо на диске есть `openapi.json`, либо в рантайме можно вызвать `generateOpenapi`. Для динамической генерации Web-вход должен `export` `app` и обернуть `app.listen()` в `import.meta.main`, чтобы другой скрипт при import не поднял сервер побочным эффектом.
+
+## Установи Swagger UI
+
+Выполни из **корня проекта**:
 
 ```bash
 pnpm add @aomex/swagger-ui
 ```
 
-В `WebApp.mount` добавьте `swaggerUI` — разработчики открывают `/swagger` (или ваш prefix) и жмут Try it out.
+Для динамической генерации ещё нужно:
 
-## Файл с диска или динамический `generateOpenapi`
-
-**Уже на диске из CI** (частый случай):
-
-```typescript
-import { swaggerUI } from '@aomex/swagger-ui';
-
-mount: [
-  swaggerUI({ openapi: './openapi.json' }), // [!code highlight]
-  routers('./src/routers'),
-],
+```bash
+pnpm add @aomex/openapi-generator
 ```
 
-В браузере: `/swagger` (или `/swagger/index.html`), JSON спецификации обычно на том же префиксе — `openapi.json`.
+## Используй уже записанный openapi.json
 
-**В ногу с прод-маршрутами** (без статического файла в репо):
+Обычный путь: CI сначала запускает `pnpm aomex openapi`, затем страница документации читает файл. Проверь, что в корне проекта уже есть `openapi.json`. Если нет — запиши файл по [генерации OpenAPI](/ru/openapi/).
+
+Открой `src/web.ts` и повесь `swaggerUI` в `mount` до или после `routers(...)`. Префикс не должен пересекаться с бизнес-API.
 
 ```typescript
+// src/web.ts
+import { swaggerUI } from '@aomex/swagger-ui';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ru-RU' },
+  proxyIP: { mode: 'detect' },
+  mount: [
+    swaggerUI({ openapi: './openapi.json' }), // [!code highlight]
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
+```
+
+Запуск:
+
+```bash
+pnpm start
+```
+
+Открой [http://localhost:3000/swagger](http://localhost:3000/swagger). Должна появиться страница Swagger UI; заголовок берётся из `info.title` в контракте, ниже — список API. [http://localhost:3000/swagger/openapi.json](http://localhost:3000/swagger/openapi.json) под тем же префиксом — спецификация, которую страница сама подтягивает.
+
+Неверный путь или ещё не сгенерированный файл — страница документации не откроется. Если сменил только маршруты и не записал файл снова, страница покажет старый контракт.
+
+`openapi` может указывать и на `.yaml` / `.yml`.
+
+## Без файла: generateOpenapi в рантайме
+
+Если не хочешь поддерживать статический файл, сделай `openapi` функцией, которая вызывает `generateOpenapi`. Обязательно передай **тот же** `app`, что и в проде, чтобы аутентификация и обёртка совпали с живым приложением.
+
+```typescript
+// src/web.ts
 import { swaggerUI } from '@aomex/swagger-ui';
 import { generateOpenapi } from '@aomex/openapi-generator';
-import { app } from '@/web';
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
 
-mount: [ // [!code focus:12]
-  swaggerUI({
-    uriPrefix: '/docs',
-    openapi: () => { // [!code highlight]
-      return generateOpenapi({
-        routers: './src/routers',
-        app,
-        docs: { openapi: '3.2.1' },
-      });
-    },
-  }),
-  routers('./src/routers'),
-],
+export const app = new WebApp({
+  logger,
+  language: { mode: 'fixed', language: 'ru-RU' },
+  proxyIP: { mode: 'detect' },
+  mount: [ // [!code focus:14]
+    swaggerUI({
+      uriPrefix: '/docs',
+      openapi: () => {
+        return generateOpenapi({
+          routers: './src/routers',
+          app,
+          docs: {
+            openapi: '3.2.1',
+            info: { title: 'My API', version: '1.0.0' },
+          },
+        });
+      },
+    }),
+    routers('./src/routers'),
+  ],
+});
+
+if (import.meta.main) {
+  app.listen(3000);
+}
 ```
 
-`swaggerUI` в `mount` — обычный Web-middleware, вывод типов по бизнес-маршрутам не ломает. `openapi` — строка-путь или функция с `Promise<Document>`; в функции передавайте **тот же** `WebApp` (`app`), иначе security / envelope в документе разойдутся с продом.
+После `pnpm start` открой [http://localhost:3000/docs](http://localhost:3000/docs). Смени `summary` у маршрута и обнови страницу — заголовок должен поменяться. Если забыл передать `app` или сделал `new` урезанный `WebApp`, страница может написать «аутентификация не нужна», а настоящий вызов вернёт 401.
 
-`enable` как функция получает контекст запроса для внутреннего порога — boolean ловит проверка типов.
+Если на сайте включена [обёртка ответа](/ru/web/envelope), страница документации её пропускает и не пакуется в бизнес-JSON.
 
-## `uriPrefix` и `enable` в проде
+`swaggerUI` — обычный Web middleware; типы `ctx` на бизнес-маршрутах он не меняет.
 
-| Опция / запись | Когда |
-| --- | --- |
-| `openapi: './openapi.json'` | После `pnpm aomex openapi` в CI |
-| `openapi: () => generateOpenapi(...)` | Не коммитить контракт; тот же `app` |
-| `uriPrefix` | Вместо `/swagger`; лучше со **случайной строкой** |
-| `enable` | Закрыть доку в публичной сети, token / IP |
+## Смени адрес документации
 
-`/swagger`, `/redoc`, `/scalar` слишком предсказуемы. В шаблоне часто `/swagger-7c3e9a1f02b48d6e` — сканеры типовых путей не найдут страницу. Случайный префикс **не заменяет auth** — в проде добавьте `enable`, внутреннюю сеть или шлюз.
+Префикс по умолчанию — `/swagger`. Этот адрес легко угадать. Скаффолд пишет префикс вроде `/swagger-7c3e9a1f02b48d6e`, чтобы сканирование привычных путей реже попадало на страницу. Случайная строка — **не аутентификация**; она лишь поднимает цену обнаружения. В публичном интернете всё равно нужны `enable` ниже, интранет или шлюз.
 
 ```typescript
 swaggerUI({
@@ -73,18 +118,37 @@ swaggerUI({
 });
 ```
 
-Полностью выключить Swagger (тип требует функцию, не `enable: false`):
+После смены открывай новый адрес, например [http://localhost:3000/swagger-7c3e9a1f02b48d6e](http://localhost:3000/swagger-7c3e9a1f02b48d6e). Заход на `/swagger` даст 404 или попадёт на другой маршрут.
+
+Если одновременно включены Redoc / Scalar, все три префикса должны отличаться.
+
+## Открывать ли страницу документации
+
+`enable` — функция; на каждый GET страницы документации её спрашивают один раз. `true` — страница рисуется; `false` — запрос идёт дальше, обычно как бизнес-404. По типам нужна функция; `enable: false` писать нельзя.
+
+Выключить на всём сайте:
 
 ```typescript
 swaggerUI({
   openapi: './openapi.json',
-  enable: () => {
+  enable: () => { // [!code highlight]
     return false;
   },
 });
 ```
 
-Порог в проде:
+Открывать только вне продакшена:
+
+```typescript
+swaggerUI({
+  openapi: './openapi.json',
+  enable: () => { // [!code highlight]
+    return process.env.NODE_ENV !== 'production';
+  },
+});
+```
+
+В проде добавь порог по localhost или заголовку запроса:
 
 ```typescript
 swaggerUI({
@@ -99,18 +163,34 @@ swaggerUI({
 });
 ```
 
-Место в `mount`: до или после `routers` — обычно без разницы, но **не пересекайте префикс с API**; с `redocUI` / `scalarUI` у каждого свой `uriPrefix` (желательно со случайной строкой).
+Когда `enable` возвращает false, браузер не откроет страницу документации. Это ожидаемо. Голый Swagger в публичном интернете отдаёт и карту API, и Try it out.
+
+## Добавь иконку на страницу документации
+
+Вставь теги в `<head>` HTML документации, например favicon. `selfClosing` по умолчанию `true`.
+
+```typescript
+swaggerUI({
+  openapi: './openapi.json',
+  headTags: [
+    {
+      tag: 'link',
+      props: {
+        rel: 'shortcut icon',
+        type: 'image/x-icon',
+        href: '/favicon.ico',
+      },
+    },
+  ],
+});
+```
+
+Обнови страницу документации: иконка вкладки должна смениться на твой `/favicon.ico`. Неверный `href` ломает иконку; сама документация всё равно открывается.
+
+## Вместе с двумя другими UI
+
+Как выбрать и как держать несколько сразу: [как выбрать UI документации](/ru/openapi/choose-ui).
 
 ::: warning
-Открытый Swagger в интернете = карта API и Try it out даром; случайный префикс + `enable` / изоляция сети.
+В публичном интернете используй и трудноугадываемый `uriPrefix`, и `enable` (или сетевую изоляцию). Одна смена префикса не остановит того, кто сканирует специально.
 :::
-
-Если в `openapi: () => generateOpenapi(...)` передан не тот `app`, на странице «без auth» и без envelope, а в бою 401. В статическом режиме правите код, но не файл — UI показывает старый контракт.
-
-Сравнение с Redoc / Scalar: [как выбрать UI документации](/ru/openapi/choose-ui).
-
-## См. также
-
-- [Как выбрать UI документации](/ru/openapi/choose-ui)
-- [Scalar UI](/ru/openapi/scalar-ui) · [Redoc UI](/ru/openapi/redoc-ui)
-- [Генерация OpenAPI](/ru/openapi/)

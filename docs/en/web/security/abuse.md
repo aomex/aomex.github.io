@@ -4,32 +4,45 @@ outline: deep
 
 # Abuse protection
 
-Directory scans, honeypot hits, burst 404s, fake tokens on logout—these are often probing your edges, not ordinary traffic spikes. `@aomex/abuse` **counts** by strategy and, when the limit is hit, **blocks the IP** (or calls you to ban an account). It complements [rate limiting](/en/web/security/rate-limit): rate limits blunt burst QPS; abuse catches probes and business-reported malice.
+Someone scanning directories, hitting bait paths you planted on purpose, flooding 404s in a short window, or probing logout with fake tokens — that is often mapping your edges. `@aomex/abuse` counts by strategy; when the count is full it blocks the IP, or calls you back to ban an account.
 
-Counts and block state live on a shared [`Caching`](/en/core/cache) (memory / Redis, etc.). Share Redis across instances. Relies on `ctx.request.ip`—in production set `proxyIP: { mode: 'detect' }` (or a fixed trust chain), or every request may look like the reverse proxy.
+It complements [Rate limit](/en/web/security/rate-limit): rate limit stops request bursts; abuse stops probing, and malicious behavior your business code reports. This page covers HTTP only. Event honeypots on WebSocket are on [Abuse protection (WebSocket)](/en/websocket/abuse).
+
+Counts and block state live on shared [`Caching`](/en/core/cache). If several instances must share blocks, switch the composition root to Redis. A block is keyed by `ctx.request.ip`, so production must configure [proxyIP](/en/web/#proxyip), or the whole site may only see the reverse proxy’s IP. Local debugging can use `{ mode: 'detect' }`. The scaffold usually already exports `cache` from `src/services/cache.service.ts`; if it is missing, set it up from [Cache](/en/core/cache). Durations can be `'1 hour'`, `'1 day'`, or milliseconds; see [Cache: DurationInput](/en/core/cache#durationinput). If the HTTP server is not running yet, see [Web app entry](/en/web/).
+
+## Install
+
+In the project root:
 
 ```bash
 pnpm add @aomex/abuse
-# also need existing @aomex/cache (and a Redis adapter in production)
 ```
 
-## Create and mount `.web()`
+If you do not have the cache package yet:
 
-`new Abuse(...)` gives you a **service** (APIs like `ipAbuse` / `blockIP`), not middleware you drop straight into `mount`. On HTTP use `.web()` on `WebApp.mount`. Keep calling APIs on that same `abuse` instance—it is **not** hung on `ctx`.
+```bash
+pnpm add @aomex/cache
+```
 
-The config below mounts two common strategies first: `http-honeypot` paths (one hit → block) and `http-error` status tallies (burst 401 / 404 before block).
+Install the Redis adapter when several instances must share blocks; see [Cache](/en/core/cache).
+
+## Create the service, then mount `.web()`
+
+`new Abuse(...)` gives you a service: it has methods such as `ipAbuse` and `blockIP`, but you cannot drop it into `mount` as-is. On the HTTP side, call `abuse.web()` to get middleware, mount it on `WebApp`’s `mount`, and put it before `routers`.
+
+Business code keeps calling methods on the same `abuse` instance. It does not appear on `ctx`; import it from the service file when you need it.
+
+Keep the instance in `src/services/abuse.service.ts` (create the file if it is missing); `src/web.ts` only mounts it. Start with two common HTTP strategies:
+
+- `http-honeypot`: honeypot paths. Normal users never hit `/.env` or `/wp-admin`; a hit is counted by IP, and a full count blocks
+- `http-error`: error status accumulation. A short burst of 401 / 404 is what triggers a block
 
 ```typescript
+// src/services/abuse.service.ts
 import { Abuse } from '@aomex/abuse';
-import { Caching } from '@aomex/cache';
-import { CacheMemoryAdapter } from '@aomex/cache/memory';
-import { routers, WebApp } from '@aomex/web';
-import { logger } from '@/services/logger.service';
+import { cache } from '@/services/cache.service';
 
-const cache = new Caching(new CacheMemoryAdapter());
-
-const abuse = new Abuse({
-  // [!code focus:18]
+export const abuse = new Abuse({ // [!code focus:19]
   store: cache,
   strategies: [
     {
@@ -48,29 +61,136 @@ const abuse = new Abuse({
     },
   ],
 });
+```
+
+```typescript
+// src/web.ts
+import { routers, WebApp } from '@aomex/web';
+import { logger } from '@/services/logger.service';
+import { abuse } from '@/services/abuse.service';
 
 const app = new WebApp({
   logger,
   language: { mode: 'fixed', language: 'en-US' },
   proxyIP: { mode: 'detect' },
-  mount: [abuse.web(), routers('./src/routers')], // [!code highlight]
+  mount: [ // [!code focus:5]
+    abuse.web(),
+    routers('./src/routers'),
+  ],
+});
+
+app.listen(3000);
+```
+
+`limit: 1` means one honeypot hit blocks. After start, visit:
+
+```bash
+curl -i http://localhost:3000/.env
+```
+
+You should see **403**. Hit an API that exists with the same client; you should still get **403** — this IP is already blocked. `http-error` counts after the response finishes: the request that crosses the line still returns the original 401 / 404; the next request is 403 because of the block.
+
+The memory adapter keeps data in process memory and clears it on restart. If each replica uses its own memory store, a block only applies on that machine.
+
+`window` and `blockFor` start when this IP first hits this strategy; when the window ends, the count resets and can accumulate again.
+
+`.web()` must sit before `routers`, and health-check paths must be allowed with `bypass` later. Otherwise a load balancer probe can be counted as 404s, the probe IP can be blocked, and the instance is taken out of rotation.
+
+## store
+
+Where counts and block state live. Must be a [`Caching`](/en/core/cache).
+
+```typescript
+export const abuse = new Abuse({
+  store: cache, // [!code highlight]
+  strategies: [
+    {
+      strategy: 'http-honeypot',
+      paths: ['/.env'],
+      limit: 1,
+      window: '1 hour',
+      blockFor: '1 day',
+    },
+  ],
 });
 ```
 
-Use memory locally / in tests; for multi-replica production pass a Redis adapter as `store`, or blocks stay local. `window` / `blockFor` accept milliseconds or readable strings (`'1 hour'`, `'30m'`)—the same `DurationInput` as [Cache](/en/core/cache#durationinput).
+If you omit `store`, TypeScript reports an error. Production replicas still on memory look like “this machine 403s, that one still answers.”
 
-On request: if the IP is already blocked → default **403**; honeypot hit at limit → block and 403 immediately. `http-error` counts after the response—**the hitting request still returns the original status**; the next request gets 403.
+## strategies
 
-On WebSocket use the same `abuse` with `.socket()` (event honeypots, etc.)—see [Abuse protection (WebSocket)](/en/websocket/abuse); this page does not repeat it.
+Declares which abuse rules exist. You can configure several; each uses `strategy` to say which kind it is. HTTP-related kinds on this page:
 
-## Honeypot paths (`http-honeypot`)
+| `strategy` | Who triggers it | When the count is full |
+| --- | --- | --- |
+| `http-honeypot` | `.web()` matches the request path | Block the IP |
+| `http-error` | `.web()` accumulates response status codes | Block the IP |
+| `ip-abuse` | You call `ipAbuse` in business code | Block the IP |
+| `user-abuse` | You call `userAbuse` in business code | Only calls `onBanUser`; does not block the IP |
 
-Strategy name is **`http-honeypot`**; it only matches and counts on `.web()`. Place paths a normal user never hits (`/.env`, `/wp-admin/**`, …). Hits count per IP; at the limit the IP is blocked. Path strings support exact match and simple globs; you can also pass a regex. Regexes test `pathname + search`, which helps catch probes with odd query strings. `methods` is optional; omit it to allow any method.
+`.web()` does not run WebSocket strategies. The rest of this page walks through each kind.
+
+`strategies` may be an empty array: then `.web()` still checks whether the IP was blocked by hand, but it will not auto-accumulate honeypots or error codes.
+
+## onBlockIP
+
+Called when an IP is newly blocked. Crossing a strategy line, filling `ipAbuse`, or calling `blockIP` by hand all enter this callback. Useful for audit logs. If you omit it, the block still applies; there is just no extra log.
+
+| Argument | Meaning |
+| --- | --- |
+| `ip` | The blocked IP |
+| `reason` | On HTTP, commonly `'http-honeypot'`, `'http-error'`, `'ip-abuse'`, `'manual'` |
+| `detail.count` / `detail.limit` | Count and limit at that moment; both are `1` for a manual `blockIP` |
+| `detail.blockFor` | Block duration, in milliseconds |
+
+```typescript
+// src/services/abuse.service.ts
+import { Abuse } from '@aomex/abuse';
+import { cache } from '@/services/cache.service';
+import { logger } from '@/services/logger.service';
+
+export const abuse = new Abuse({
+  store: cache,
+  strategies: [
+    {
+      strategy: 'http-honeypot',
+      paths: ['/.env'],
+      limit: 1,
+      window: '1 hour',
+      blockFor: '1 day',
+    },
+  ],
+  onBlockIP: async (ip, reason, detail) => { // [!code focus:3]
+    logger.warn({ ip, reason, ...detail }, 'abuse.block');
+  },
+});
+```
+
+After a honeypot hit blocks the IP, the log should contain `abuse.block`. Calling `blockIP` again on an IP that is already blocked is skipped: remaining time is not refreshed, and the callback does not run again.
+
+## onBanUser
+
+Called when a user fills the count on a `user-abuse` strategy. The package does not write your user store; you ban the account and kick sessions in the callback.
+
+If `strategies` contains any `user-abuse` entry, you must provide `onBanUser`, or creating the instance throws. With no `user-abuse`, you can omit it. The write-up is later under “Business reports: account dimension.”
+
+## Honeypot paths: http-honeypot
+
+Plant paths that normal users never visit. A hit is counted by IP; a full count blocks. This only runs inside `.web()`.
+
+| Field | Required | What it does |
+| --- | --- | --- |
+| `strategy` | Yes | Always `'http-honeypot'` |
+| `paths` | Yes | Honeypot paths; must not be empty |
+| `methods` | No | Count only these HTTP methods; omit to count every method |
+| `limit` | Yes | Cap inside the window; a positive integer |
+| `window` | Yes | Count window; a positive duration |
+| `blockFor` | Yes | How long to block the IP after crossing the line; a positive duration |
 
 ```typescript
 {
   strategy: 'http-honeypot',
-  paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/],
+  paths: ['/.env', '/.env*', '/.git/**', '/wp-*.php', /^\/admin\?.*dump=/], // [!code highlight]
   methods: ['GET'],
   limit: 1,
   window: '1 hour',
@@ -78,42 +198,65 @@ Strategy name is **`http-honeypot`**; it only matches and counts on `.web()`. Pl
 }
 ```
 
-Pattern reference:
+`paths` can be an exact string, a simple glob, or a regular expression:
 
-| Pattern        | Matches                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------- |
-| Exact (no `*`) | Full pathname equality—`'/.env'` does not match `'/.env.local'`                                         |
-| `*`            | Any chars **within one segment**, **no** `/`. `'/wp-*.php'` hits `/wp-login.php`, not `/wp/admin.php`   |
-| `**`           | **Across segments**. `'/a/**/c'` hits `/a/b/d/c`, not `/a/c` (at least one segment in between)          |
-| Trailing `/**` | Directory itself plus any deeper children. `'/.git/**'` hits `/.git` and `/.git/config`, not `/.github` |
-| `RegExp`       | Tests `pathname + search`, e.g. `/^\/admin\?.*dump=/`                                                   |
+| Form | What it matches |
+| --- | --- |
+| Exact string (no `*`) | The whole path is equal. `'/.env'` does not match `'/.env.local'` |
+| `*` | Any characters inside one segment; does not cross `/`. `'/wp-*.php'` matches `/wp-login.php`, not `/wp/admin.php` |
+| `**` | Can cross segments. `'/a/**/c'` matches `/a/b/d/c`, not `/a/c` |
+| Trailing `/**` | The directory itself and any deeper path. `'/.git/**'` matches `/.git` and `/.git/config`, and does not catch `/.github` by mistake |
+| Regular expression | Tested against “path + query string,” for example `/^\/admin\?.*dump=/` |
 
-Globs look at pathname only—query does not matter; use a regex when query must count. `paths` cannot be empty; creation validates that. Brace expansion and friends are not supported—matched as literals.
+Globs look at the path only; the query string is ignored. Use a regex when the query must be part of the test. Braces are not expansion syntax; they match literally. An empty `paths` throws when the instance is created.
 
-## Error status tallies
+Add `methods: ['GET']` when you only want to count GET. If `methods` is omitted, POST to a honeypot path also counts.
 
-A burst of 404 / 401 often means scanning or credential stuffing. Use `http-error`: multiple `statusCodes` in one strategy **share one counter**. You can further limit with `paths` / `methods`; omit them to count that status site-wide.
+Putting a real business path in the honeypot (for example `'/admin'`) blocks the admin as soon as they open the console. `limit` of 0 or a fraction throws when the instance is created.
+
+## Accumulate by error status: http-error
+
+A short burst of 404 / 401 is often scanning APIs or stuffing credentials. Several `statusCodes` in the same strategy share one count. This only runs inside `.web()`, and only after the response finishes.
+
+| Field | Required | What it does |
+| --- | --- | --- |
+| `strategy` | Yes | Always `'http-error'` |
+| `statusCodes` | Yes | Status codes to count; must not be empty |
+| `paths` | No | Count only these paths; same forms as honeypot. Omit to count this status site-wide |
+| `methods` | No | Count only these methods; omit to count every method |
+| `limit` / `window` / `blockFor` | Yes | Same as honeypot |
 
 ```typescript
 {
   strategy: 'http-error',
-  statusCodes: [404],
+  statusCodes: [404], // [!code highlight]
   paths: ['/api/**'],
+  methods: ['GET', 'POST'],
   limit: 50,
   window: '15 minutes',
   blockFor: '2 hours',
 }
 ```
 
-Good for API scanners. If you also want to police 401 on login, hang a separate strategy with `paths`—do not mix it into the same bucket as site-wide 404.
+Fits scanning. If login 401s should be tighter, write a separate strategy with `paths: ['/auth/login']`; do not mix them into the same `statusCodes` array as site-wide 404.
 
-## Business report: fake token probes
+Temporarily set `limit` to `3`, then request three missing `/api/...` URLs in a row: the first three stay 404; from the fourth, the same IP should become **403**.
 
-Sometimes the response itself is success (e.g. logout always returns 204 whether the token exists), but you still want to count “suspicious probes” per IP. Use `ip-abuse` and call it from the route. `reason` is a string and must match a strategy declaration; unknown reasons throw at runtime. One reason → one strategy only.
+Putting 401 and 404 in one strategy with a small `limit` can block a user who mistyped a password once and then opened a few dead links. An empty `statusCodes` array throws when the instance is created.
+
+## Business reports: fake token probes (ip-abuse)
+
+Some APIs return the same status on success and failure. Logout, for example: present or missing token, you still return 204. HTTP status cannot help; you report “this looks suspicious” from business code. Use an `ip-abuse` strategy and call `abuse.ipAbuse` in the route.
+
+`reason` is the bucket name; a string is enough, and it must match the strategy. A `reason` that was never configured throws at runtime. One `reason` maps to one strategy.
 
 ```typescript
-const abuse = new Abuse({
-  store,
+// src/services/abuse.service.ts
+import { Abuse } from '@aomex/abuse';
+import { cache } from '@/services/cache.service';
+
+export const abuse = new Abuse({
+  store: cache,
   strategies: [
     {
       strategy: 'ip-abuse',
@@ -124,19 +267,30 @@ const abuse = new Abuse({
     },
   ],
 });
+```
+
+```typescript
+// src/routers/auth.router.ts
+import { Router } from '@aomex/web';
+import { abuse } from '@/services/abuse.service';
+
+export const router = new Router();
 
 router.post('/logout', {
   action: async (ctx) => {
-    const hit = await services.user.deleteLoginToken(token);
-    if (!hit) {
-      await abuse.ipAbuse(ctx.request.ip, 'logout-miss'); // [!code highlight]
+    const token = ctx.request.headers['authorization'];
+    const hit = await deleteLoginToken(token);
+    if (!hit) { // [!code focus:3]
+      await abuse.ipAbuse(ctx.request.ip, 'logout-miss');
     }
     ctx.send(204);
   },
 });
 ```
 
-When reasons pile up, a TypeScript `enum` (string or numeric members) keeps magic strings from spreading. Pass enum members in both strategies and `ipAbuse`; the second argument then narrows to members that appear in strategies—unconfigured members and bare `'logout-miss'` are type-blocked.
+Replace `deleteLoginToken` with the function that actually clears login state in your project. After the same IP hits “token mismatch but still logout” 5 times in a row, the 6th request should 403 because of the block. The report itself still returns your original 204.
+
+When there are many `reason` values, gather them in a TypeScript `enum` so magic strings do not scatter. Pass the enum member in both the strategy and `ipAbuse`; members that were never configured, and a casual `'logout-miss'`, are caught by types.
 
 ```typescript
 enum IpAbuseReason {
@@ -144,84 +298,147 @@ enum IpAbuseReason {
   TokenProbe = 'token-probe',
 }
 
-// in strategies: reason: IpAbuseReason.LogoutMiss
+export const abuse = new Abuse({
+  store: cache,
+  strategies: [
+    {
+      strategy: 'ip-abuse',
+      reason: IpAbuseReason.LogoutMiss,
+      limit: 5,
+      window: '1 hour',
+      blockFor: '6 hours',
+    },
+  ],
+});
+
 await abuse.ipAbuse(ctx.request.ip, IpAbuseReason.LogoutMiss);
 ```
 
-## Business report: account dimension
+Numeric enums work too. Values are stored as strings first, so `1` and `'1'` share a bucket.
 
-Account-level abuse (coupon farming, user-scoped stuffing after credential hits) uses `user-abuse`. The package **does not touch your user store**—at the limit it only calls `onBanUser`; you update the DB and kick sessions in the callback. If any `user-abuse` strategy is configured, **`onBanUser` is required** and checked at creation. `reason` can be a string or an enum.
+## Business reports: account dimension (user-abuse)
+
+“This user looks suspicious” after coupon abuse or credential stuffing should be counted per user. Use `user-abuse`. When the count is full, only `onBanUser` runs; you update the store and kick login state.
+
+| Field | Required | What it does |
+| --- | --- | --- |
+| `strategy` | Yes | Always `'user-abuse'` |
+| `reason` | Yes | Matches the second argument of `userAbuse` |
+| `limit` / `window` | Yes | Same as other strategies |
+| `banFor` | No | Suggested ban length, passed out through the callback; the package does not ban the account |
 
 ```typescript
-const abuse = new Abuse({
-  store,
+// src/services/abuse.service.ts
+import { Abuse } from '@aomex/abuse';
+import { cache } from '@/services/cache.service';
+
+export const abuse = new Abuse({
+  store: cache,
   strategies: [
     {
       strategy: 'user-abuse',
       reason: 'order-probe',
       limit: 10,
       window: '1 day',
-      banFor: '7 days', // suggested ban length, passed through the callback
+      banFor: '7 days',
     },
   ],
-  // [!code focus:6]
-  onBanUser: async (id, reason, detail) => {
-    await db.user.update({
-      where: { id: Number(id) },
-      data: { bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)) },
+  onBanUser: async (id, reason, detail) => { // [!code focus:7]
+    await banUserInDatabase({
+      userId: Number(id),
+      reason,
+      bannedUntil: new Date(Date.now() + (detail.banFor ?? 0)),
     });
   },
 });
+```
 
+Replace `banUserInDatabase` with your own write. `detail` has `count`, `limit`, and `banFor` converted to milliseconds (`undefined` if the strategy omitted it).
+
+Report from a business route:
+
+```typescript
 await abuse.userAbuse(userId, 'order-probe');
 ```
 
-With an enum, the pattern matches IP: strategies use `UserAbuseReason.OrderProbe`; report calls and `onBanUser`’s `reason` narrow to those members. Numeric enums (`OrderProbe = 1`) work too; storage runs `String(reason)`, so bucket keys are string forms.
+`userId` may be a string or a number. The same user and the same `reason` trigger `onBanUser` at most once inside the window. If the callback throws, this attempt does not count as a successful ban, and the window allows another trigger so you can retry the write.
 
-`detail` includes `count` / `limit`, and `banFor` resolved to milliseconds (`undefined` if the strategy omitted it). For the same user + reason, `onBanUser` succeeds at most once per window (a cache placeholder stops concurrent duplicates); if the callback throws, the placeholder is released so the window can retry.
+With an `enum`, `reason` on the strategy, `userAbuse`, and `onBanUser` all collapse to the members you declared.
 
-## Health-check bypass and manual blocks
+`user-abuse` without `onBanUser` throws when the service is created. Logging in the callback without writing the store makes it look like the user was never banned. `userAbuse` with a `reason` that was never configured throws at runtime.
 
-Probe paths should not hit block logic: pass `bypass` to `.web()`. Ops can temporarily block / unblock an IP with `blockIP` / `unblockIP`; use `isIPBlocked` to query. For audit logs, hang `onBlockIP`—strategy trips, `ipAbuse` at limit, and manual `blockIP` all call it.
+## Options on `.web()`
 
-Blocked requests default to **403**; pass `blockedError` to align with rate-limit semantics (e.g. 429).
+`abuse.web()` can take no arguments. Pass an object when you need to allow health checks, or change the default 403.
+
+### bypass
+
+When it returns `true`, this request skips the block check and also skips honeypot / error-code accumulation. It may return sync or a Promise. If you omit it, nothing is skipped.
 
 ```typescript
-import { logger } from '@/services/logger.service';
-
-const abuse = new Abuse({
-  store,
-  strategies: [/* ... */],
-  onBlockIP: async (ip, reason, detail) => {
-    await logger.withBindings({ ip, reason, ...detail }, async () => {
-      logger.warn('abuse.block');
-    });
+abuse.web({
+  bypass: (ctx) => {
+    return ctx.request.pathname === '/health'; // [!code highlight]
   },
 });
+```
 
-mount: ([
-  // [!code focus:6]
+Put this layer back on `src/web.ts`’s `mount`. After an IP is blocked, `/health` should still succeed; other paths stay 403.
+
+If health checks are not allowed through, probe IPs can be blocked by 404 accumulation. If `bypass` is too wide, abuse protection might as well be unmounted.
+
+### blockedError
+
+The error thrown when an IP is already blocked; use it to change status and body. If you omit it, the status is **403**.
+
+When you want clients to treat it like rate limit (“try later”), use 429. For custom JSON, pass an `HttpError`.
+
+```typescript
+import { HttpError } from '@aomex/web';
+
+mount: [
   abuse.web({
-    bypass: (ctx) => {
-      return ctx.request.pathname === '/health';
-    },
-    blockedError: new HttpError(429, 'blocked', { code: 'ABUSE_BLOCKED' }),
+    blockedError: new HttpError(429, 'blocked', { code: 'ABUSE_BLOCKED' }), // [!code highlight]
   }),
   routers('./src/routers'),
 ],
-  await abuse.blockIP('203.0.113.8', '1 day'));
-await abuse.unblockIP('203.0.113.8');
 ```
 
-On the HTTP side, `onBlockIP`’s `reason` is commonly `'http-honeypot' | 'http-error' | 'ip-abuse' | 'manual'`; if the same instance also mounts a WebSocket event honeypot, you will also see `'socket-events'` (see [Abuse protection (WebSocket)](/en/websocket/abuse)). `detail.blockFor` is milliseconds; calling `blockIP` again on an already-blocked IP is a no-op (TTL not refreshed, callback not repeated).
+A blocked IP should then see 429, not 403. If the site mounted [error format](/en/web/errors), the final JSON shape still comes from that layer.
 
-::: tip
-Abuse blocks lean “caught you—sit out a while”; soft site-wide throttling still lives in [rate limiting](/en/web/security/rate-limit). Mount both: rate limit first for spikes, abuse for strategy tallies then block.
-:::
+## Block, unblock, and query by hand
 
-## Related
+Ops can block an IP without waiting for a strategy to fill. All three methods live on the same `abuse` instance:
 
-- [Rate limiting](/en/web/security/rate-limit)
-- [Abuse protection (WebSocket)](/en/websocket/abuse)
-- [Cache](/en/core/cache) (`store` adapters and `DurationInput`)
-- [CSRF protection](/en/web/security/csrf)
+| Method | What it does |
+| --- | --- |
+| `blockIP(ip, duration)` | Manual block. If not yet blocked, writes and calls `onBlockIP`; if already blocked, skips |
+| `unblockIP(ip)` | Lift the block |
+| `isIPBlocked(ip)` | Whether it is still blocked; returns `true` / `false` |
+
+`duration` is also `'1 day'` or milliseconds, and must be positive.
+
+```typescript
+await abuse.blockIP('203.0.113.8', '1 day');
+
+const blocked = await abuse.isIPBlocked('203.0.113.8');
+if (blocked) {
+  await abuse.unblockIP('203.0.113.8');
+}
+```
+
+You can call these from an admin route. After a manual block, that IP should 403 on business APIs; after `unblockIP` it should recover. Calling `blockIP` again on an already blocked IP does not refresh remaining time.
+
+```typescript
+router.post('/admin/abuse/block', {
+  action: async (ctx) => {
+    await abuse.blockIP('203.0.113.8', '1 day'); // [!code highlight]
+    const blocked = await abuse.isIPBlocked('203.0.113.8');
+    ctx.send({ blocked });
+  },
+});
+```
+
+In production, put admin auth on admin routes; see [Authentication](/en/web/auth/).
+
+Abuse blocks lean toward “caught, closed for a while”; site-wide soft limits still belong on [Rate limit](/en/web/security/rate-limit). Both can be mounted: rate limit sits forward and absorbs spikes; abuse accumulates by strategy, then blocks. Real client IP is on [proxyIP](/en/web/#proxyip).

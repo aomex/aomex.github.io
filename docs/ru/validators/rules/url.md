@@ -4,31 +4,51 @@ outline: deep
 
 # rule.url()
 
-Проверяет **строки URL**: аватары, домашние страницы, обратные вызовы, ссылки на документы (по умолчанию `http` / `https`).
+Адрес аватара, главная, платёжный callback, ссылка на документ — полный URL. `rule.url()` требует, чтобы строка разбиралась как URL и протокол был в списке разрешённых. По умолчанию принимаются только `http` и `https`. После успеха остаётся та же строка адреса, тип — `string`.
 
-Для общих методов цепочки см. [Общие цепочки](../chain); ниже — только **специфичные для rule** API.
+Нет `://`, протокол не из списка или это вообще не URL — на [теле запроса](/ru/web/body) обычно **422**. Опциональность / default — [общие цепочки](../chain).
+
+Когда аватар можно не заполнять, вставьте фрагмент в `src/schemas/profile.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const profileSchema = schema({
-  avatar: rule.url().optional(), // [!code highlight]
+export const profileBody = schema({
+  avatar: rule.url().optional(),
 });
-// 'https://cdn.example.com/u/1.png' → 通过；'not a url' → 失败
 ```
 
-- После проверки выводится как `string` (нормализованная строка URL-адреса во время выполнения — проверяйте типы, если вы полагаетесь на точную форму).
-- `scheme([...])` **заменяет** список протоколов по умолчанию; он не добавляется.
+- `{ avatar: 'https://cdn.example.com/u/1.png' }` → проходит
+- `{ avatar: 'not a url' }` или `'ftp://files.example.com/a'` (ftp в списке протоколов по умолчанию нет) → 422
 
-### scheme(schemes: string[])
+Свой метод этого правила — `scheme()`.
 
-**Когда использовать:** рабочие обратные вызовы только по протоколу HTTPS; внутренние зеркала, позволяющие `http`+`https`; редкие схемы (`ftp` и др.) указаны явно.
+## scheme(schemes: string[])
+
+**Заменяет** список разрешённых протоколов, а не дописывает к списку по умолчанию. Имена протоколов без учёта регистра. Без вызова по умолчанию `['http', 'https']`.
+
+Продакшен-callback только HTTPS, внутренний зеркальный контур принимает и http, и https, редкий протокол (например ftp) нужно явно перечислить — тогда меняйте.
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.url().scheme(['https']).required();
+rule.url().scheme(['https']);
 rule.url().scheme(['https', 'http']);
 ```
 
-Для общих цепочек см. [Общие цепочки](../chain); см. также [email](./email), [string](./string), [ip](./ip).
+Полный пример поля callback:
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const webhookBody = schema({
+  callback: rule.url().scheme(['https']),
+});
+```
+
+- `'https://hooks.example.com/pay'` → проходит
+- `'http://hooks.example.com/pay'` → 422 (в списке нет http)
+
+`scheme(['https'])` заменяет список по умолчанию. Если http всё ещё нужен, допишите `'http'` в тот же вызов.
+
+Рядом: [email](./email), [string](./string), [ip](./ip).

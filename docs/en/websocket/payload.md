@@ -4,56 +4,104 @@ outline: deep
 
 # Inbound payload
 
-The `data` clients send with an event is untrusted by default. Mount `payload()` on the event’s mount and declare fields with the [validators](/en/validators/) you already know; after it passes, use `ctx.payload` with narrowed types. On failure the framework pushes `{ event: 'error', data: { message } }` to **this** connection and **does not** enter `action`—same idea as HTTP body validation returning **422** without running the route.
+The `data` a client sends with an event is untrusted by default: fields may be missing, types may be wrong, text may be too long. Attach `payload()` on the event `mount`, and declare fields with the [validators](/en/validators/) you already use. After it passes, the handler uses `ctx.payload` directly, and the type is narrowed.
 
-Start with a chat inbound:
+If it fails, the framework pushes `{ event: 'error', data: { message } }` to **this connection**, and `action` does not run. That is the same idea as a failed body check on HTTP: the route handler never runs.
+
+If you cannot connect WebSocket yet, or you have not written `channel.on`, start with [App entry](/en/websocket/) and [Event channels](/en/websocket/channel). The project must be able to `import { rule } from '@aomex/common'`. Validator basics are on [Validators](/en/validators/). `payload` is exported from `@aomex/websocket`; you do not install another package.
+
+## Validate one chat inbound first
+
+Open or create `src/channels/chat.channel.ts` and paste the whole block. If the file already has the same event, delete the old `chat.send` first, or load throws that the event is already registered.
 
 ```typescript
+// src/channels/chat.channel.ts
 import { Channel, payload } from '@aomex/websocket';
 import { rule } from '@aomex/common';
 
 export const channel = new Channel();
 
-channel.on('chat.send', { // [!code focus:16]
+channel.on('chat.send', { // [!code focus:17]
   mount: [
-    payload({ // [!code highlight]
+    payload({
       roomId: rule.string(),
-      text: rule.string().max(2000),
+      text: rule.string().length({ max: 2000 }),
     }),
   ],
   action: async (ctx) => {
-    // here ctx.payload.roomId / text are already string
-    await ctx.room(ctx.payload.roomId).send(
-      'chat.message',
-      { from: ctx.client.id, text: ctx.payload.text },
-      { except: ctx.client },
-    );
+    await ctx
+      .room(ctx.payload.roomId)
+      .send(
+        'chat.message',
+        { from: ctx.client.id, text: ctx.payload.text },
+        { except: ctx.client },
+      );
   },
 });
 ```
 
-Clients still send the agreed shape:
+`payload({ ... })` is written the same way as HTTP `body()` / `query()`: a field table, `rule.object()`, a single scalar rule, or `schema(...)`. Chain methods (optional, default, transform) are on [Common chains](/en/validators/chain).
+
+Confirm `src/ws.ts` already mounts `channels('./src/channels')`, and that the HTTP entry has `attach`ed and started. Connect from the browser, then send a valid message:
 
 ```typescript
-socket.send(
-  JSON.stringify({
-    event: 'chat.send',
-    data: { roomId: 'lobby', text: 'hello' },
-  }),
-);
+const socket = new WebSocket('ws://localhost:3000/ws');
+socket.onopen = () => {
+  socket.send(
+    JSON.stringify({
+      event: 'chat.send',
+      data: { roomId: 'lobby', text: 'hello' },
+    }),
+  );
+};
+socket.onmessage = (ev) => {
+  console.log(JSON.parse(String(ev.data)));
+};
 ```
 
-When `text` is too long or `roomId` is missing, `onmessage` sees `event === 'error'` and the business action never runs. Do not re-hand-check `if (typeof raw.text !== 'string')` in action—it drifts from validation, error copy, and later AsyncAPI.
+This chat message is pushed to people who already `join('lobby')`. If you have not written the join event yet, temporarily change `action` to `await ctx.send('chat.message', ...)` so it only replies to you, and confirm the validation path works. Join-room usage is on [Event channels](/en/websocket/channel).
 
-::: tip
-Without `payload()`, `ctx.payload` is typed `unknown` and may never be assigned at runtime. For quick debugging you can read `ctx.rawPayload` (raw `data` from the frame); real interfaces should mount `payload()`.
-:::
-
-## Share a field set across events
-
-If every event may carry an optional `token`, hang it on the Channel constructor; each event adds its own `payload()` for business fields. Later same-name fields override earlier ones in the type.
+Then send a message that is missing a field on purpose:
 
 ```typescript
+socket.send(JSON.stringify({ event: 'chat.send', data: { text: 'hello' } }));
+```
+
+`onmessage` receives something like `{ event: 'error', data: { message: '...' } }`, and `action` does not run. If `text` is longer than 2000 characters, it also never enters business code.
+
+Do not write `if (typeof raw.text !== 'string')` again in `action`. That drifts from the validation copy and from later [AsyncAPI](/en/asyncapi/).
+
+If you did not attach `payload()`, `ctx.payload` has type `unknown`, and at runtime it may not be assigned at all. For a quick debug you can read `ctx.rawPayload` (the raw `data` in the frame). A real API should attach `payload()`.
+
+## What the client sees when validation fails
+
+The failure frame always uses the event name `error`, and the payload has `message`. The frontend can listen once:
+
+```typescript
+socket.onmessage = (ev) => {
+  const frame = JSON.parse(String(ev.data));
+  if (frame.event === 'error') { // [!code highlight]
+    console.log('error', frame.data.message);
+    return;
+  }
+  console.log(frame);
+};
+```
+
+The connection stays open. You can fix the fields and send again. Abuse protection is different: a ban pushes `error` and then closes the connection. See [Abuse protection](/en/websocket/abuse).
+
+If the handler itself throws, the framework also pushes `error` to the current connection. When you see `error` while wiring, check whether it is a validation failure, an unknown event, or a throw from business code.
+
+## Share a field across several events
+
+If every event may carry an optional `token`, attach it on `new Channel({ mount })`. Each event then attaches its own `payload()` for business fields. In the types, a later field with the same name covers the earlier one.
+
+Keep this in `src/channels/chat.channel.ts`. You can also keep two Channel files if that is how you split.
+
+```typescript
+import { Channel, payload } from '@aomex/websocket';
+import { rule } from '@aomex/common';
+
 export const channel = new Channel({
   mount: [
     payload({
@@ -65,24 +113,36 @@ export const channel = new Channel({
 channel.on('chat.send', { // [!code focus:12]
   mount: [
     payload({
-      text: rule.string().max(2000),
+      text: rule.string().length({ max: 2000 }),
     }),
   ],
   action: async (ctx) => {
     ctx.payload.token; // string | undefined
     ctx.payload.text; // string
+    await ctx.send('chat.echo', { text: ctx.payload.text });
   },
 });
 ```
 
-Input shapes match `body()` / `query()`: field tables, `rule.object()`, scalars, `schema(...)` all work. When generating [AsyncAPI](/en/asyncapi/), these declarations become inbound messages; skip the mount and that section of the doc is empty while runtime can still muddle through with `rawPayload`—easy to miss a broken contract during integration.
+The Channel `payload()` runs first. If `token` is present but is not a string, the event `payload()` and `action` after it do not run.
 
-::: tip
-Business errors like rate-limit trips or auth failures also conventionally push `event: 'error'` (or a dedicated event you declare in [emit](/en/websocket/emit)). Frontends listen to a small set of outbound events and stay simpler.
-:::
+You can try it from the browser like this:
 
-## Next
+```typescript
+socket.send(
+  JSON.stringify({
+    event: 'chat.send',
+    data: { token: 'abc', text: 'hello' },
+  }),
+);
+```
 
-- [Outbound emit](/en/websocket/emit)
-- [Event channels](/en/websocket/channel)
-- [Validators quick start](/en/validators/)
+If it worked, you receive `chat.echo`.
+
+## How this relates to docs
+
+When you generate [AsyncAPI](/en/asyncapi/), these declarations are written into inbound messages. If you omit `payload()`, that section of the document is empty, while runtime can still run business code from `rawPayload`. During wiring it is hard to notice that the contract is missing. When you change a field, change only `payload()`. Validation, types, and docs change together.
+
+Rate-limit hits, auth failures, and similar business errors usually also push `event: 'error'`, or a dedicated event you declared in [emit](/en/websocket/emit). The frontend then listens to a small set of exits, which stays simpler.
+
+How to declare outbound event names and payloads is on [Outbound emit](/en/websocket/emit). To scan these declarations into a document, see [Generate AsyncAPI](/en/asyncapi/).

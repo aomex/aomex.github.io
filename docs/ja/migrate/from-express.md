@@ -4,21 +4,15 @@ outline: deep
 
 # Express から移行
 
-Express の「`app.get` + `req` / `res` / `next`」を aomex に対応させる：入口は `WebApp`、ルートは `Router` ファイルへ、検証は mount へ、レスポンスは `ctx.send`。DB 照会・価格計算などの業務関数は多くそのまま action に `import` するか [サービス層](/ja/core/service) に収められる。
+[Express](https://expressjs.com/) はよく使われる Node.js の HTTP フレームワークです。`app.get` でパスを登録し、`(req, res, next)` の中でリクエストを読み、応答を書きます。このページはその書き方を aomex に合わせます。入口は `WebApp` に替え、ルートは `Router` ファイルに分け、検証は mount に置き、応答は `ctx.send` です。データベースや料金計算などの業務関数は、たいてい action の中でそのまま呼べるか、[サービス層](/ja/core/service) にまとめられます。
 
-共通の心構えと推奨順は [移行ガイド概要](/ja/migrate/)。まだ aomex プロジェクトがなければ先に [クイックインストール](/ja/starting/installation)。
+リポジトリ全体の順番は [移行ガイドの概要](/ja/migrate/) を見てください。
 
-## このページでやること
+先に [クイックインストール](/ja/starting/installation) で aomex のプロジェクトを作り、`http://localhost:3000` で `Hello World` が見えること、Docker が動いていることを確認します。それから元の Express プロジェクトを開き、いちばん簡単な GET を一本、最初の切り口にします。スキャフォールドはすでに `src/web.ts` の logger、language、proxyIP を書いてあります。移している間は、この三項目を先に消さないでください。一つ欠けると TypeScript がエラーを出し、サービスも上がりません。
 
-1. `express()` + `listen` を `WebApp` に置き換える
-2. 一本の `app.get` を `src/routers` の action にする
-3. 手書き parse を `query()` / `body()` / `params()` に換える
-4. `(req, res, next)` ミドルウェアを `middleware.web` にする
-5. `res.json` / `next(err)` を `ctx.send` / `ctx.throw` に揃える
+## アプリの入口を WebApp に合わせる
 
-## アプリケーション入口
-
-Express では `app` を作り、グローバルミドルウェアを掛け、`listen` する：
+Express のよくある書き方は、`app` を作り、グローバルなミドルウェアを載せ、`listen` することです。
 
 ```typescript
 import express from 'express';
@@ -29,16 +23,24 @@ app.use(express.urlencoded({ extended: true }));
 app.listen(3000);
 ```
 
-aomex では `new WebApp`。**logger、language、proxyIP の三つは必須**——一つ欠けるとコンパイラがエラーにする。ルートは `mount` で掛け、`app.use('/users', userRouter)` のように散らばった呼び出しではない：
+aomex では `new WebApp` を使います。**logger、language、proxyIP の三つは必須**です。ルートは `mount` で載せ、あちこちで `app.use('/users', userRouter)` を呼ぶのではありません。
+
+スキャフォールドが生成した `src/web.ts` を開くと、次のような構造が見えます（ミドルウェアの数は作成時の選択肢によります）。ルートを移すときは、先に最後にこの項目があることを確認してください。
 
 ```typescript
+mount: [routers('./src/routers')],
+```
+
+下は対照用の最小の入口で、三つの必須項目が見えやすいようにしています。スキャフォールドのファイルはこれより充実しているので、普段はスキャフォールドのファイルを正とし、すでに載っている CORS やエラー形式などのミドルウェアを、ファイルごと上書きしないでください。
+
+```typescript
+// 対照用だけ。普段はスキャフォールドが生成した src/web.ts を直し、このファイルで上書きしない。
 import { routers, WebApp } from '@aomex/web';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:5]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  logger, // [!code focus:5]
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [routers('./src/routers')],
 });
@@ -46,22 +48,18 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Express                     | aomex                                               | 説明                                                              |
-| --------------------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
-| `express.json()`            | ルート上の [body()](/ja/web/body)                   | エンドポイントごとに宣言して解析；サイト全体の上限は `WebApp` の `body.payload.maxSize` |
-| `app.set('trust proxy', …)` | `proxyIP`                                           | `ctx.request.ip` を決める；本番で偽造可能な detect で済ませない |
-| `morgan` / 自前 access log  | [アクセスログ](/ja/web/middleware/access-log) など、`mount` へ | 順は `routers` の前                                             |
-| SIGTERM を自分で後始末      | アプリシャットダウン + サービス `onDestroy`         | [Web アプリケーション入口](/ja/web/) · [サービス層](/ja/core/service) |
+| Express | aomex | 説明 |
+| --- | --- | --- |
+| `express.json()` | ルート上の [body()](/ja/web/body) | API ごとに宣言して解析する。サイト全体のサイズ上限は `WebApp` の `body.payload.maxSize` |
+| `app.set('trust proxy', …)` | `proxyIP` | `ctx.request.ip` を決める。ローカルは `detect` でよい。本番はリバースプロキシの層数に合わせて `specify` にする |
+| `morgan` / 自前のアクセスログ | [アクセスログ](/ja/web/middleware/access-log) | `mount` に載せ、順番は `routers` の前 |
+| プロセスが SIGTERM を受けて自分で後始末 | アプリのシャットダウン + サービスの解放 | [Web アプリのエントリ](/ja/web/) · [サービス層](/ja/core/service) を見てください |
 
-ローカル実行：
+`language` が司るのは検証失敗などのフレームワークの案内文で、ページ上の業務の多言語は [業務の国際化](/ja/advanced/i18n) を見てください。`proxyIP: { mode: 'detect' }` はローカル向きです。本番で前に Nginx があるのに detect のままだと、クライアントが転送ヘッダを偽装でき、ログとリスク管理の IP が正しくなりません。本番の書き方は [Web アプリのエントリ](/ja/web/) を見てください。`pnpm start` を動かしたまま、ブラウザでまだトップの `Hello World` が開けるなら、入口は壊れていません。
 
-```bash
-node --import tsx/esm --watch src/web.ts
-```
+## GET を一本、Router ファイルに書く
 
-## ルート登録
-
-Express ではハンドラを `app` に直接掛けるか、`express.Router()` に分ける：
+Express は処理関数を直接 `app` に載せることも、`express.Router()` に分けることもできます。
 
 ```typescript
 import { Router } from 'express';
@@ -73,7 +71,9 @@ users.get('/', async (req, res) => {
 app.use('/users', users);
 ```
 
-aomex の約束：**ドメインごとに一つの `*.router.ts`**、`Router` を export し、`routers('./src/routers')` でディレクトリを走査して掛ける（テスト時はインスタンス配列も可）：
+aomex の約束は、ドメイン一つに `*.router.ts` ファイル一つで、`router` という名前の Router をエクスポートすることです。`routers('./src/routers')` がこのディレクトリを走査します。ファイル名が違う、または Router をエクスポートしていないと、このパスは現れません。
+
+`src/routers/user.router.ts` を新しく作り、貼ります。
 
 ```typescript
 // src/routers/user.router.ts
@@ -81,52 +81,54 @@ import { Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-// [!code focus:5]
-router.get('/', {
+router.get('/', { // [!code focus:5]
   action: async (ctx) => {
     ctx.send([{ id: 1, name: 'Ada' }]);
   },
 });
 ```
 
-```typescript
-import { routers, WebApp } from '@aomex/web';
+`prefix: '/users'` は Express の `app.use('/users', users)` に当たります。ファイルの `'/'` の最終パスは `/users` です。
 
-new WebApp({
-  // logger、language、proxyIP …
-  mount: [routers('./src/routers')], // [!code highlight]
-});
+`pnpm start` が動いていれば、保存したあとでたいてい再読み込みされます。ブラウザで [http://localhost:3000/users](http://localhost:3000/users) を開くと、次が見えるはずです。
+
+```json
+[{ "id": 1, "name": "Ada" }]
 ```
 
-| Express                           | aomex                                                       |
-| --------------------------------- | ----------------------------------------------------------- |
-| `Router({ mergeParams })`         | パスパラメータは**そのルート**の `params()` で宣言          |
-| `router.route('/x').get().post()` | それぞれ `router.get` / `router.post`                       |
-| `app.use('/v1', v1Router)`        | `new Router({ prefix: '/v1' })` または複数の prefix ファイル |
-| 404 兜底ミドルウェア              | 未マッチはフレームワークが処理；業務の「リソースなし」は `ctx.throw(404)` |
+次でも確かめられます。
 
-メソッド級・ルート級 mount、ドキュメントフィールド、ルート無効化などは [HTTP ルート](/ja/web/router)。
+```bash
+curl -i http://localhost:3000/users
+```
 
-## リクエストを読む：headers、IP、生の query
+| Express | aomex |
+| --- | --- |
+| `Router({ mergeParams: true })` | パスパラメータはこのルートの `params()` で宣言する |
+| `router.route('/x').get().post()` | `router.get` / `router.post` をそれぞれ書く |
+| `app.use('/v1', v1Router)` | `new Router({ prefix: '/v1' })`、または接頭辞付きのファイルを複数 |
+| 404 の受け皿ミドルウェア | マッチしないパスはフレームワークが扱う。業務上「このデータが見つからない」は `ctx.throw(404, '…')` |
 
-ミドルウェアやログを移すとき、フィールド名を合わせる：
+`export const users = new Router()` と書くと走査では見つからず、`/users` にアクセスすると 404 になります。`ctx.send` を書き忘れると、クライアントは JSON を受け取れません。メソッド単位とルート単位の mount、ドキュメントのフィールド、あるルートを一時的に閉じることは [API ルート](/ja/web/router) を見てください。
 
-| Express                       | aomex（よく使う）                                                             |
-| ----------------------------- | ----------------------------------------------------------------------------- |
-| `req.method` / `req.url`      | `ctx.request.method` / パス関連フィールド（型ヒントに従う）                   |
-| `req.headers['x-request-id']` | `ctx.request.headers['x-request-id']`                                         |
-| `req.ip`                      | `ctx.request.ip`（`proxyIP` に依存）                                          |
-| `req.query`（未検証）         | 業務入力は `query()` 後の `ctx.query`；生の広い型は `ctx.request.query`       |
-| `req.params`                  | `params()` 後の `ctx.params`                                                  |
-| `req.body`                    | `body()` 後の `ctx.body`                                                      |
+## リクエストのフィールドは ctx のどちら側か
 
-::: warning
-`query()` / `body()` / `params()` を掛けていないとき、`ctx.request.*` を「検証済みの業務入力」にしない——型が広く、自動 422 にもならない。
-:::
+ミドルウェアやログを移すときは、この表でフィールドを探してください。
 
-## 入力検証
+| Express | aomex |
+| --- | --- |
+| `req.method` / `req.url` | `ctx.request.method` / `ctx.request.url` |
+| `req.headers['x-request-id']` | `ctx.request.headers['x-request-id']` |
+| `req.ip` | `ctx.request.ip`（`proxyIP` の影響を受ける） |
+| `req.query`（未検証） | 業務の入力は `query()` を載せたあとの `ctx.query`。元の値は `ctx.request.query` |
+| `req.params` | `params()` を載せたあとの `ctx.params` |
+| `req.body` | `body()` を載せたあとの `ctx.body` |
 
-Express 自体は検証しない。手書き、または Zod / celebrate / express-validator が多い：
+`query()` / `body()` / `params()` を載せていないときは、`ctx.request.*` をすでに検査済みの業務入力として使わないでください。それらの値の型は広く、自動で 422 を返すこともありません。
+
+## 手書きの解析をルート上の検証に替える
+
+Express 自体は検証しません。よくあるのは手書きか、別の検証ライブラリを載せることです。
 
 ```typescript
 app.get('/users', async (req, res) => {
@@ -145,16 +147,18 @@ app.post('/users', async (req, res) => {
 });
 ```
 
-aomex ではルールをルートの mount に掛ける。通過後に型が狭まり、失敗は自動 **422** で **action に入らない**：
+aomex では規則をルートの mount に載せます。検査が通ると型が絞られ、失敗すると自動で **422** になり、action には入りません。
+
+`src/routers/user.router.ts` をファイルごと次に替えます。
 
 ```typescript
+// src/routers/user.router.ts
 import { rule } from '@aomex/common';
 import { body, query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
-  // [!code focus:14]
+router.get('/', { // [!code focus:13]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -182,32 +186,48 @@ router.post('/', {
 });
 ```
 
-パスパラメータも先に検証する：
+自分で確かめる:
+
+```bash
+curl -i "http://localhost:3000/users"
+curl -i "http://localhost:3000/users?page=2&size=10"
+curl -i "http://localhost:3000/users?page=abc"
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a"}'
+```
+
+パラメータなしのとき `page` は `1`、`page=abc` は 422、正当な POST は 201、ユーザー名が短すぎると 422 です。
+
+パスパラメータも先に検査します。次の段を同じルートファイルに足します。
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-
-export const router = new Router({ prefix: '/users' });
-
 router.get('/:id', {
-  // [!code focus:8]
-  mount: [params({ id: rule.int().min(1) })],
+  mount: [params({ id: rule.int().min(1) })], // [!code highlight]
   action: async (ctx) => {
     ctx.send({ id: ctx.params.id });
   },
 });
 ```
 
-複数の一覧でページングを共有するなら `src/schemas/*.schema.ts` に抜き、`query(listQuerySchema)`。[クエリ文字列](/ja/web/query) · [リクエストボディ](/ja/web/body) · [パスパラメータ](/ja/web/params) · [バリデータ](/ja/validators/)。
+同時に、ファイル先頭の import に `params` を足します。
 
-ファイルアップロードは Express では multer が多い；aomex は [ファイルアップロード attach](/ja/web/attach)（`rule.file()`）。同じルートに multer を重ねない。
+```typescript
+import { body, params, query, Router } from '@aomex/web';
+```
 
-## ミドルウェア
+`/users/1` にアクセスすると `{"id":1}` が返り、`/users/abc` は 422 になるはずです。
 
-Express は `(req, res, next)`；エラーはよく `next(err)`。aomex はオニオンモデル `(ctx, next)`：**必ず `await next()`**。業務拒否は `ctx.throw` / throw。`next(err)` に頼らない。
+複数の一覧 API でページングを共有するときは、`src/schemas/*.schema.ts` に抜き出してから `query(listQuerySchema)` します。[クエリ文字列](/ja/web/query) · [リクエストボディ](/ja/web/body) · [パスパラメータ](/ja/web/params) · [バリデータ](/ja/validators/) を見てください。Express のファイルアップロードではよく multer を使います。aomex は [ファイルアップロード attach](/ja/web/attach)（`rule.file()`）です。同じルートにもう一層 multer を載せないでください。
 
-Express：
+## Express ミドルウェアを `(ctx, next)` に替える
+
+Express のミドルウェアは `(req, res, next)` で、エラー時はよく `next(err)` を呼びます。aomex は `(ctx, next)` です。後ろの処理を続けるときは、必ず `await next()` します。業務上の拒否は `ctx.throw` を使い、もう `next(err)` にはしません。
+
+Express:
 
 ```typescript
 function requestId(req, res, next) {
@@ -217,21 +237,23 @@ function requestId(req, res, next) {
 app.use(requestId);
 ```
 
-aomex——ctx にフィールドを載せるときはジェネリクスで宣言し、後ろの action が補完できるようにする：
+aomex: ctx にフィールドを載せるときは、ジェネリクスでフィールド名と型を宣言し、後ろの action が補完できるようにします。
+
+`src/middleware/request-id.md.ts` を新しく作ります。
 
 ```typescript
+// src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.web<{
+export const withRequestId = middleware.mixin<{
   readonly requestId: string;
 }>(async (ctx, next) => {
-  // [!code focus:4]
-  ctx.requestId = crypto.randomUUID();
+  ctx.requestId = crypto.randomUUID(); // [!code focus:3]
   await next();
 });
 ```
 
-サイト全体に掛ける（`routers` の前）：
+サイト全体に載せるときは、`src/web.ts` を開き、既存の `mount` 配列の、`routers('./src/routers')` の前に `withRequestId` を足します。スキャフォールドがすでに持っているほかの項目は消さないでください。最小の対照は次のとおりです。
 
 ```typescript
 import { routers, WebApp } from '@aomex/web';
@@ -240,17 +262,26 @@ import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ja-JP' },
   proxyIP: { mode: 'detect' },
   mount: [
-    // [!code focus:3]
-    withRequestId,
+    withRequestId, // [!code focus:3]
     routers('./src/routers'),
   ],
 });
 ```
 
-一群のリソースにログインが要るときは [`@aomex/auth`](/ja/web/auth/)（自作 JWT / 独自ヘッダ専用の Express ミドルウェアを続けて掛けない）：
+サイト全体に載せ、ctx にフィールドを足したあとは、`src/web.ts` にスキャフォールドの `declare module '@aomex/web'` を残してください。そうしないと、実行時には `ctx.requestId` があるのに、エディタは知りません。[Web アプリのエントリ](/ja/web/) を見てください。
+
+一組のリソースでログインが必要なときは、[`@aomex/auth`](/ja/web/auth/) を使います。自前の JWT や、独自ヘッダだけを見る Express ミドルウェアを載せ続けないでください。スキャフォールドは既定で Bearer を付けるので、そのとき `@aomex/auth` はすでに入っています。作成時に「なし」を選んだ場合は、プロジェクトのルートで実行します。
+
+```bash
+pnpm add @aomex/auth
+```
+
+すぐ curl で確かめられるように、下の `onLoaded` は先に固定の開発トークンを認めます。本当のユーザー表につないだら、データベースを見るように替えます。
+
+`src/middleware/auth.md.ts` がすでにあれば、下の内容で直します。なければ新しく作ります。
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -261,98 +292,103 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada' };
       },
     }),
   },
 });
 ```
 
+`src/routers/admin.router.ts` を新しく作ります。
+
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
+});
+
+router.get('/stats', {
+  action: async (ctx) => {
+    ctx.send({ user: ctx.auth.bearer.data });
+  },
 });
 ```
 
-| どこに掛ける          | いつ                                            |
-| --------------------- | ----------------------------------------------- |
-| `WebApp.mount`        | CORS、アクセスログ、requestId、formatError      |
-| `Router({ mount })`   | `/admin` 一群にログインが要る（上の例）         |
-| 単一路ートの `mount`  | そのルート固有の body/query、または `auth.authorize(...)` |
+自分で確かめる:
 
-層、`.skip`、型のマージは [ミドルウェア](/ja/core/middleware)。戦略は [認証](/ja/web/auth/)。
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+```
 
-::: warning
-Express ミドルウェアをそのまま `mount: [expressCors()]` で aomex に入れない——署名は `req/res/next` で、Props マージもない。`middleware.web` に書き直すか、包み関数で `ctx.request` を読み `ctx.send` を呼ぶ。公式の CORS / Helmet / 圧縮などは対応する `@aomex/*` を入れる。
-:::
+1 本目は 401、2 本目は 200 で、ユーザーオブジェクトが戻るはずです。
 
-## レスポンスとエラー
+| どこに載せるか | いつ |
+| --- | --- |
+| `WebApp` の `mount` | CORS、アクセスログ、requestId、formatError |
+| `Router({ mount })` | `/admin` 全体でログインが必要（上の例） |
+| 一本のルートの `mount` | この一本専用の body / query、または `auth.authorize(...)` |
 
-| Express                                    | aomex                                                          |
-| ------------------------------------------ | -------------------------------------------------------------- |
-| `res.json(data)`                           | `ctx.send(data)`（既定 200）                                   |
-| `res.status(201).json(data)`               | `ctx.send(201, data)`                                          |
-| `res.sendStatus(204)`                      | `ctx.send(204)`                                                |
-| `res.type('html').send(html)`              | [レスポンスの制約](/ja/web/response) の能力に従う；状態と型を明示するのがよい |
-| `res.redirect(302, '/x')`                  | `ctx.redirect('/x')`（状態省略時は既定 302）                   |
-| `next(err)` / `res.status(404).json(...)`  | `ctx.throw(404, '未找到')`                                     |
-| 中央 `app.use((err, req, res, next) => …)` | [formatError](/ja/web/errors)                                  |
+Express のミドルウェアをそのまま aomex の `mount` に書かないでください。署名は `req/res/next` で、型も合流しません。aomex のミドルウェアに書き直すか、包み関数の中で `ctx.request` を読み、`ctx.send` を呼びます。公式の CORS / Helmet / 圧縮などは、対応する `@aomex/*` パッケージを直接入れます。層の詳細は [ミドルウェア](/ja/core/middleware)、ストラテジーの説明は [認証](/ja/web/auth/) を見てください。
+
+## 応答とエラーの書き方
+
+| Express | aomex |
+| --- | --- |
+| `res.json(data)` | `ctx.send(data)`（既定は 200） |
+| `res.status(201).json(data)` | `ctx.send(201, data)` |
+| `res.sendStatus(204)` | `ctx.send(204)` |
+| `res.redirect(302, '/x')` | `ctx.redirect('/x')`（ステータスコードを省略すると既定は 302） |
+| `next(err)` / `res.status(404).json(...)` | `ctx.throw(404, '見つかりません')` |
+| 中央の `app.use((err, req, res, next) => …)` | [formatError](/ja/web/errors) |
+
+「id でユーザーを取る」を貼れる版にします。下の関数とルートを `src/routers/user.router.ts` にまとめます（すでに `GET /:id` があるなら、この段で置き換えます）。
 
 ```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
+const findUser = async (id: number) => {
+  if (id === 1) {
+    return { id: 1, name: 'Ada' };
+  }
+  return null;
+};
 
-const router = new Router({ prefix: '/users' });
-
-router.get('/:id', {
-  // [!code focus:11]
+router.get('/:id', { // [!code focus:10]
   mount: [params({ id: rule.int().min(1) })],
   action: async (ctx) => {
     const user = await findUser(ctx.params.id);
     if (!user) {
-      return ctx.throw(404, '用户不存在');
+      return ctx.throw(404, 'ユーザーが見つかりません');
     }
     ctx.send(user);
   },
 });
 ```
 
-統一エラー JSON 封筒：`formatError` を `routers` の**外側・手前**に掛ける。成功体を制約して OpenAPI に書くなら [response()](/ja/web/response)。
+```bash
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/99
+curl -i http://localhost:3000/users/abc
+```
 
-## 非同期とエラー伝播
+それぞれ 200、404、422 になるはずです。スキャフォールドの `src/web.ts` は、たいていすでに `formatError` を載せています（エクスポート名は `globalErrorRewrite`）。それがあるとエラーは JSON になり、ないと既定はプレーンテキストです。揃った封筒の書き方は [エラー形式](/ja/web/errors) を見てください。成功時のボディを縛り、OpenAPI に書くときは、さらに [response()](/ja/web/response) を載せます。
 
-Express 4 では async の throw が未処理 rejection になりやすく、包み関数や `express-async-errors` が要ることが多い。aomex の action / ミドルウェアは Promise で伝播し、未捕捉はアプリのエラー処理へ入り `logger` に出る。
+非同期関数の中で投げたエラーは、aomex が Promise として下へ伝え、受け止めなかったものは `logger` に記録します。リソースがない、権限が足りないときは `ctx.throw` を使います。検証失敗は `query` / `body` / `params` に任せ、422 を手書きする必要はありません。プログラミング上のエラーは `Error` を投げてもよく、フレームワークは 5xx として記録しますが、スタックをクライアントに返さないでください。
 
-| 場面                   | 推奨                                           |
-| ---------------------- | ---------------------------------------------- |
-| リソースなし、権限不足 | `ctx.throw(404                                 | 403, '…')` |
-| 検証失敗               | `query`/`body`/`params` に任せ、手書き 422 は不要 |
-| プログラミング誤り、ドライバ例外 | Error を投げてよい。フレームワークが 5xx；スタックをクライアントに返さない |
+## 静的ファイル、CORS、および Console
 
-## 静的ファイルと CORS
-
-| Express                    | aomex                                |
-| -------------------------- | ------------------------------------ |
+| Express | aomex |
+| --- | --- |
 | `express.static('public')` | [静的ファイル](/ja/web/middleware/serve-static) |
-| `cors` パッケージ          | [CORS](/ja/web/middleware/cors)             |
+| `cors` パッケージ | [CORS](/ja/web/middleware/cors) |
 
-どちらも `WebApp.mount`（または必要な Router）へ。`routers` との順に注意。
+スキャフォールドはたいていすでに CORS を載せています。どれも `WebApp` の `mount`（または必要な Router）に置き、`routers` の前に置きます。
 
-## Console と一緒に移す
-
-Express プロジェクトには `scripts/migrate.js` や独立の `bin/` が多い。aomex では [Console コマンド](/ja/console/) にし、Web と **同じ** `services` / `schemas` を共有すると、検証とデータアクセスが二重にならない。定期実行は [Cron](/ja/console/cron)。
-
-## 次のステップ
-
-1. [Web アプリケーション入口](/ja/web/) — 必須項目、mount 順、シャットダウン、body 上限
-2. [HTTP ルート](/ja/web/router) — prefix、メソッド級 mount、docs
-3. [バリデータ](/ja/validators/) — `rule.*` で型を狭める
-4. [サービス層](/ja/core/service) — DB 照会を action から出す
-5. [認証](/ja/web/auth/) — 自作 JWT ミドルウェアの代替
-6. 他フレームワーク対照は [移行ガイド概要](/ja/migrate/)
+Express のプロジェクトには、よく `scripts/migrate.js` や独立した `bin/` があります。aomex ではこれらを [Console のコマンド](/ja/console/) にし、Web と `services` / `schemas` を共有できます。定期タスクは [Cron](/ja/console/cron) を見てください。HTTP を移し終えたら、別のターミナルで `pnpm aomex hello` を実行し、コマンドの入口も残っているか確認できます。ほかのフレームワークの対照は [移行ガイドの概要](/ja/migrate/) を見てください。

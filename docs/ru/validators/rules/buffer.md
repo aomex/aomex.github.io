@@ -4,34 +4,37 @@ outline: deep
 
 # rule.buffer()
 
-Проверяет **Node.js `Buffer`**: шестнадцатеричную подпись, зашифрованный текст, необработанные байты в заданиях очереди (не обычные поля JSON `Buffer`).
+Байты подписи, шифротекст, сырые данные задачи очереди в Node.js часто лежат в `Buffer`. `rule.buffer()` после успеха даёт `Buffer`. По умолчанию принимается только настоящий `Buffer`. Браузер или обычный JSON body Buffer передать не могут, публичный API почти всегда сочетают с `parseFrom()` и сначала принимают hex / base64 строку.
 
-Для общих методов цепочки см. [Общие цепочки](../chain); ниже — только **специфичные для rule** API.
+Это не Buffer и кодировку разобрать нельзя — на [теле запроса](/ru/web/body) обычно **422**. Нужен общий `Uint8Array`, без привязки к Node Buffer — [uint8array](./uint8array). Проверить только «похоже ли на hex», не превращая в байты — [hash](./hash) или [string](./string). Опциональность / default — [общие цепочки](../chain).
+
+Вставьте фрагмент в `src/schemas/attestation.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const attestationSchema = schema({
-  signature: rule.buffer().parseFrom('base64').required(), // [!code highlight]
+export const attestationBody = schema({
+  signature: rule.buffer().parseFrom('base64'),
 });
-// 'SGVsbG8=' → Buffer
 ```
 
-- По умолчанию только реальные `Buffer` экземпляры; Строки JSON не преобразуются автоматически без `parseFrom`.
-- После `parseFrom('hex', 'base64')` поле по-прежнему будет отображаться как `Buffer`.
-- Тела JSON браузера не могут содержать `Buffer` — общедоступные API почти всегда используют строки + `parseFrom`.
+- `{ signature: 'SGVsbG8=' }` → `Buffer` (содержимое `Hello`)
+- без `parseFrom` та же строка → 422
+- `{ signature: '!!!' }` → 422
 
-### parseFrom(...encodings: 'hex' | 'base64')
+## parseFrom(...encodings)
 
-**Когда использовать:** REST JSON с шестнадцатеричными подписями или байтами изображения в формате Base64; вы можете перечислить несколько кодировок, которые можно попробовать во время выполнения.
+Пытается восстановить `Buffer` из строки. Можно писать `'hex'`, `'base64'` или оба — пробуются в том порядке, в котором вы их перечислили. REST JSON шлёт hex-подпись, байты картинки в base64 — для этого. У hex разрешён префикс `0x`; длина шестнадцатеричной записи должна быть чётной.
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.buffer().parseFrom('base64').required();
+rule.buffer().parseFrom('base64');
 rule.buffer().parseFrom('hex', 'base64');
 ```
 
-Чтобы принять шестнадцатеричные строки без создания `Buffer`, используйте [string](./string) + `match` или фиксированную длину [hash](./hash). Для общего `Uint8Array`, не только Node `Buffer`, см. [uint8array](./uint8array).
+- при `parseFrom('hex')` `'48656c6c6f'` или `'0x48656c6c6f'` → `Buffer`
+- hex нечётной длины (например `'abc'`) → 422
+- значение, которое уже `Buffer`, строковый разбор не проходит, сразу успех
 
-Для общих цепочек см. [Общие цепочки](../chain); см. также [uint8array](./uint8array), [file](./file), [hash](./hash), [string](./string).
+Рядом: [uint8array](./uint8array), [file](./file), [hash](./hash), [string](./string).

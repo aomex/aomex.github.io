@@ -4,35 +4,38 @@ outline: deep
 
 # rule.uint8array()
 
-Проверяет байты **`Uint8Array`**: сырые байты, подписи и шифротекст в браузере / универсальных runtime. `Buffer` — подкласс `Uint8Array` и тоже принимается.
+Сырые байты, подпись, шифротекст в общем рантайме чаще живут в `Uint8Array`, без привязки к Node `Buffer`. `rule.uint8array()` после успеха даёт `Uint8Array`. `Buffer` — подкласс `Uint8Array`, его тоже принимают.
 
-Для общих методов цепочки см. [Общие цепочки](../chain); ниже — только **специфичные для rule** API.
+По умолчанию принимается только настоящий `Uint8Array` (включая Buffer). JSON body бинарные данные не передаёт, публичный API почти всегда сочетают с `parseFrom()` и сначала принимают hex / base64 строку. Кодировку разобрать нельзя — на [теле запроса](/ru/web/body) обычно **422**.
+
+Нужен только Node.js `Buffer`, без обычного `Uint8Array` — [buffer](./buffer). Проверить только форму hex, не превращая в байты — [hash](./hash) или [string](./string). Опциональность / default — [общие цепочки](../chain).
+
+Вставьте фрагмент в `src/schemas/attestation.schema.ts`:
 
 ```typescript
 import { rule, schema } from '@aomex/common';
 
-export const attestationSchema = schema({
-  signature: rule.uint8array().parseFrom('base64').required(), // [!code highlight]
+export const attestationBody = schema({
+  signature: rule.uint8array().parseFrom('base64'),
 });
-// 'SGVsbG8=' → Uint8Array
 ```
 
-- По умолчанию только настоящий `Uint8Array` (включая `Buffer`); строки JSON без `parseFrom` сами не конвертируются.
-- После `parseFrom('hex', 'base64')` поле по-прежнему выводится как `Uint8Array`.
-- Если нужен только Node.js `Buffer`, а не общий `Uint8Array`, используйте [rule.buffer()](./buffer).
-- JSON body браузера не может нести бинарные данные — публичные API почти всегда используют строки + `parseFrom`.
+- `{ signature: 'SGVsbG8=' }` → `Uint8Array`
+- без `parseFrom` та же строка → 422
 
-### parseFrom(...encodings: 'hex' | 'base64')
+## parseFrom(...encodings)
 
-**Когда использовать:** REST JSON с hex-подписью или base64 байтами картинки; можно перечислить несколько — реализация пробует по порядку.
+Пытается восстановить `Uint8Array` из строки. Можно писать `'hex'`, `'base64'` или оба. REST JSON шлёт hex-подпись, байты картинки в base64 — для этого. У hex разрешён префикс `0x`, длина должна быть чётной.
 
 ```typescript
 import { rule } from '@aomex/common';
 
-rule.uint8array().parseFrom('base64').required();
+rule.uint8array().parseFrom('base64');
 rule.uint8array().parseFrom('hex', 'base64');
 ```
 
-Чтобы принять строки, похожие на hex, не превращая их в байты, используйте [string](./string) + `match` или фиксированную длину [hash](./hash).
+- `'48656c6c6f'` при `parseFrom('hex')` → `Uint8Array`
+- hex нечётной длины → 422
+- значение, которое уже `Uint8Array` или `Buffer`, проходит сразу
 
-Для общих цепочек см. [Общие цепочки](../chain); см. также [buffer](./buffer), [file](./file), [hash](./hash), [string](./string).
+Рядом: [buffer](./buffer), [file](./file), [hash](./hash), [string](./string).

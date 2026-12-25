@@ -4,23 +4,38 @@ outline: deep
 
 # rule.stream()
 
-Validates a **readable stream** (Node `Readable`): export job sources, subprocess stdout, internal job pipes—not JSON body fields.
+The source of an export job, child-process stdout, and an internal job pipe hand you a Node.js stream object (an instance of `stream.Stream`). `rule.stream()` checks that. After a pass the type is a stream.
 
-For shared chaining methods see [Common chains](../chain); below covers **rule-specific** APIs only.
+JSON deserialization never produces a real stream. Do not expect this rule on an ordinary HTTP JSON route. It fits scripts, internal jobs, or cases where the process already holds a stream. Uploaded file objects use [file](./file). Bytes already read into memory use [buffer](./buffer).
+
+There is no `default()`. When the field may be omitted, use [optional](../chain). There are no other dedicated chain methods either. Manual checks are on [validate](../validate).
+
+Paste this into `src/schemas/export.schema.ts`:
+
+```typescript
+import { rule, schema } from '@aomex/common';
+
+export const exportInput = schema({
+  format: rule.literal('csv'),
+  source: rule.stream(), // [!code highlight]
+});
+```
+
+Validate in a script. Create `src/scripts/check-export.ts` (change the import path to match where you put the script):
 
 ```typescript
 import { Readable } from 'node:stream';
-import { rule, schema } from '@aomex/common';
+import { validate } from '@aomex/common';
+import { exportInput } from '../schemas/export.schema';
 
-export const exportSchema = schema({
-  format: rule.literal('csv'),
-  source: rule.stream().required(), // [!code highlight]
-});
-// Readable.from([...]) → pass; { foo: 1 } → fail
+const input = { // [!code focus:6]
+  format: 'csv' as const,
+  source: Readable.from(['id,name\n', '1,Ada\n']),
+};
+
+const data = await validate(input, exportInput);
 ```
 
-- Narrows to a readable stream type after validation (see `Validator.Infer`).
-- No rule-specific chain; `optional` / `required` see [Common chains](../chain).
-- JSON deserialization never yields a real stream—do not expect this on HTTP JSON routes.
-
-For shared chains see [Common chains](../chain); see also [file](./file), [buffer](./buffer), [uint8array](./uint8array), [literal](./literal).
+- `Readable.from([...])` → pass; `data.source` is a stream
+- `{ format: 'csv', source: { foo: 1 } }` → validation fails
+- If you mount the same schema on an HTTP body, the client cannot submit a stream object, and the request usually returns **422**. File uploads should go through multipart and [rule.file()](./file)

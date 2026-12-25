@@ -1,159 +1,244 @@
 # Middleware
 
-Повесьте на весь сайт или группу API слой «что сделать при входе запроса и после бизнес-логики», чтобы downstream action видел поля на `ctx` (например `requestId`).
+HTTP-запрос обычно не прыгает сразу в вашу бизнес-функцию. Сначала можно записать requestId, разобрать CORS, написать access log, а после обработчика зафиксировать длительность. Слой функций, который «делает работу, когда запрос входит, и ещё может закрыть хвосты после следующей логики», и есть **middleware**.
 
-Middleware — одна функция. Не забудьте `await next()` — иначе запрос не пойдёт дальше. Логику можно писать до и после вызова `next`.
+В aomex middleware — это функция. Её аргументы — `ctx` текущего запроса и `next`. `next` значит «передать дальше middleware и маршрутам». Вызывать его обязательно, иначе запрос не пойдёт дальше. Свой код можно писать до и после вызова. Последующий бизнес всё ещё может читать поля, которые вы повесили на `ctx`, например `ctx.requestId`.
+
+У вас уже есть работающее [Web-приложение](/ru/web/). Точка входа — `src/web.ts`, и есть хотя бы один маршрут, например `/users` из [маршрутов API](/ru/web/router). Проекты из скаффолда уже зависят от `@aomex/common`. Если собирали с нуля, в корне проекта выполните:
+
+```bash
+pnpm add @aomex/common
+```
+
+Middleware на командах Console пишется так же; меняется только сцена — [Console-приложение](/ru/console/). Эта страница проходит шаги на Web.
+
+## Сначала напишите middleware с requestId
+
+Создайте в проекте `src/middleware/request-id.md.ts` (скаффолд кладёт middleware в `src/middleware/`, имя файла заканчивается на `.md.ts`). `middleware.mixin` значит «не привязан к одному виду приложения»; его можно вешать и на Web, и на Console. В generic объявите поля, которые добавите на `ctx`:
 
 ```typescript
 // src/middleware/request-id.md.ts
 import { middleware } from '@aomex/common';
 
-export const withRequestId = middleware.mixin<{
+export const withRequestId = middleware.mixin<{ // [!code focus:6]
   readonly requestId: string;
-}>(async (ctx, next) => { // [!code highlight]
+}>(async (ctx, next) => {
   ctx.requestId = crypto.randomUUID();
   await next();
 });
 ```
 
-::: warning
-Последующие middleware и обработчики завязаны на `await next()`. При сбое auth можно не вызывать, но не пропустите случайно. **Обязательно `await next()`**, иначе асинхронные ошибки ниже часто остаются необработанными Promise.
-:::
+`crypto.randomUUID()` есть в самом Node, отдельный пакет не нужен. Каждый запрос получает новый id.
 
-После `middleware.mixin<{ … }>` с объявлением новых полей **более поздние middleware и action того же маршрута** получают дополнение; без generic, только присвоение в рантайме — компилятор поля «не видит».
+Следующие middleware и бизнес выполняются только после `await next()`. Если проверка личности не прошла и вы хотите оборвать запрос, `next` можно не вызывать, но не пропускайте его случайно. Обязательно **`await next()`**: без `await` последующие асинхронные ошибки легко становятся никому не пойманными Promise, и запрос трудно разобрать.
 
-```typescript
-import { logger } from '@/services/logger.service';
+Если только присвоить `ctx.requestId` в рантайме и не написать generic `middleware.mixin<{ ... }>`, программа может всё ещё работать, но TypeScript считает, что `ctx.requestId` нет, и редактор его не дополняет. При переименовании поле проще пропустить.
 
-// в action
-async (ctx) => { // [!code highlight]
-  logger.info(`请求 ${ctx.requestId}`);
-  return { ok: true };
-};
-```
+## Повесьте на всё приложение
 
-Поля от нескольких mixin сливаются в один `ctx` на уровне типов. Только рантайм без generic работает, но TypeScript не помогает при переименованиях.
-
-## WebApp.mount
-
-`WebApp.mount` — общая «луковица»: CORS, access log, formatError, `routers(...)` по порядку массива. Чем раньше, тем снаружи — оборачивает все маршруты до/после `await next()`.
+Откройте `src/web.ts`. `mount` — упорядоченный список middleware и маршрутов. Чем ближе к началу массива, тем раньше запрос доходит; вокруг `await next()` этот слой оборачивает всё, что стоит после него. CORS, requestId на весь сайт, access log — то, что «нужно каждому запросу», кладите в `mount` у `WebApp`.
 
 ```typescript
-import { WebApp } from '@aomex/web';
-import { routers } from '@aomex/web';
+// src/web.ts
+import { routers, WebApp } from '@aomex/web';
 import { withRequestId } from '@/middleware/request-id.md';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
   logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  language: { mode: 'fixed', language: 'ru-RU' },
   proxyIP: { mode: 'detect' },
-  mount: [ // [!code focus:2]
-    withRequestId, // [!code highlight]
+  mount: [
+    withRequestId, // [!code focus:2]
     routers('./src/routers'),
   ],
 });
+
+app.listen(3000);
 ```
 
-CORS, requestId на весь сайт, access log — в `WebApp.mount` / `ConsoleApp.mount`.
-
-## Router.mount
-
-Общая логика на группу URL (единая auth, аудит, formatError под prefix) — `Router({ mount })`, только пути из этого файла, без обёртки всего сайта в WebApp.
+После того как глобальный `mount` повесил поля на `ctx`, сделайте вывод типов, как в [точке входа приложения](/ru/web/), чтобы в бизнесе стабильно работало дополнение:
 
 ```typescript
+declare module '@aomex/web' {
+  namespace WebApp {
+    type T = WebApp.Infer<typeof app>;
+    interface Props extends T {}
+  }
+}
+```
+
+Потом прочитайте поле в action маршрута. Откройте любой GET в своём `src/routers`, например:
+
+```typescript
+// src/routers/user.router.ts (фрагмент)
+import { logger } from '@/services/logger.service';
+
+router.get('/users', { // [!code focus:6]
+  action: async (ctx) => {
+    logger.info(`запрос ${ctx.requestId}`);
+    ctx.send({ ok: true });
+  },
+});
+```
+
+Запустите приложение и запросите `/users`. В терминале, где крутится `src/web.ts`, должна появиться строка лога с UUID. Запросите ещё раз: UUID должен смениться. Если `ctx.requestId` даёт ошибку типа, проверьте: middleware в `mount` и написан ли `declare module` выше.
+
+Поля, которые объявили несколько middleware, сливаются на один `ctx`. Порядок всё равно важен: поздний middleware читает только поля, повешенные раньше. Если поставить `withRequestId` **после** `routers`, маршрут выполнится раньше, чем появится поле.
+
+В `WebApp.mount` можно вешать и готовые вещи, например [CORS](/ru/web/middleware/cors) и [access log](/ru/web/middleware/access-log). Это тоже middleware, просто функцию писать самим не нужно.
+
+## Общее для группы URL: `Router.mount`
+
+Когда все API под `/admin` должны сначала войти, не нужно повторять проверку на каждом маршруте и не нужно гонять через вход все публичные API сайта. Задайте этому `Router` `prefix` и `mount`; это влияет только на пути, зарегистрированные в **этом файле**.
+
+Ниже предполагается, что вы уже собрали экземпляр `auth` по странице [Аутентификация](/ru/web/auth/) и экспортировали его из `@/middleware/auth.md` (путь берите из своего проекта):
+
+```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
+import { auth } from '@/middleware/auth.md';
 
-// вся группа ресурсов требует входа (auth — ваш экземпляр Auth)
-new Router({ prefix: '/admin', mount: [auth.authenticate('bearer')] });
+export const router = new Router({ // [!code focus:4]
+  prefix: '/admin',
+  mount: [auth.authenticate('bearer')],
+});
+
+router.get('/stats', {
+  action: async (ctx) => {
+    ctx.send({ users: 0 });
+  },
+});
 ```
 
-Единая auth на класс ресурсов — Router.mount; публичные API — отдельный Router, не цепочка skip на одном Router.
+Запрос `GET /admin/stats` без token должен дать 401. С валидным token должен выполниться action. Публичные API того же проекта кладите на **другой** Router без auth-`mount`. Не вешайте ряд skip на цепочку проверки внутри одного Router.
 
-## mount одного маршрута
+`prefix` добавляется перед каждым путём в этом файле, поэтому полный путь выше — `/admin/stats`.
 
-`mount` на одном маршруте выполняется только перед его action: свой body/query, жёстче authorize, исключения среди публичных. Для обычной валидации — встроенные query / body / cors / auth, не middleware везде.
+## Только на одном маршруте
+
+Собственный `mount` маршрута выполняется только перед этой action. Подходит, когда: только этот маршрут должен проверять body / query, только этому маршруту нужны более жёсткие права, или исключение стоит рядом с публичными API на том же Router.
+
+Для обычной проверки лучше готовые `query()` / `body()`. Полное описание `body()` — в [теле запроса](/ru/web/body).
 
 ```typescript
+// src/routers/auth.router.ts
 import { rule } from '@aomex/common';
-import { body } from '@aomex/web';
+import { body, Router } from '@aomex/web';
+
+export const router = new Router();
 
 router.post('/login', { // [!code focus:11]
   mount: [
-    body({ // [!code highlight]
+    body({
       email: rule.email(),
       password: rule.string(),
     }),
   ],
   action: async (ctx) => {
-    ctx.send({ token: '...' });
+    ctx.send({ token: 'demo-token', email: ctx.body.email });
   },
 });
 ```
 
-## Обход через skip
+Отправьте неверный JSON — должен быть 422, action не выполнится. Когда поля валидны, в action `ctx.body.email` уже строка. Если пропустить `mount` маршрута и читать `ctx.body` только в action, типы и рантайм не сойдутся.
 
-Когда для части путей или окружения не нужен весь слой (health без auth, в тесте выключить слой) — `.skip(...)` на существующем middleware: при `true` сразу `next()`, без исходной логики; меньше дублирования `mount`.
+Три слоя можно сложить: сначала `WebApp.mount`, потом `mount` этого Router, потом `mount` этого маршрута, и только потом `action`. Если любой слой забыл `await next()`, следующие слои не выполнятся.
 
-Можно **функцию** (по запросу) или **`boolean`** (фиксировано на этапе сборки):
+## Обойти часть запросов через skip
+
+Health check не должен ходить в проверку входа; в тестах access log можно выключить. Не копируйте весь список `mount`. На **уже созданном middleware** вызовите цепочкой `.skip(...)`: когда условие истинно, логика этого middleware не выполняется, запрос сразу уходит дальше.
+
+Можно передать функцию (считается на каждом запросе) или сразу `true` / `false` (фиксируется при старте).
 
 ```typescript
-const authMaybe = auth.authenticate('bearer').skip((ctx) => { // [!code highlight]
+// src/web.ts (фрагмент)
+import { httpAccessLog } from '@aomex/access-log';
+import { auth } from '@/middleware/auth.md';
+
+const authMaybe = auth.authenticate('bearer').skip((ctx) => { // [!code focus:6]
   return ctx.request.pathname === '/health';
 });
 
-// в тесте выключить слой целиком
-const accessLogMaybe = accessLog().skip(process.env['NODE_ENV'] === 'test');
+const accessLogMaybe = httpAccessLog().skip(process.env['NODE_ENV'] === 'test');
 
-// временно отключить (как убрать из mount)
-someMiddleware.skip(true);
+mount: [
+  accessLogMaybe,
+  authMaybe,
+  routers('./src/routers'),
+],
 ```
 
-::: warning
-`.skip()` **не меняет Props**: при пропуске auth тип всё ещё «есть» `ctx.auth` — ветку «не залогинен» обрабатывайте в action. Много публичных маршрутов — лучше отдельный Router без auth, чем ряд skip на одной цепочке.
-:::
+Запрос `/health` пропустит проверку в `authMaybe`. Когда `NODE_ENV` равен `test`, слой access log ничего не пишет. Чтобы временно выключить слой, `.skip(true)` близко к удалению из `mount`, но строка остаётся в коде и её легко вернуть.
 
-## dependsOn — заимствовать тип upstream
+`.skip()` **не** меняет типы. После пропуска проверки `ctx.auth` в проверке типов всё ещё выглядит как «уже вошёл»; action должен сам обработать ветку без входа. Когда публичных API много, отдельный Router без проверки проще не пропустить, чем повесить ряд `skip` на цепочку входа.
 
-Если middleware **предполагает**, что выше уже висит слой (auth, middleware с `userId`), и нужны эти поля в `fn` без повторного выполнения upstream — `middleware.dependsOn(upstream).web(...)` / `.mixin(...)` / `.console(...)`.
+Если функция `skip` забыла `return`, условие всегда пустое, middleware выполняется как обычно, и health check всё ещё может вернуть 401.
 
-`dependsOn` только для **типов**; в рантайме переданный middleware не вызывается — порядок в `mount` решает выполнение.
+## Считать, что верхний слой уже отработал: `dependsOn`
+
+Некоторый middleware сам никого не логинит, но функции нужен `ctx.userId`, а `userId` повесил **другой** middleware. Хотите, чтобы редактор дополнял эти поля, и не хотите внутри этого middleware снова гонять верхний слой. Тогда `middleware.dependsOn(верхний)`.
+
+`dependsOn` **влияет только на типы**. В рантайме он **не** вызывает переданный middleware. Верхний слой по-прежнему выполняется, потому что вы поставили его раньше в массиве `mount`.
+
+Сначала подготовьте верхний слой, который пишет `userId` (в примере это заголовок; в реальном проекте берите результат проверки входа):
 
 ```typescript
+// src/middleware/with-user.md.ts
 import { middleware } from '@aomex/common';
 
-const withUser = middleware.web<{ userId: number }>(async (ctx, next) => {
+export const withUser = middleware.mixin<{ userId: number }>(async (ctx, next) => {
   ctx.userId = Number(ctx.request.headers['x-user-id']);
   await next();
 });
-
-// считаем withUser уже выше: ctx.userId дополняется, withUser не выполняется снова
-export const loadProfile = middleware.dependsOn(withUser).web(async (ctx, next) => { // [!code highlight]
-  const profile = await services.user.getProfile(ctx.userId);
-  ctx.send(profile);
-  await next();
-});
 ```
 
-При монтировании upstream спереди:
+Потом напишите зависимый middleware:
+
+```typescript
+// src/middleware/load-profile.md.ts
+import { middleware } from '@aomex/common';
+import { withUser } from '@/middleware/with-user.md';
+
+export const loadProfile = middleware // [!code focus:7]
+  .dependsOn(withUser)
+  .mixin(async (ctx, next) => {
+    const userId = ctx.userId;
+    ctx.send({ userId, name: 'Ada' });
+    await next();
+  });
+```
+
+Внутри `loadProfile` дополнение должно показывать `ctx.userId`. При монтировании верхний слой всё равно ставьте раньше, иначе в рантайме `ctx.userId` пустой, а типы думают, что он есть:
 
 ```typescript
 router.get('/me', {
   mount: [withUser, loadProfile], // [!code highlight]
-  action: async () => {},
+  action: async (ctx) => {
+    ctx.send({ ok: true });
+  },
 });
 ```
 
-Допустимы фабрики / async-фабрики (как ленивая загрузка в `combineServices`, здесь — только типы). Несколько `dependsOn` подряд — поля накапливаются.
+Пришлите в запросе `x-user-id: 1`. Если `loadProfile` уже вызвал `ctx.send`, следующая action может не отправить ответ ещё раз так, как вы ждёте; этот demo только показывает типы и порядок. В реальном бизнесе middleware готовит данные, а action пишет итоговый ответ.
 
-::: tip
-`Middleware.Infer<typeof loadProfile>` **не включает** Props из `dependsOn` — снаружи слой «ничего на ctx не добавляет». Заимствование типа действует только на `ctx` в `fn` (и один следующий `.skip(ctx => …)`).
-:::
+`dependsOn` может принять фабрику или фабрику, которая возвращает Promise. Фабрика тоже **не** вызывается в рантайме, чтобы повесить верхний слой; она только говорит TypeScript, как верхний слой выглядит. Цепочку можно писать несколько раз, поля складываются:
 
-В быту — готовые query, body, cors, auth. Хуки OpenAPI / CLI help — [пользовательский middleware](/ru/advanced/middleware).
+```typescript
+middleware
+  .dependsOn(() => {
+    return withUser;
+  })
+  .dependsOn(async () => {
+    return withRequestId;
+  })
+  .mixin(async (ctx, next) => {
+    await next();
+  });
+```
 
-## Дальше
+`Middleware.Infer<typeof loadProfile>` **не** включает поля, одолженные у `dependsOn`. Снаружи этот middleware по-прежнему выглядит как «сам не добавил поля на `ctx`». Одолженные типы влияют только на функцию, которую вы пишете для этого middleware, и на `ctx`, который виден в сразу следующем `.skip((ctx) => { ... })`. Ещё один `skip` в цепочке — и этих одолженных полей уже нет.
 
-- Валидация и тексты 422: [тело запроса](/ru/web/body), [query string](/ru/web/query)
-- Auth middleware: [единая точка Auth](/ru/web/auth/)
-- Хуки OpenAPI / Help: [пользовательский middleware](/ru/advanced/middleware)
+Если забыли повесить верхний слой и написали только `dependsOn`, компиляция пройдёт, а в рантайме поле будет `undefined`. Сначала сверьте порядок `mount`, потом типы.
+
+В повседневной работе лучше готовые query, body, cors и проверки входа. Когда в рантайме нужно что-то сделать и ещё поменять контракт для OpenAPI или справки CLI, см. [свой middleware](/ru/advanced/middleware). Текст 422 при ошибке проверки — в [теле запроса](/ru/web/body) и [строке запроса](/ru/web/query).

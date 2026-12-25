@@ -2,25 +2,58 @@
 outline: deep
 ---
 
-# OAuth2 Client
+# OAuth2 client
 
-When you need “redirect to their authorize page → bring back a code → exchange for a token” login, the core package is `@aomex/oauth2-client`: **OAuth 2.0 authorization code** (default **PKCE S256**), and with `oidc` it validates `id_token` per OpenID Connect (nonce + JWKS). Login state is still yours to implement (Bearer / Session / JWT, etc.).
+When a user clicks “Sign in with Google / GitHub,” your site does not collect the other side’s password. The flow is: **send the browser to the provider’s consent page → after the user agrees, they return to your callback with a one-time `code` → your server exchanges the `code` for a token with the provider → then asks the provider for the user profile**. That authorization-code flow is [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749). To stop someone who intercepted `code` from exchanging it, modern clients also send **PKCE**; see [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636). If the provider supports **OpenID Connect** (OIDC), the token response also has an `id_token` that proves “who this person is”; see [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html).
 
-For common vendors you don’t need to hand-write endpoints: install the matching `@aomex-contrib/oauth2-*` preset from [aomex-contrib](https://github.com/aomex/aomex-contrib) first; for a self-hosted IdP or anything not on the list, use `new OAuth2Client` directly.
+`@aomex/oauth2-client` handles the redirect, `state` check, PKCE (S256 by default), and token exchange; with `oidc` configured it also verifies `id_token` against JWKS. It is **not** an `@aomex/auth` strategy: after a successful callback, login state is still yours to write — issue [Bearer](/en/web/auth/auth-bearer-strategy) / [JWT](/en/web/auth/auth-jwt-strategy), or call [Session](/en/web/auth/auth-session-strategy)’s `login`. Business APIs then keep using `authenticate`. How to choose is on [Authentication](/en/web/auth/).
+
+The project must already `pnpm start`, and you need Client ID / Secret from that vendor’s developer console. Common vendors do not need hand-written endpoints; prefer the preset packages below. From here you install, write redirect and callback; you can open `/oauth/google` (or the vendor you chose) in the browser, agree, return to the callback, and see the profile JSON on the page. Then turn that profile into your own login state.
+
+## Install the client and cache
+
+In the **project root**. The OAuth client parks `state` (and the PKCE verifier) in cache, so you also need `@aomex/cache`:
 
 ```bash
-pnpm add @aomex/oauth2-client
-# peers: @aomex/web @aomex/cache @aomex/common
-# add a preset when you have one, e.g.: pnpm add @aomex-contrib/oauth2-google
+pnpm add @aomex/oauth2-client @aomex/cache
 ```
 
-## Vendor presets (recommended)
+If the other side is Google full-page redirect login, also install the preset (swap the package name for other vendors):
 
-Preset packages fill in authorize / token (or OIDC `issuer`) and default scopes, and narrow return types per vendor. Detailed console setup and field notes live in **each package’s README** (links in the table below).
+```bash
+pnpm add @aomex-contrib/oauth2-google
+```
 
-Organizational tip: **one Service per vendor**—hold the client as `protected` inside the Service, expose only `oauthRedirect` / `oauthCallback`; routes call `services.xxx` only, don’t scatter `new GoogleOAuth2Client` in actions. Matches the scaffold and [Service layer](/en/core/service).
+`@aomex/web` and `@aomex/common` are usually already in a scaffolded project; they are peers of this package.
 
-Google (OIDC full-page redirect) as an example:
+## Put state in shared cache
+
+`state` must live in a [`Caching`](/en/core/cache) every request can read. Locally you can start with memory:
+
+```typescript
+// src/services/cache.service.ts
+import { Caching } from '@aomex/cache';
+import { CacheMemoryAdapter } from '@aomex/cache/memory';
+
+export const cache = new Caching(new CacheMemoryAdapter());
+```
+
+If the file already exists (Session and rate limit also use it), reuse that `cache`; do not `new` again. Production with several instances must switch to Redis, or “go authorize” lands on machine A and “callback” on machine B, and `state` is missing.
+
+## Run through the Google preset
+
+First create an OAuth client in [Google Cloud Console](https://console.cloud.google.com/) (type: Web application), and set the callback URL to the exact string in code, for example `http://localhost:3000/oauth/google/callback`. Step-by-step screenshots and field notes are in the preset README: [oauth2-google](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-google). Google’s notes on ID Token are at [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect).
+
+Put Client ID / Secret in `.env` at the project root:
+
+```bash
+GOOGLE_CLIENT_ID=your-client-id
+GOOGLE_CLIENT_SECRET=your-client-secret
+```
+
+Convention: **one vendor, one Service**. The Service holds the client as `protected` and only exposes `oauthRedirect` / `oauthCallback`. Routes only call `services.google`; do not `new GoogleOAuth2Client` all over the action. That matches the [service layer](/en/core/service) and the scaffold.
+
+Create `src/services/google.service.ts`:
 
 ```typescript
 // src/services/google.service.ts
@@ -36,7 +69,7 @@ export default class GoogleService extends Service {
     redirectUri: (ctx) => {
       return `${ctx.request.origin}/oauth/google/callback`;
     },
-    store: cache, // [!code highlight]
+    store: cache,
   });
 
   oauthRedirect(ctx: WebContext) {
@@ -49,54 +82,115 @@ export default class GoogleService extends Service {
 }
 ```
 
-Register in `combineServices` (factories as `() => import(...)`):
+`redirectUri` can be a fixed string, or built from the current request origin. Either way, it must match the callback registered in the Google console **character for character** (including `http`/`https`, port, path, and whether there is a trailing slash). A mismatch makes the consent page report `redirect_uri_mismatch`.
+
+Register it in `src/services/index.ts`. Lazy factories match the scaffold: `() => import(...)`:
 
 ```typescript
 export const services = await combineServices({
   google: () => import('@/services/google.service'),
-  // github: () => import('@/services/github.service'),
 });
 ```
 
-Routes only call the Service:
+If the file already has other services, only add the `google` line.
+
+Create `src/routers/oauth.router.ts`. Both routes are public; do not mount `authenticate`:
 
 ```typescript
+// src/routers/oauth.router.ts
 import { Router } from '@aomex/web';
 import { services } from '@/services';
 
 export const router = new Router({ prefix: '/oauth' });
 
-router.get('/google', {
+router.get('/google', { // [!code focus:13]
   action: async (ctx) => {
-    await services.google.oauthRedirect(ctx); // [!code highlight]
+    await services.google.oauthRedirect(ctx);
   },
 });
 
 router.get('/google/callback', {
   action: async (ctx) => {
-    const claims = await services.google.oauthCallback(ctx); // [!code highlight]
-    // Without onProfile: verified id_token claims (sub / email …)
-    // Write login state here: issue Bearer / write Session …
+    const claims = await services.google.oauthCallback(ctx);
+    // omit onProfile: verified id_token claims (sub / email, and similar)
     ctx.send(claims);
   },
 });
 ```
 
-GitHub and others work the same: another `GithubService` with `GitHubOAuth2Client`; `callback` often returns `{ base, userinfo }` by default. `redirectUri` as `(ctx) => …` builds the callback from the request origin—handy with multiple domains.
+`redirect` 302s to Google. After the user agrees, the browser returns to `/oauth/google/callback?code=...&state=...`. `callback` checks and consumes `state`, exchanges the token, and verifies `id_token`. The Google preset, when you do not write `onProfile`, returns the verified claims.
 
-`store` temporarily holds `state` (and the PKCE verifier). Construction via `registerLifecycle` auto-`connect`s / `disconnect`s on shutdown. Memory is fine locally; for multi-instance production switch to a Redis adapter (scaffolds often use `CacheRedisAdapter` directly), or the callback may hit another machine and miss state. Default state TTL is `'10 minutes'` (`stateTtl`, `DurationInput`); concurrent callbacks succeed for only one side—failed token exchange does **not** restore state.
+Confirm `src/web.ts` already mounts `routers('./src/routers')`.
 
-For frontend GIS / One Tap that gets a `credential`, don’t use oauth2-google—use `google-identity-login` from the table below (you can wrap that in a Service the same way).
+## Finish consent in the browser
 
-### Preset overview
+```bash
+pnpm start
+```
 
-Packages live in [aomex/aomex-contrib](https://github.com/aomex/aomex-contrib); install like `pnpm add @aomex-contrib/oauth2-google @aomex/oauth2-client`. Click a package name to open its README in the repo.
+Open [http://localhost:3000/oauth/google](http://localhost:3000/oauth/google) in the browser. You should be sent to Google’s account picker / consent page. After you agree, you return to the local callback; the page shows something like:
+
+```json
+{
+  "iss": "https://accounts.google.com",
+  "sub": "a stable user id",
+  "email": "ada@example.com",
+  "email_verified": true,
+  "name": "Ada"
+}
+```
+
+Common failures:
+
+| What you see | Common cause |
+| --- | --- |
+| Google page `redirect_uri_mismatch` | Callback registered in the console does not match `redirectUri` in code |
+| Callback errors, state invalid | Past the default 10 minutes, you refreshed the callback page, or two machines do not share Redis |
+| `clientId` / `clientSecret` errors after start | `.env` missing, or the process did not read it |
+| User cancelled | Callback carries `error=access_denied`; `callback` throws; the route decides the message |
+
+Refreshing the same callback URL a second time usually fails: `state` can be used once. Start again from `/oauth/google`.
+
+If the frontend gets a `credential` from GIS / One Tap, do not use `oauth2-google`; use [`google-identity-login`](https://github.com/aomex/aomex-contrib/tree/main/packages/google-identity-login).
+
+## After callback, write this site’s login state
+
+The demo above `ctx.send(claims)` so you can see the flow first. For production, look up or create an account in your user table with `sub`, then issue this site’s credentials. For example, if you already configured `auth` from [Session strategy](/en/web/auth/auth-session-strategy):
+
+```typescript
+router.get('/google/callback', {
+  action: async (ctx) => {
+    const claims = await services.google.oauthCallback(ctx);
+    const user = await findOrCreateByGoogleSub(claims.sub, claims.email);
+    await auth.strategy('session').login(ctx, { userId: user.id }); // [!code highlight]
+    ctx.redirect('/');
+  },
+});
+```
+
+If this site uses JWT:
+
+```typescript
+const token = auth.strategy('jwt').signature(
+  { sub: String(user.id), roles: user.roles },
+  { expiresIn: '7d' },
+);
+ctx.send({ token });
+```
+
+On success the body looks like `{ "token": "a long JWT" }`. Do not treat `claims` as login state: later frontend requests still need the credentials this site issued, or business APIs 401.
+
+OAuth callback routes still should not mount this site’s `authenticate`. `findOrCreateByGoogleSub` is your own lookup; in production, connect it to the real user table.
+
+## Other vendor presets
+
+Packages live in [aomex/aomex-contrib](https://github.com/aomex/aomex-contrib). Install looks like `pnpm add @aomex-contrib/oauth2-github @aomex/oauth2-client`. How to create the app in the console, and whether the callback is GET or POST, follow each package README.
 
 | Package | Notes |
 | --- | --- |
 | [`oauth2-google`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-google) | Google OIDC (full-page redirect) |
 | [`oauth2-microsoft`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-microsoft) | Microsoft / Entra ID OIDC |
-| [`oauth2-apple`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-apple) | Sign in with Apple (`form_post` + JWT `client_secret`) |
+| [`oauth2-apple`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-apple) | Sign in with Apple (callback is POST `form_post`, and `client_secret` must be a JWT signed on a schedule) |
 | [`oauth2-github`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-github) | GitHub OAuth App |
 | [`oauth2-discord`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-discord) | Discord |
 | [`oauth2-gitlab`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-gitlab) | GitLab.com |
@@ -104,34 +198,37 @@ Packages live in [aomex/aomex-contrib](https://github.com/aomex/aomex-contrib); 
 | [`oauth2-facebook`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-facebook) | Facebook Login |
 | [`oauth2-twitter`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-twitter) | Twitter (X) |
 | [`oauth2-spotify`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-spotify) | Spotify (token exchange often uses `tokenAuth: 'basic'`) |
-| [`oauth2-wechat`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-wechat) | WeChat Open Platform website QR / Official Account web auth, etc. |
-| [`oauth2-wecom`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-wecom) | WeCom (Enterprise WeChat) self-built app web auth |
+| [`oauth2-wechat`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-wechat) | WeChat Open Platform site QR / official-account web auth, and similar |
+| [`oauth2-wecom`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-wecom) | WeCom custom-app web auth |
 
-Flows that are **not** full-page redirect OAuth get separate `*-login` packages—don’t force them into the flow above:
+GitHub’s `callback` returns `{ base, userinfo }` by default, not Google-style `id_token` claims. Route shape is the same: add a `GithubService` and swap in `GitHubOAuth2Client`.
+
+Anything that is not a full-page redirect should not go through the table above:
 
 | Package | Notes |
 | --- | --- |
 | [`google-identity-login`](https://github.com/aomex/aomex-contrib/tree/main/packages/google-identity-login) | Google GIS: verify `credential` / exchange code / fetch userinfo |
-| [`wechat-mini-program-login`](https://github.com/aomex/aomex-contrib/tree/main/packages/wechat-mini-program-login) | WeChat Mini Program `code2Session` + phone number (not OAuth) |
+| [`wechat-mini-program-login`](https://github.com/aomex/aomex-contrib/tree/main/packages/wechat-mini-program-login) | WeChat mini program `code2Session` + phone number (not OAuth authorization code) |
 
-When wrapping another vendor yourself, reuse `mergeOAuth2Preset` / `mergeOidcPreset` from [`oauth2-preset`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-preset); business apps generally **don’t** depend on it directly.
+When you wrap another vendor yourself, you can reuse [`oauth2-preset`](https://github.com/aomex/aomex-contrib/tree/main/packages/oauth2-preset); business apps usually do not depend on it directly.
 
-## Hand-written OAuth2Client
+## Not in the list: write OAuth2Client by hand
 
-When it’s not on the list, or you talk to a self-hosted IdP, still put it in a Service: `new OAuth2Client(...)` inside, routes still only call methods like `services.idp.oauthRedirect`.
+A self-hosted identity provider, or a vendor not in the table, still goes in a Service, with `new OAuth2Client(...)` inside.
 
-### Pure OAuth2: hand-written endpoints
+### Plain OAuth2: fill in endpoints yourself
 
-Without OIDC discovery you must set `authorizationEndpoint` / `tokenEndpoint` and provide `onProfile`.
+Without OIDC discovery, you must fill `authorizationEndpoint` and `tokenEndpoint`, and provide `onProfile` (use the exchanged token to fetch the user profile).
 
 ```typescript
+// src/services/idp.service.ts
 import { Service } from '@aomex/common';
 import type { WebContext } from '@aomex/web';
 import { OAuth2Client } from '@aomex/oauth2-client';
 import { cache } from '@/services/cache.service';
 
 export default class IdpService extends Service {
-  protected readonly oauth = new OAuth2Client({ // [!code focus:14]
+  protected readonly oauth = new OAuth2Client({ // [!code focus:17]
     authorizationEndpoint: 'https://idp.example.com/oauth/authorize',
     tokenEndpoint: 'https://idp.example.com/oauth/token',
     clientId: process.env.IDP_CLIENT_ID!,
@@ -159,12 +256,14 @@ export default class IdpService extends Service {
 }
 ```
 
-### OIDC: discovery + id_token verification
+`callback` returns whatever `onProfile` returns. Routes still only call `oauthRedirect` / `oauthCallback`.
 
-Set `oidc.issuer` and it fetches `/.well-known/openid-configuration` to fill endpoints and jwks. If scopes don’t include `openid`, it is added automatically. Without `onProfile`, `callback` returns **verified** claims directly.
+### The provider supports OIDC
+
+With only `oidc.issuer`, the client requests `{issuer}/.well-known/openid-configuration` to fill authorization endpoint, token endpoint, and JWKS. If `scopes` does not include `openid`, it is added. Omit `onProfile`, and `callback` returns the verified claims.
 
 ```typescript
-protected readonly oauth = new OAuth2Client({ // [!code focus:8]
+protected readonly oauth = new OAuth2Client({
   clientId: process.env.OIDC_CLIENT_ID!,
   clientSecret: process.env.OIDC_CLIENT_SECRET!,
   redirectUri: (ctx) => {
@@ -176,118 +275,62 @@ protected readonly oauth = new OAuth2Client({ // [!code focus:8]
 });
 ```
 
-Write `onProfile` when you need to persist from claims; the argument also includes `oidc.claims`:
+Write `onProfile` when you need to persist from claims; the argument also has `oidc.claims`:
 
 ```typescript
-onProfile: async ({ token, oidc, ctx }) => {
+onProfile: async ({ token, oidc }) => {
   return upsertUserFromClaims(oidc.claims, token);
 },
 ```
 
-If `id_token` includes `at_hash`, it is checked against this `access_token`; when `aud` is multi-valued, `azp` must equal `client_id`. Override discovery with `oidc.jwksUri` / `expectedIssuer` when needed.
+If `id_token` carries `at_hash`, it is checked against this `access_token`; when `aud` has several values, `azp` must also equal your `client_id`. When discovery does not match the real environment, override with `oidc.jwksUri` and `oidc.expectedIssuer`.
 
-## Refresh and revoke
+## Refresh tokens and revoke
 
-After login, store `refresh_token` yourself; before expiry call `refresh` on `this.oauth` in the Service. Optional `scope` (narrow only, never widen). On logout or ticket invalidation call `revoke` (needs `revocationEndpoint`; with OIDC and no hand-written URL it tries discovery’s `revocation_endpoint`; pure OAuth2 often needs that URL written by hand).
+If the provider issued a `refresh_token`, store it in your business layer. When the access token is about to expire, call `refresh` in the Service. Optional `scope` can only shrink, not grow (spec: RFC 6749 section 6). On logout or revoke, call `revoke` (spec: [RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)). With OIDC and no handwritten revoke URL, it tries discovery’s `revocation_endpoint`; plain OAuth2 usually needs you to fill `revocationEndpoint`.
 
-```typescript
-// Narrow scope on refresh (can only shrink, not expand)
-const tokens = await this.oauth.refresh(storedRefreshToken, {
-  scope: ['profile'],
-});
-await this.oauth.revoke(tokens.access_token, {
-  tokenTypeHint: 'access_token',
-});
-```
-
-## Common constructor options
-
-All of the following live in `new OAuth2Client({ ... })` (or preset subclasses). `redirectUri` may be a fixed string or `(ctx) => string`—building from `ctx.request.origin` helps multi-domain callbacks.
-
-### Spotify-style: Basic token exchange + authorize query
-
-Spotify token exchange needs `Authorization: Basic …`—set `tokenAuth` to `'basic'`. `pkce` defaults `true` (S256); set `pkce: false` only if the provider does not support PKCE. `stateTtl` controls how long `state` lives in `store` (default `'10 minutes'`); lengthen for slow logins. `authorizationParams` append to the authorize URL query—cannot override `client_id`, `redirect_uri`, `response_type`, `state`, etc.
+Inside a Service method (`this.oauth` is the client above):
 
 ```typescript
-import { Service } from '@aomex/common';
-import type { WebContext } from '@aomex/web';
-import { OAuth2Client } from '@aomex/oauth2-client';
-import { cache } from '@/services/cache.service';
-
-export default class SpotifyService extends Service {
-  protected readonly oauth = new OAuth2Client({ // [!code focus:16]
-    authorizationEndpoint: 'https://accounts.spotify.com/authorize',
-    tokenEndpoint: 'https://accounts.spotify.com/api/token',
-    clientId: process.env.SPOTIFY_CLIENT_ID!,
-    clientSecret: process.env.SPOTIFY_CLIENT_SECRET!,
-    redirectUri: (ctx) => {
-      return `${ctx.request.origin}/oauth/spotify/callback`;
-    },
-    scopes: ['user-read-email', 'user-read-private'],
-    store: cache,
-    tokenAuth: 'basic',
-    stateTtl: '15 minutes',
-    authorizationParams: {
-      show_dialog: 'true',
-    },
-    onProfile: async ({ token }) => {
-      const res = await fetch('https://api.spotify.com/v1/me', {
-        headers: { Authorization: `Bearer ${token.access_token}` },
-      });
-      return res.json();
-    },
+async refreshAndMaybeRevoke(storedRefreshToken: string) {
+  const tokens = await this.oauth.refresh(storedRefreshToken, {
+    scope: ['profile'],
   });
-
-  oauthRedirect(ctx: WebContext) {
-    return this.oauth.redirect(ctx);
-  }
-
-  oauthCallback(ctx: WebContext) {
-    return this.oauth.callback(ctx);
-  }
+  await this.oauth.revoke(tokens.access_token, {
+    tokenTypeHint: 'access_token',
+  });
+  return tokens;
 }
 ```
 
-### Dynamic `clientSecret`
+Calling `revoke` with no revoke endpoint configured throws. Confirm first whether the provider offers that URL.
 
-Besides a static string, `clientSecret` may be an async factory `() => string | Promise<string>`—Sign in with Apple and similar flows that sign a JWT as the secret:
+## Other options you often change at construction
+
+All of these are set on `new OAuth2Client({ ... })` or a preset subclass.
+
+### Token exchange and PKCE
+
+By default `client_id` / `client_secret` go in the token request body (`tokenAuth: 'body'`). When Spotify and similar require `Authorization: Basic ...`, set `'basic'`. PKCE is on by default; set `pkce: false` only when the provider clearly does not support it (keep it on when you can). `stateTtl` is how long `state` lives in the cache; default `'10 minutes'`; if users often sit on the consent page for a long time, you can set `'15 minutes'`. `authorizationParams` is appended to the authorization URL query, but cannot override required fields such as `client_id`, `redirect_uri`, `response_type`, `state`.
 
 ```typescript
 protected readonly oauth = new OAuth2Client({
-  authorizationEndpoint: 'https://appleid.apple.com/auth/authorize',
-  tokenEndpoint: 'https://appleid.apple.com/auth/token',
-  clientId: process.env.APPLE_CLIENT_ID!,
-  clientSecret: async () => {
-    return signAppleClientSecret();
-  },
-  redirectUri: 'https://app.example.com/oauth/apple/callback',
-  scopes: ['name', 'email'],
-  store: cache,
-  onProfile: async ({ token }) => {
-    /* … */
-    return {};
-  },
-});
-```
-
-### Pure OAuth2: hand-written revocation endpoint
-
-Without OIDC discovery, `revoke` does not find a URL automatically—set `revocationEndpoint` (RFC 7009):
-
-```typescript
-protected readonly oauth = new OAuth2Client({ // [!code focus:11]
-  authorizationEndpoint: 'https://idp.example.com/oauth/authorize',
-  tokenEndpoint: 'https://idp.example.com/oauth/token',
-  revocationEndpoint: 'https://idp.example.com/oauth/revoke',
-  clientId: process.env.IDP_CLIENT_ID!,
-  clientSecret: process.env.IDP_CLIENT_SECRET!,
+  authorizationEndpoint: 'https://accounts.spotify.com/authorize',
+  tokenEndpoint: 'https://accounts.spotify.com/api/token',
+  clientId: process.env.SPOTIFY_CLIENT_ID!,
+  clientSecret: process.env.SPOTIFY_CLIENT_SECRET!,
   redirectUri: (ctx) => {
-    return `${ctx.request.origin}/oauth/callback`;
+    return `${ctx.request.origin}/oauth/spotify/callback`;
   },
-  scopes: ['profile'],
+  scopes: ['user-read-email', 'user-read-private'],
   store: cache,
-  onProfile: async ({ token, ctx }) => {
-    const res = await fetch('https://idp.example.com/userinfo', {
+  tokenAuth: 'basic', // [!code highlight]
+  stateTtl: '15 minutes', // [!code highlight]
+  authorizationParams: {
+    show_dialog: 'true',
+  },
+  onProfile: async ({ token }) => {
+    const res = await fetch('https://api.spotify.com/v1/me', {
       headers: { Authorization: `Bearer ${token.access_token}` },
     });
     return res.json();
@@ -295,40 +338,60 @@ protected readonly oauth = new OAuth2Client({ // [!code focus:11]
 });
 ```
 
-### Override OIDC discovery
+When a Spotify preset exists, prefer `@aomex-contrib/oauth2-spotify`; you do not need to write endpoints by hand.
 
-Default `oidc.issuer` pulls `/.well-known/openid-configuration`. Self-hosted IdP, staging, or discovery/verify mismatch—override `jwksUri`, `expectedIssuer`:
+### Dynamic clientSecret
+
+`clientSecret` can be a string, or a function called at each token exchange. Sign in with Apple needs a JWT signed on a schedule as the secret; use this form. When a preset exists, prefer `@aomex-contrib/oauth2-apple`.
 
 ```typescript
-protected readonly oauth = new OAuth2Client({ // [!code focus:10]
-  clientId: process.env.OIDC_CLIENT_ID!,
-  clientSecret: process.env.OIDC_CLIENT_SECRET!,
-  redirectUri: (ctx) => {
-    return `${ctx.request.origin}/oauth/callback`;
-  },
-  scopes: ['openid', 'email'],
-  store: cache,
-  oidc: {
-    issuer: 'https://accounts.example.com',
-    jwksUri: 'https://accounts.example.com/.well-known/jwks.json',
-    expectedIssuer: 'https://accounts.example.com/',
+clientSecret: async () => {
+  return signAppleClientSecret();
+},
+```
+
+### Revoke URL for plain OAuth2
+
+Without discovery, put the revoke URL in the constructor:
+
+```typescript
+revocationEndpoint: 'https://idp.example.com/oauth/revoke',
+```
+
+### Override OIDC discovery
+
+```typescript
+oidc: {
+  issuer: 'https://accounts.example.com',
+  jwksUri: 'https://accounts.example.com/.well-known/jwks.json',
+  expectedIssuer: 'https://accounts.example.com/',
+},
+```
+
+### Authorization URL only, no immediate 302
+
+`redirect(ctx)` jumps at once. If the frontend wants the URL and then navigates itself, forward `getAuthorizationUrl` in the Service (returns a string, does not write the response); routes still only touch the Service:
+
+```typescript
+// add inside GoogleService
+oauthAuthorizationUrl(ctx: WebContext) {
+  return this.oauth.getAuthorizationUrl(ctx);
+}
+```
+
+```typescript
+router.get('/google/url', {
+  action: async (ctx) => {
+    const url = await services.google.oauthAuthorizationUrl(ctx);
+    ctx.send({ url });
   },
 });
 ```
 
+On success the JSON looks like `{ "url": "https://accounts.google.com/o/oauth2/v2/auth?..." }`. If `clientId` is missing, start or the first URL fetch errors; it does not return an empty string.
+
 ::: warning
-`callback` only accepts the authorization-code flow (`code` + `state`). If the callback carries implicit / hybrid `id_token` or `token` query params, state is cleared and an error is thrown. When the user cancels, the authorization server often sends `error` (e.g. `access_denied`); after validating and consuming state it throws—decide your own UI copy in the route. Vendors like Apple may use **POST form_post**—follow that preset’s README.
+`callback` only accepts the authorization-code flow (`code` + `state`). If the callback has implicit / hybrid `id_token` or `token`, it clears `state` and throws. `state` is consumed before token exchange: two callbacks arriving together, only one succeeds; after a failed exchange you must start consent again; you cannot retry the old callback. Apple and similar may use a **POST** callback; write `router.post`, following the preset README.
 :::
 
-## How it connects to Auth
-
-Neither this package nor the presets are `@aomex/auth` strategies: after you get Profile / claims / `{ base, userinfo }`, you issue your own login credentials. Common pattern: in `oauthCallback` or the route, `upsert` → `auth.strategy('bearer').signature(...)` or write [Session](/en/web/auth/auth-session-strategy) → later APIs still go through `authenticate`.
-
-## Related
-
-- Repo and package list: [aomex-contrib](https://github.com/aomex/aomex-contrib)
-- Service registration: [Service layer](/en/core/service)
-- state / single-flight / TTL: [Cache](/en/core/cache)
-- Auth after login: [Auth entry](/en/web/auth/)
-- Cookie login state: [Session strategy](/en/web/auth/auth-session-strategy)
-- JWT issuing: [JWT strategy](/en/web/auth/auth-jwt-strategy)
+`state` is valid for about 10 minutes by default. Concurrency and expiry details are on [Cache](/en/core/cache).

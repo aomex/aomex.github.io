@@ -4,28 +4,22 @@ outline: deep
 
 # Миграция с NestJS
 
-Nest организует HTTP через Module, Controller, Provider и декораторы. При переносе на aomex ориентируйся на эту таблицу:
+[NestJS](https://docs.nestjs.com/) собирает HTTP через Module, Controller, Provider и декораторы. При переносе на aomex можно мыслить по этой таблице:
 
-| Nest                                | aomex                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `AppModule` + `NestFactory.create`  | `new WebApp({ … })` + `listen`                                                                         |
-| `@Controller` + `@Get` / `@Post`    | `Router` + `action` в `src/routers/*.router.ts`                                                     |
-| `@Injectable` Provider              | `Service` + `combineServices`                                                                          |
+| Nest | aomex |
+| --- | --- |
+| `AppModule` + `NestFactory.create` | `new WebApp({ … })` + `listen` |
+| `@Controller` + `@Get` / `@Post` | `Router` + `action` в `src/routers/*.router.ts` |
+| Provider с `@Injectable` | `Service` + `combineServices` |
 | DTO (`*.dto.ts`) + `ValidationPipe` | [`src/schemas/*.schema.ts`](/ru/validators/schema) + `query()` / `body()` / `params()` в mount маршрута |
-| Guard / Interceptor / Filter        | `middleware.web`, `auth.authenticate`, `formatError`                                                   |
-| декораторы `@nestjs/swagger`            | валидаторы + `response()` + [генерация OpenAPI](/ru/openapi/)                                                   |
+| Guard / Interceptor / Filter | Middleware, `auth.authenticate`, `formatError` |
+| Декораторы `@nestjs/swagger` | Валидаторы + `response()` + [генерация OpenAPI](/ru/openapi/) |
 
-Для каждой фичи отдельный `*.module.ts` не нужен. Общая картина — [обзор миграции](/ru/migrate/). Если проекта aomex ещё нет — сначала [быстрая установка](/ru/starting/installation).
+Для каждой функции не нужно заново создавать `*.module.ts`. Порядок по всему репозиторию — в [обзоре миграции](/ru/migrate/).
 
-## Что сделаешь на этой странице
+Сначала создайте проект aomex по [быстрой установке](/ru/starting/installation), на главной должно быть `Hello World`, Docker оставьте запущенным. Потом откройте старый проект Nest и зафиксируйте один Controller, например `UsersController`. Генератор уже написал обязательные пункты в `src/web.ts`. При переносе Controller сначала добавляйте файлы маршрутов, не переписывайте весь вход сразу.
 
-1. Уберёшь корневой Module, поднимешь сервис явным `WebApp`
-2. Сожмёшь один Controller в один файл Router
-3. Заменишь конструкторную инъекцию на `combineServices`
-4. Сведёшь DTO в `*.schema.ts` и повесишь на `query()` / `body()`
-5. Сопоставишь Guard, Interceptor, Exception Filter, Swagger
-
-## Вход приложения
+## Убрать корневой Module и поднять сервер через WebApp
 
 Nest:
 
@@ -43,17 +37,19 @@ async function bootstrap() {
 bootstrap();
 ```
 
-В aomex корневого Module нет: создаёшь приложение напрямую, маршруты сканируются из каталога; «глобальный prefix» — через `Router({ prefix })` у каждого или общий prefix:
+В aomex нет корневого Module. Приложение создаётся напрямую, маршруты вешаются сканированием каталога. «Глобальный префикс» становится `Router({ prefix: '/api/...' })` у каждого файла.
+
+В `src/web.ts` генератора обычно уже повешен `formatError` (единый JSON ошибок). Ниже минимальный вход для сопоставления; в работе им файл генератора не перекрывайте:
 
 ```typescript
+// Только для сопоставления. В работе правьте src/web.ts, который сгенерировал каркас.
 import { formatError, routers, WebApp } from '@aomex/web';
 import { rule } from '@aomex/common';
 import { logger } from '@/services/logger.service';
 
 const app = new WebApp({
-  // [!code focus:8]
-  logger,
-  language: { mode: 'fixed', language: 'zh-CN' },
+  logger, // [!code focus:19]
+  language: { mode: 'fixed', language: 'ru-RU' },
   proxyIP: { mode: 'detect' },
   mount: [
     formatError({
@@ -75,30 +71,32 @@ const app = new WebApp({
 app.listen(3000);
 ```
 
-| Nest                                        | aomex                                                   |
-| ------------------------------------------- | ------------------------------------------------------- |
-| `useGlobalPipes`                            | каждая маршрут сама вешает `query`/`body` (или общий mount на Router) |
-| `useGlobalFilters`                          | [formatError](/ru/web/errors) снаружи routers         |
-| `useGlobalInterceptors` / `useGlobalGuards` | middleware / auth ближе к началу `WebApp.mount`                      |
-| `ConfigModule`                              | [переменные окружения](/ru/core/env) + обычный config-модуль                 |
-| lifecycle `onModuleDestroy`                  | `onDestroy` / `registerLifecycle` у Service            |
+| Nest | aomex |
+| --- | --- |
+| `useGlobalPipes` | Каждый маршрут сам вешает `query` / `body` (или это пишется в `Router({ mount })`) |
+| `useGlobalFilters` | [formatError](/ru/web/errors) снаружи от routers |
+| `useGlobalInterceptors` / `useGlobalGuards` | Middleware / аутентификация ближе к началу `mount` у `WebApp` |
+| `ConfigModule` | [Переменные окружения](/ru/core/env) + обычный модуль конфига |
+| `onModuleDestroy` | Хук освобождения Service или `registerLifecycle` |
 
-Полный список обязательных полей и shutdown — [вход Web-приложения](/ru/web/).
+После `pnpm start` на главной по-прежнему `Hello World`. Полный список обязательных пунктов и остановка — на странице [вход Web-приложения](/ru/web/).
 
 ## Как сопоставить каталоги
 
-| Обычно в Nest                   | Рекомендация aomex                                                   |
-| --------------------------- | ------------------------------------------------------------ |
-| `users/users.module.ts`     | обычно **не нужен**                                       |
-| `users/users.controller.ts` | `src/routers/user.router.ts`                                 |
-| `users/users.service.ts`    | `src/services/user.service.ts`                               |
-| `users/dto/*.dto.ts` (DTO) | `src/schemas/*.schema.ts` (1:1; если один раз — можно inline `rule`) |
-| `users/users.guard.ts`      | `src/middleware/` или стратегия `@aomex/auth`                     |
-| `main.ts`                   | `src/web.ts` (и `src/cli.ts`)                              |
+| Обычно в Nest | Рекомендация в aomex |
+| --- | --- |
+| `users/users.module.ts` | Обычно отдельный файл не нужен |
+| `users/users.controller.ts` | `src/routers/user.router.ts` |
+| `users/users.service.ts` | `src/services/user.service.ts` |
+| `users/dto/*.dto.ts` | `src/schemas/*.schema.ts` (если правило нужно один раз, можно писать прямо на маршруте) |
+| `users/users.guard.ts` | `src/middleware/` или `@aomex/auth` |
+| `main.ts` | `src/web.ts` (и `src/cli.ts`) |
 
-Несколько Controller в одном Module можно разнести по нескольким файлам Router — границы Module 1:1 сохранять не обязательно.
+Если в одном Module несколько Controller, можно разнести их по нескольким файлам Router и не сохранять границу старого Module.
 
-## Маршруты: Controller → файл Router
+## Controller свернуть в файл Router
+
+Nest:
 
 ```typescript
 @Controller('users')
@@ -120,7 +118,9 @@ export class UsersController {
 }
 ```
 
-Файл по домену; path-параметры / body — в mount:
+В aomex обязательно `ctx.send`. `return data` само не станет телом ответа.
+
+Создайте `src/routers/user.router.ts`:
 
 ```typescript
 // src/routers/user.router.ts
@@ -129,8 +129,7 @@ import { body, params, query, Router } from '@aomex/web';
 
 export const router = new Router({ prefix: '/users' });
 
-// [!code focus:10]
-router.get('/', {
+router.get('/', { // [!code focus:10]
   mount: [
     query({
       page: rule.int().min(1).default(1),
@@ -161,26 +160,39 @@ router.post('/', {
 });
 ```
 
-| Декоратор Nest                              | aomex                                                         |
-| ---------------------------------------- | ------------------------------------------------------------- |
-| `@Get` `@Post` `@Put` `@Patch` `@Delete` | `router.get` / `post` / …                                     |
-| `@Param('id')`                           | `params({ id: rule… })` → `ctx.params.id`                     |
-| `@Query()`                               | `query({ … })` → `ctx.query`                                  |
-| `@Body()`                                | `body({ … })` → `ctx.body`                                    |
-| `@Headers('x-tenant')`                   | middleware читает `ctx.request.headers` и вешает на ctx, или моделируй в слое валидации |
-| `@HttpCode(201)`                         | `ctx.send(201, data)`                                         |
-| `@Redirect()`                            | `ctx.redirect`                                                |
-| `@Header()`                              | response headers API / middleware (по типам)                         |
+Проверка:
 
-В тестах или feature-флагах можно `routers([userRouter])` только с инстансами, без сканирования каталога. См. [маршруты API](/ru/web/router).
+```bash
+curl -i "http://localhost:3000/users?page=2"
+curl -i "http://localhost:3000/users?page=abc"
+curl -i http://localhost:3000/users/1
+curl -i http://localhost:3000/users/abc
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"ada","email":"ada@example.com"}'
+curl -i -X POST http://localhost:3000/users \
+  -H 'content-type: application/json' \
+  -d '{"username":"a","email":"not-an-email"}'
+```
 
-::: warning
-В Nest `return value` становится телом ответа; в aomex **нужен** `ctx.send`. Один `return data` наружу сам не уйдёт.
-:::
+Должны соответственно увидеть список с `page: 2`, 422 на `page=abc`, `{"id":1}`, 422 на `/users/abc`, 201 на корректный POST и 422, если имя или почта неверные.
 
-## DI: Provider → сервисный слой
+| Декоратор Nest | aomex |
+| --- | --- |
+| `@Get` `@Post` `@Put` `@Patch` `@Delete` | `router.get` / `post` / … |
+| `@Param('id')` | `params({ id: rule… })`, затем читать `ctx.params.id` |
+| `@Query()` | `query({ … })`, затем читать `ctx.query` |
+| `@Body()` | `body({ … })`, затем читать `ctx.body` |
+| `@Headers('x-tenant')` | В middleware читать `ctx.request.headers` и вешать на ctx |
+| `@HttpCode(201)` | `ctx.send(201, data)` |
+| `@Redirect()` | `ctx.redirect` |
+| `@Header()` | `ctx.response.setHeader` (ориентируйтесь на подсказки типов) |
 
-Nest через конструктор:
+Для тестов или feature flag можно `routers([userRouter])` повесить только экземпляры, без сканирования каталога. См. [маршруты API](/ru/web/router).
+
+## Provider заменить слоем сервисов
+
+Nest опирается на инъекцию через конструктор:
 
 ```typescript
 @Injectable()
@@ -203,54 +215,76 @@ export class UsersController {
 }
 ```
 
-В aomex **нет** request-scoped DI-контейнера. Делай так:
+В aomex нет контейнера DI, который создаёт зависимости на каждый запрос. Делается так: бизнес-класс наследует `Service` и пишется `export default class`; в `src/services/index.ts` регистрируете через `combineServices`; в маршруте `import { services } from '@/services'`, затем `await services.user.findAll()`.
 
-1. Бизнес-класс `extends Service`, `export default class`
-2. `combineServices` регистрирует ленивые фабрики
-3. Маршрут / middleware: `import { services } from '@/services'`, затем `await services.user.findAll()`
+`PrismaService` из Nest не кладите в `combineServices`. Если при создании проекта выбран Prisma, генератор создаст модульный `export const prisma`, в бизнесе просто:
 
-Nest-овский `PrismaService` **не** клади в `combineServices`. В scaffold — модульный top-level `export const prisma`, соединение через `registerLifecycle`; в бизнесе `import { prisma } from '@/services/prisma.service.js'`. См. `registerLifecycle` в [сервисном слое](/ru/core/service), [Prisma](/ru/orm/prisma).
+```typescript
+import { prisma } from '@/services/prisma.service';
+```
+
+Как открывается и закрывается соединение — [слой сервисов](/ru/core/service) и [Prisma](/ru/orm/prisma).
+
+Чтобы можно было сразу прогнать, сначала напишите Service без базы. Создайте `src/services/user.service.ts`:
 
 ```typescript
 // src/services/user.service.ts
 import { Service } from '@aomex/common';
-import { prisma } from '@/services/prisma.service.js';
 
 export default class UserService extends Service {
   async findAll() {
-    return prisma.user.findMany();
+    return [{ id: 1, name: 'Ada' }];
+  }
+
+  async findById(id: number) {
+    if (id === 1) {
+      return { id: 1, name: 'Ada' };
+    }
+    return null;
   }
 
   async create(input: { username: string; email: string }) {
-    return prisma.user.create({ data: input });
+    return { id: 2, ...input };
   }
 }
 ```
 
-```typescript
-// src/services/index.ts
-import { combineServices } from '@aomex/common';
+Откройте `src/services/index.ts`, оставьте существующие ключи и добавьте:
 
-export const services = await combineServices({
-  // [!code focus:2]
-  user: () => import('@/services/user.service.js'),
-  // 不要写 prisma: () => import('…') —— Prisma 不进这只袋
-});
+```typescript
+user: () => import('./user.service.js'),
 ```
+
+Потом перепишите маршруты так, чтобы они шли через слой сервисов. Замените весь файл `src/routers/user.router.ts` на:
 
 ```typescript
 // src/routers/user.router.ts
 import { rule } from '@aomex/common';
-import { body, Router } from '@aomex/web';
+import { body, params, query, Router } from '@aomex/web';
 import { services } from '@/services';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
+router.get('/', { // [!code focus:11]
+  mount: [
+    query({
+      page: rule.int().min(1).default(1),
+    }),
+  ],
   action: async (ctx) => {
-    // [!code focus:3]
     const items = await services.user.findAll();
-    ctx.send(items);
+    ctx.send({ page: ctx.query.page, items });
+  },
+});
+
+router.get('/:id', {
+  mount: [params({ id: rule.int().min(1) })],
+  action: async (ctx) => {
+    const user = await services.user.findById(ctx.params.id);
+    if (!user) {
+      return ctx.throw(404, 'Пользователь не найден');
+    }
+    ctx.send(user);
   },
 });
 
@@ -268,27 +302,35 @@ router.post('/', {
 });
 ```
 
-| Nest                                        | aomex                                                                                                      |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `constructor(private x: X)` (бизнес-Service) | `import { services }` + `await services.x`                                                                 |
-| `PrismaService` / инъекция `PrismaClient`       | `import { prisma } from '@/services/prisma.service.js'` (`registerLifecycle`, **не** в `combineServices`) |
-| request-scoped Provider                         | обычно не нужен; requestId и т.п. — middleware на ctx                                                                  |
-| `forwardRef` / циклические зависимости                     | разнеси модули или отложи `await services.другой`; не зависай взаимно в `onInit`                                             |
-| `overrideProvider` в тестах                   | подставь фейковую фабрику в `combineServices` (см. док сервисного слоя)                                                             |
+Снова выполните curl из прошлого раздела. `/users/99` должен дать 404. Методы `services.user` снаружи всегда вызывайте с `await`.
 
-Фабрики держи как `() => import('...')`; не пиши `async () => UserService` с синхронной ссылкой на класс — ленивая загрузка сломается. Подробнее — [сервисный слой](/ru/core/service).
+| Nest | aomex |
+| --- | --- |
+| `constructor(private x: X)` | `import { services }` + `await services.x` |
+| `PrismaService` / инъекция `PrismaClient` | `import { prisma } from '@/services/prisma.service'`, в `combineServices` не класть |
+| Provider с областью запроса | Обычно не нужен. Поля вроде requestId вешайте на ctx через middleware |
+| `forwardRef` / циклическая зависимость | Разделить модули или отложить до реального вызова и тогда `await services.другое` |
+| `overrideProvider` в тестах | См. тестовую подмену на странице [слой сервисов](/ru/core/service) |
 
-## Guard / Interceptor / middleware → mount
+В рабочем коде фабрика остаётся `() => import('./user.service.js')`. Не пишите форму, где класс уже загружен, иначе загрузка по необходимости перестанет работать.
 
-| Nest                                 | aomex                                                                  |
-| ------------------------------------ | ---------------------------------------------------------------------- |
-| `@UseGuards(AuthGuard)` / глобальный Guard | `Router({ mount: [auth.authenticate('bearer')] })` или `middleware.web` |
-| `@UseInterceptors` меняет запрос            | в middleware **до** `await next()`                                       |
-| `@UseInterceptors` меняет ответ            | **после** `await next()`, или envelope / отдельный middleware                      |
-| `MiddlewareConsumer.forRoutes`       | порядок массивов `WebApp.mount` / `Router.mount`                               |
-| `@Public()` пропускает auth                 | вынеси «публичный Router»; осторожнее с рядом `.skip` (типы всё ещё как «залогинен»)                  |
+## Guard и Interceptor переписать на mount
 
-Guard сопоставляй с [`@aomex/auth`](/ru/web/auth/): сначала инстанс Auth, затем `authenticate` (не маскируй auth самописным `middleware.web`, который читает header):
+| Nest | aomex |
+| --- | --- |
+| `@UseGuards(AuthGuard)` / глобальный Guard | `Router({ mount: [auth.authenticate('bearer')] })` |
+| `@UseInterceptors` меняет запрос | В middleware до `await next()` |
+| `@UseInterceptors` меняет ответ | После `await next()`, либо envelope / отдельный middleware |
+| `MiddlewareConsumer.forRoutes` | Порядок массива `mount` у `WebApp` или `Router` |
+| `@Public()` пропускает аутентификацию | Вынести публичный Router без входа. Если везде skip, типы всё ещё могут показывать, что пользователь вошёл |
+
+Guard сопоставляется с [`@aomex/auth`](/ru/web/auth/). Сначала создайте экземпляр Auth, потом повесьте `authenticate`. Не пишите middleware, который читает header и выдаёт себя за проверку входа. Генератор по умолчанию отмечает Bearer. Если при создании выбрали «нет»:
+
+```bash
+pnpm add @aomex/auth
+```
+
+Ниже сначала токен разработки, чтобы было удобно curl. После подключения таблицы пользователей поменяйте `onLoaded`.
 
 ```typescript
 // src/middleware/auth.md.ts
@@ -299,8 +341,10 @@ export const auth = new Auth({
   strategies: {
     bearer: new AuthBearerStrategy({
       onLoaded: async (token) => {
-        const user = await findUserByToken(token);
-        return user ?? false;
+        if (token !== 'dev-token') {
+          return false;
+        }
+        return { id: 1, name: 'Ada', role: 10 };
       },
       onAuthorize(minRole: number) {
         return this.getIdentity().role >= minRole;
@@ -311,12 +355,12 @@ export const auth = new Auth({
 ```
 
 ```typescript
+// src/routers/admin.router.ts
 import { Router } from '@aomex/web';
 import { auth } from '@/middleware/auth.md';
 
 export const router = new Router({
-  // [!code focus:3]
-  prefix: '/admin',
+  prefix: '/admin', // [!code focus:3]
   mount: [auth.authenticate('bearer')],
 });
 
@@ -334,11 +378,21 @@ router.delete('/danger', {
 });
 ```
 
-Interceptor, меняющий запрос/ответ, — обычный `middleware.web`. Свои middleware и хуки OpenAPI — [middleware](/ru/core/middleware) · [кастомный middleware](/ru/advanced/middleware); расширение стратегий — [кастомная стратегия auth](/ru/advanced/auth-strategy).
+```bash
+curl -i http://localhost:3000/admin/stats
+curl -i http://localhost:3000/admin/stats \
+  -H 'Authorization: Bearer dev-token'
+curl -i -X DELETE http://localhost:3000/admin/danger \
+  -H 'Authorization: Bearer dev-token'
+```
 
-## Валидация: DTO → schema
+Без токена должно быть 401; с токеном разработки stats — 200, danger — 204. Если роли не хватает — 403. Если повесить только `authorize` и забыть сначала `authenticate`, в рантайме это будет работать не так, как вы ожидаете.
 
-DTO-классы Nest соответствуют **файлам schema** aomex: `CreateUserDto` → таблица полей через `schema({ … })` в `src/schemas/`, затем в `query()` / `body()` / `params()`. Сам `ValidationPipe` переносить не нужно — валидаторы в mount проверяют заранее, при ошибке автоматически **422**.
+Если Interceptor только меняет запрос или ответ, достаточно обычного middleware. См. [middleware](/ru/core/middleware) · [свой middleware](/ru/advanced/middleware). Расширение стратегий входа — [своя стратегия аутентификации](/ru/advanced/auth-strategy).
+
+## DTO свернуть в файл schema
+
+Классы DTO из Nest сопоставляются с файлами schema в aomex. Сам `ValidationPipe` переносить не нужно: валидаторы в mount проверяют первыми, при ошибке автоматически **422**.
 
 Nest + class-validator:
 
@@ -347,7 +401,9 @@ import { Type } from 'class-transformer';
 import { IsEmail, IsInt, IsString, Min, MinLength } from 'class-validator';
 
 export class ListUsersDto {
-  @Type(() => Number)
+  @Type(() => {
+    return Number;
+  })
   @IsInt()
   @Min(1)
   page: number = 1;
@@ -363,114 +419,86 @@ export class CreateUserDto {
 }
 ```
 
-aomex — те же ограничения как schema (по домену в одном `user.schema.ts` или 1:1 файл на DTO):
+Создайте `src/schemas/user.schema.ts`:
 
 ```typescript
 // src/schemas/user.schema.ts
 import { rule, schema } from '@aomex/common';
 
-// ListUsersDto
 export const listUsersSchema = schema({
   page: rule.int().min(1).default(1),
   size: rule.int().min(5).max(50).default(10),
 });
 
-// CreateUserDto
 export const createUserSchema = schema({
   username: rule.string().length({ min: 2, max: 32 }),
   email: rule.email(),
 });
 ```
 
+Маршруты начинают ссылаться на schema:
+
 ```typescript
+// src/routers/user.router.ts
 import { body, query, Router } from '@aomex/web';
-import { createUserSchema, listUsersSchema } from '@/schemas/user.schema.js';
+import { createUserSchema, listUsersSchema } from '@/schemas/user.schema';
+import { services } from '@/services';
 
 export const router = new Router({ prefix: '/users' });
 
-router.get('/', {
-  mount: [query(listUsersSchema)], // [!code highlight]
+router.get('/', { // [!code focus:7]
+  mount: [query(listUsersSchema)],
   action: async (ctx) => {
-    ctx.send({ page: ctx.query.page, items: [] });
+    const items = await services.user.findAll();
+    ctx.send({ page: ctx.query.page, items });
   },
 });
 
 router.post('/', {
-  mount: [body(createUserSchema)], // [!code highlight]
+  mount: [body(createUserSchema)],
   action: async (ctx) => {
-    ctx.send(201, ctx.body);
+    const created = await services.user.create(ctx.body);
+    ctx.send(201, created);
   },
 });
 ```
 
-| Nest                           | aomex                                                |
-| ------------------------------ | ---------------------------------------------------- |
-| `*.dto.ts` / DTO-класс            | `schema({ … })` в `src/schemas/*.schema.ts`       |
-| `@Query() query: ListUsersDto` | `mount: [query(listUsersSchema)]` → `ctx.query`      |
-| `@Body() dto: CreateUserDto`   | `mount: [body(createUserSchema)]` → `ctx.body`       |
-| `@IsOptional()`                | `.optional()`                                        |
-| `@Min` `@Max`                  | `.min` / `.max`                                      |
-| `@Type(() => Number)`          | `rule.int()` / `rule.number()` (query string конвертируется по правилу) |
-| кастомный Pipe                    | [кастомный валидатор](/ru/advanced/validator) или middleware      |
-| `whitelist: true`              | в `ctx.query` / `ctx.body` попадают только объявленные ключи            |
+Снова прогоните: `/users?page=2` должен дать 200; `/users?page=abc` — 422; корректный POST — 201.
+
+| Nest | aomex |
+| --- | --- |
+| `*.dto.ts` / класс DTO | `schema({ … })` в `src/schemas/*.schema.ts` |
+| `@Query() query: ListUsersDto` | `mount: [query(listUsersSchema)]`, затем читать `ctx.query` |
+| `@Body() dto: CreateUserDto` | `mount: [body(createUserSchema)]`, затем читать `ctx.body` |
+| `@IsOptional()` | `.optional()` |
+| `@Min` `@Max` | `.min` / `.max` |
+| `@Type(() => Number)` | `rule.int()` / `rule.number()` (строка запроса преобразуется по правилу) |
+| Свой Pipe | [свой валидатор](/ru/advanced/validator) или middleware |
+| `whitelist: true` | В `ctx.query` / `ctx.body` попадают только объявленные ключи |
 
 См. [валидаторы](/ru/validators/) · [schema](/ru/validators/schema).
 
-## Ответ и исключения
+## Как писать ответ и исключения
 
-| Nest                             | aomex                                                   |
-| -------------------------------- | ------------------------------------------------------- |
-| `return value`                   | `ctx.send(value)`                                       |
-| `@HttpCode(201)` + return        | `ctx.send(201, value)`                                  |
-| `throw new NotFoundException()`  | `ctx.throw(404, '…')`                                   |
-| `throw new ForbiddenException()` | `ctx.throw(403, '…')`                                   |
-| `HttpException` + кастомное body    | `ctx.throw` + handler [formatError](/ru/web/errors)  |
-| `@Res()` и ручная запись res              | по возможности избегай; `ctx.send` / `ctx.redirect` сохраняют типы и документацию |
+| Nest | aomex |
+| --- | --- |
+| `return value` | `ctx.send(value)` |
+| `@HttpCode(201)` + return | `ctx.send(201, value)` |
+| `throw new NotFoundException()` | `ctx.throw(404, '…')` |
+| `throw new ForbiddenException()` | `ctx.throw(403, '…')` |
+| `HttpException` + своё тело | `ctx.throw` + handler у [formatError](/ru/web/errors) |
+| Ручная запись в объект ответа через `@Res()` | По возможности оставляйте `ctx.send` / `ctx.redirect`, иначе типы и документация не успеют |
 
-```typescript
-import { rule } from '@aomex/common';
-import { params, Router } from '@aomex/web';
-import { services } from '@/services';
+`GET /users/:id` в разделе про слой сервисов уже переписан: если пользователя нет — `return ctx.throw(404, 'Пользователь не найден')`. Продолжайте писать `return`, чтобы следующий `ctx.send(user)` сузил `user` до точно существующего.
 
-const router = new Router({ prefix: '/users' });
+## Swagger, Cron и скрипты
 
-router.get('/:id', {
-  // [!code focus:11]
-  mount: [params({ id: rule.int().min(1) })],
-  action: async (ctx) => {
-    const user = await services.user.findById(ctx.params.id);
-    if (!user) {
-      return ctx.throw(404, '用户不存在');
-    }
-    ctx.send(user);
-  },
-});
-```
+В Nest `@ApiProperty`, `@ApiTags`, `@ApiBearerAuth` часто ведутся параллельно с DTO. После переноса на aomex форма запроса и ответа берётся из `rule` и [response()](/ru/web/response); группировка и тексты — [Tags](/ru/openapi/tags) · [тексты Markdown](/ru/openapi/markdown); генерация и запись на диск — [генерация OpenAPI](/ru/openapi/); страницу документации можно выбрать Swagger / Redoc / Scalar, см. [как выбрать UI документации](/ru/openapi/choose-ui). Не нужно снова вешать слой декораторов Swagger на каждое поле. Если при создании проекта выбрали UI документации, в разработке откройте адрес из подсказки генератора.
 
-## Swagger → генерация OpenAPI
+| Nest | aomex |
+| --- | --- |
+| `@Cron` / ScheduleModule | Console + [Cron](/ru/console/cron) |
+| Transport микросервисов | Вне этой статьи. HTTP — Web, долгие соединения — [WebSocket](/ru/websocket/) |
+| Скрипты в отдельном контексте | [Приложение Console](/ru/console/) + общие services |
 
-В Nest `@ApiProperty`, `@ApiTags`, `@ApiBearerAuth` поддерживаются параллельно с DTO. После перехода на aomex:
-
-- форма запроса/ответа — из `rule` и [response()](/ru/web/response)
-- группировка и тексты — [Tags](/ru/openapi/tags) · [Markdown-тексты](/ru/openapi/markdown)
-- генерация и выгрузка на диск — [генерация OpenAPI](/ru/openapi/)
-- UI: Swagger / Redoc / Scalar — [как выбрать UI документации](/ru/openapi/choose-ui)
-
-Отдельный слой Swagger-декораторов на каждое поле больше не нужен.
-
-## Расписание и микросервисы
-
-| Nest                                               | aomex                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------ |
-| `@Cron` / ScheduleModule                           | Console + [Cron](/ru/console/cron)                           |
-| Transport микросервисов                                   | вне этой колонки; HTTP/WS — Web · [WebSocket](/ru/websocket/) |
-| отдельный `NestFactory.createApplicationContext` для скриптов | [Console-приложение](/ru/console/) + общие services                 |
-
-## Дальше
-
-1. [Сервисный слой](/ru/core/service) — вместо Module Provider
-2. [Маршруты API](/ru/web/router) — Controller по файлам
-3. [schema](/ru/validators/schema) · [валидаторы](/ru/validators/) — DTO → `*.schema.ts`
-4. [Аутентификация](/ru/web/auth/) — вместо Guard
-5. [Генерация OpenAPI](/ru/openapi/) — вместо ручных декораторов `@nestjs/swagger`
-6. [Обзор миграции](/ru/migrate/)
+После переноса HTTP откройте ещё один терминал и выполните `pnpm aomex hello`, чтобы убедиться, что вход команд доступен. Сопоставление с другими фреймворками — в [обзоре миграции](/ru/migrate/).
