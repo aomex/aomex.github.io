@@ -408,7 +408,7 @@ await db.transaction(async () => {
 
 作成や更新がユニーク制約または主キー衝突に当たると、ドライバの原文にはよく SQL や引数が入ります。そのままクライアントへ出すと見た目も悪く、安全でもありません。
 
-ルートまたはアプリの `mount` に `drizzleUniqueConstraint()` を掛けると、下流が外へ投げ続けるこの種の衝突は固定エラーに替わります。クライアントは HTTP **409** を見ます。文言の既定は「レコードは既に存在します」（または渡した文字列）です。ほかのエラーはそのまま投げ続けます。
+`drizzleUniqueConstraint()` は書き込むルートに掛けます。このページでは `POST /` と `PATCH /:id` です。更新が PUT なら PUT に掛けます。GET は読むだけなのでユニークキーには当たらず、掛ける必要はありません。`Router({ mount })` に掛けると、このファイルのすべてのルートに掛かり、GET もこの層を通ります。下流が外へ投げ続けるこの種の衝突は固定エラーに替わります。クライアントは HTTP **409** を見ます。文言の既定は「レコードは既に存在します」（または渡した文字列）です。ほかのエラーはそのまま投げ続けます。
 
 このページで先に書いた `src/routers/article.router.ts` を開き、下のように変えます。マイナスが元の行、プラスが足した行です：
 
@@ -426,7 +426,6 @@ import {
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code ++]
 });
 
 router.get('/', {
@@ -444,6 +443,7 @@ router.get('/', {
 
 router.post('/', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -474,6 +474,7 @@ router.get('/:id', {
 
 router.patch('/:id', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
@@ -493,10 +494,24 @@ router.patch('/:id', {
 });
 ```
 
-外向きの文言を変えたいときは文字列を渡します。空文字も渡したとおりに使い、既定の文へは戻りません：
+外向きの文言を変えたいときは文字列を渡します。空文字も渡したとおりに使い、既定の文へは戻りません。同じく POST / PATCH（または PUT）に掛けます：
 
 ```typescript
-mount: [drizzleUniqueConstraint('タイトルはすでに使われている')],
+router.post('/', {
+  mount: [
+    drizzleUniqueConstraint('タイトルはすでに使われている'),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.createArticle(ctx.body);
+    ctx.send(201, article);
+  },
+});
 ```
 
 処理するのは**外へ投げ続ける**衝突だけです。action / Service の `try/catch` が受け止めると、このミドルウェアには見えません。
@@ -522,7 +537,7 @@ try {
 
 OpenAPI に 409 を出すには、上のように `response({ statusCode: 409 })` で明示宣言します。エラーの形はグローバルの [エラー形式](/ja/web/errors) を借りられます。ミドルウェアを掛けていないと、ユニーク衝突は 500 になり、データベースの原文が外へ出ることがあります。
 
-トランザクションの包みは `WebApp.mount` に掛ける必要はありません。ユニーク衝突を 409 にまとめるときだけ、`drizzleUniqueConstraint()` をルートまたはアプリに掛けます。
+トランザクションの包みは `WebApp.mount` に掛ける必要はありません。ユニーク衝突を 409 にまとめるときは、`drizzleUniqueConstraint()` を書き込む POST / PATCH（または PUT）に掛けます。
 
 ## 表を変えたあと、どのファイルを触るか
 

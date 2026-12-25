@@ -408,7 +408,7 @@ await db.transaction(async () => {
 
 创建或更新撞到唯一约束或主键冲突时，驱动原文常带 SQL、参数。直接冒到客户端既难看也不安全。
 
-在路由或应用的 `mount` 里挂上 `drizzleUniqueConstraint()`：下游继续往外抛的这类冲突会被换成固定错误。客户端看到 HTTP **409**，文案默认是「记录已存在」（或你传入的字符串）。其它错误原样继续抛。
+把 `drizzleUniqueConstraint()` 挂在会写库的路由上：本页是 `POST /` 和 `PATCH /:id`。如果更新走 PUT，就挂在 PUT 上。GET 只读，不会撞唯一键，不必挂。挂在 `Router({ mount })` 上会套到这个文件里每一条路由，GET 也会经过这一层。下游继续往外抛的这类冲突会被换成固定错误。客户端看到 HTTP **409**，文案默认是「记录已存在」（或你传入的字符串）。其它错误原样继续抛。
 
 打开本页前面写好的 `src/routers/article.router.ts`，按下面改。减号是原来的行，加号是新加上的：
 
@@ -426,7 +426,6 @@ import {
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code ++]
 });
 
 router.get('/', {
@@ -444,6 +443,7 @@ router.get('/', {
 
 router.post('/', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -474,6 +474,7 @@ router.get('/:id', {
 
 router.patch('/:id', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
@@ -493,10 +494,24 @@ router.patch('/:id', {
 });
 ```
 
-想改对外文案时传入字符串。空串也会按你传入的用，不会退回默认句：
+想改对外文案时传入字符串。空串也会按你传入的用，不会退回默认句。同样挂在 POST / PATCH（或 PUT）上：
 
 ```typescript
-mount: [drizzleUniqueConstraint('标题已被占用')],
+router.post('/', {
+  mount: [
+    drizzleUniqueConstraint('标题已被占用'),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.createArticle(ctx.body);
+    ctx.send(201, article);
+  },
+});
 ```
 
 只处理**继续向外抛**的冲突。action / Service 里 `try/catch` 接住了，这个中间件就看不到。
@@ -519,7 +534,7 @@ try {
 
 OpenAPI 要露出 409，须像上面一样用 `response({ statusCode: 409 })` 显式声明。错误形状可以借用全局 [错误格式](/zh/web/errors)。没挂中间件时，唯一冲突可能变成 500，并且把数据库原文带出去。
 
-事务包装不必挂到 `WebApp.mount`。要把唯一冲突收成 409，才把 `drizzleUniqueConstraint()` 挂在路由或应用上。
+事务包装不必挂到 `WebApp.mount`。要把唯一冲突收成 409，把 `drizzleUniqueConstraint()` 挂在会写入的 POST / PATCH（或 PUT）上。
 
 ## 改表之后动哪些文件
 

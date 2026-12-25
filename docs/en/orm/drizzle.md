@@ -408,7 +408,7 @@ While a transaction is running, do not `pool.end()`, and do not close the databa
 
 When create or update hits a unique constraint or a primary-key conflict, the driver text often includes SQL and parameters. Letting that reach the client is both ugly and unsafe.
 
-Hang `drizzleUniqueConstraint()` on the route or app `mount`: conflicts of this kind that still propagate become a fixed error. The client sees HTTP **409**, with the default message “The record already exists” (or the string you pass). Other errors keep propagating as-is.
+Hang `drizzleUniqueConstraint()` on the routes that write: on this page that is `POST /` and `PATCH /:id`. If updates go through PUT, hang it on PUT. GET only reads, so it will not hit a unique key and does not need this. Hanging it on `Router({ mount })` wraps every route in the file, including GET. Conflicts of this kind that still propagate become a fixed error. The client sees HTTP **409**, with the default message “The record already exists” (or the string you pass). Other errors keep propagating as-is.
 
 Open the `src/routers/article.router.ts` you wrote earlier on this page and change it as below. Minus marks the old lines; plus marks the new ones:
 
@@ -426,7 +426,6 @@ import {
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code ++]
 });
 
 router.get('/', {
@@ -444,6 +443,7 @@ router.get('/', {
 
 router.post('/', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -474,6 +474,7 @@ router.get('/:id', {
 
 router.patch('/:id', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
@@ -493,10 +494,24 @@ router.patch('/:id', {
 });
 ```
 
-To change the public message, pass a string. An empty string is used as you passed it; it does not fall back to the default sentence:
+To change the public message, pass a string. An empty string is used as you passed it; it does not fall back to the default sentence. Hang it on POST / PATCH (or PUT) the same way:
 
 ```typescript
-mount: [drizzleUniqueConstraint('Title already taken')],
+router.post('/', {
+  mount: [
+    drizzleUniqueConstraint('Title already taken'),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.createArticle(ctx.body);
+    ctx.send(201, article);
+  },
+});
 ```
 
 It only handles conflicts that **keep propagating**. If action / Service catch them with `try/catch`, this middleware never sees them.
@@ -522,7 +537,7 @@ try {
 
 For OpenAPI to show 409, declare `response({ statusCode: 409 })` explicitly as above. Error shape can reuse the global [error format](/en/web/errors). Without the middleware, a unique conflict may become 500 and leak the database text.
 
-Transaction wrapping does not need to hang on `WebApp.mount`. Hang `drizzleUniqueConstraint()` on the route or app only when unique conflicts should become 409.
+Transaction wrapping does not need to hang on `WebApp.mount`. To turn unique conflicts into 409, hang `drizzleUniqueConstraint()` on the POST / PATCH (or PUT) routes that write.
 
 ## Which files change after a table change
 

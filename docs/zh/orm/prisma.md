@@ -68,16 +68,16 @@ model article {
 Prisma 7 的连接串不写在 `schema.prisma` 里，而写在项目根的 `prisma.config.ts`。没有这个文件就新建：
 
 ```typescript
-import 'dotenv/config';
-import { defineConfig, env } from 'prisma/config';
+import "dotenv/config";
+import { defineConfig, env } from "prisma/config";
 
 export default defineConfig({
-  schema: 'prisma/schema.prisma',
+  schema: "prisma/schema.prisma",
   migrations: {
-    path: 'prisma/migrations',
+    path: "prisma/migrations",
   },
   datasource: {
-    url: env('DATABASE_URL'),
+    url: env("DATABASE_URL"),
   },
 });
 ```
@@ -121,27 +121,27 @@ npx prisma db push
 
 ```typescript
 // src/services/prisma.service.ts
-import { registerLifecycle } from '@aomex/common';
-import { withPrismaTransactionContext } from '@aomex/prisma';
-import { PrismaClient } from '@/generated/prisma/client';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { configs } from '@/configs';
+import { registerLifecycle } from "@aomex/common";
+import { withPrismaTransactionContext } from "@aomex/prisma";
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { configs } from "@/configs";
 
 const parsed = new URL(configs.database);
 const adapter = new PrismaMariaDb({
   host: parsed.hostname,
-  port: parseInt(parsed.port || '3306', 10),
+  port: parseInt(parsed.port || "3306", 10),
   user: decodeURIComponent(parsed.username),
   password: decodeURIComponent(parsed.password),
   database: decodeURIComponent(parsed.pathname.slice(1)),
-  connectionLimit: configs.runtime === 'cli' ? 10 : 40,
+  connectionLimit: configs.runtime === "cli" ? 10 : 40,
   acquireTimeout: 10_000,
   allowPublicKeyRetrieval: true,
 });
 
 const client = new PrismaClient({
   adapter,
-  log: ['warn', 'error'],
+  log: ["warn", "error"],
 });
 
 export const prisma = withPrismaTransactionContext(client); // [!code highlight]
@@ -165,7 +165,7 @@ await registerLifecycle({
 无 Json、无敏感字段时，路由可以这样引用：
 
 ```typescript
-import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
+import { prismaInput, prismaOutput } from "@/generated/aomex/prisma";
 
 body(prismaInput.article);
 response({ statusCode: 201, content: prismaOutput.article });
@@ -183,34 +183,35 @@ import {
   prismaInput,
   prismaOutput,
   prismaEnum,
-} from '@/generated/aomex/prisma';
-import { rule, type Validator } from '@aomex/common';
+} from "@/generated/aomex/prisma";
+import { rule, type Validator } from "@aomex/common";
 
 const tags = rule.array(rule.string());
 
 const input = prismaInput.article
-  .extend('tags', () => { // [!code highlight]
+  .extend("tags", () => {
+    // [!code highlight]
     return tags.nullable();
   })
-  .extend('title', (v) => {
+  .extend("title", (v) => {
     return v.trim().length({ min: 5, max: 50 });
   })
-  .extend('summary', (v) => {
+  .extend("summary", (v) => {
     return v.trim().length({ max: 200 });
   });
 
-const output = prismaOutput.article.extend('tags', () => {
+const output = prismaOutput.article.extend("tags", () => {
   return tags.nullable();
 });
 
 export const articleResponse = output;
 
 export const articleCreateBody = input.pick(
-  'title',
-  'content',
-  'summary',
-  'published',
-  'tags',
+  "title",
+  "content",
+  "summary",
+  "published",
+  "tags",
 );
 
 export const articleUpdateBody = articleCreateBody.partial();
@@ -233,10 +234,10 @@ declare global {
 可空 Json（如 `tags Json?`）在 HTTP / 校验侧用 JS 的 `null` 表示「清掉这个字段」。Prisma 写入可空 Json 时要的是数据库空值，直接 `create({ data: ctx.body })` 容易对不上。进库前对列出的字段调一次 `nullToDbNull`：值为 `null` 时换成 Prisma 的数据库空值，其它键原样留下。非 Json 的可空标量（如 `String?`）不必放进这个列表。
 
 ```typescript
-import { nullToDbNull } from '@aomex/prisma';
-import { prisma } from '@/services/prisma.service';
+import { nullToDbNull } from "@aomex/prisma";
+import { prisma } from "@/services/prisma.service";
 
-const data = nullToDbNull(ctx.body, ['tags']);
+const data = nullToDbNull(ctx.body, ["tags"]);
 await prisma.article.create({ data });
 ```
 
@@ -246,21 +247,21 @@ await prisma.article.create({ data });
 
 ```typescript
 // src/routers/article.router.ts
-import { rule } from '@aomex/common';
-import { nullToDbNull } from '@aomex/prisma';
-import { body, params, response, Router } from '@aomex/web';
+import { rule } from "@aomex/common";
+import { nullToDbNull } from "@aomex/prisma";
+import { body, params, response, Router } from "@aomex/web";
 import {
   articleCreateBody,
   articleResponse,
   articleUpdateBody,
-} from '@/schemas/article.schema';
-import { prisma } from '@/services/prisma.service';
+} from "@/schemas/article.schema";
+import { prisma } from "@/services/prisma.service";
 
 export const router = new Router({
-  prefix: '/articles',
+  prefix: "/articles",
 });
 
-router.get('/', {
+router.get("/", {
   mount: [
     response({
       statusCode: 200,
@@ -269,13 +270,14 @@ router.get('/', {
   ],
   action: async (ctx) => {
     const articles = await prisma.article.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { id: "desc" },
     });
     ctx.send(articles);
   },
 });
 
-router.post('/', { // [!code focus:15]
+router.post("/", {
+  // [!code focus:15]
   mount: [
     body(articleCreateBody),
     response({
@@ -285,17 +287,17 @@ router.post('/', { // [!code focus:15]
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(201, article);
   },
 });
 
-router.get('/:id', {
+router.get("/:id", {
   mount: [
     params({ id: rule.int() }),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 404, description: "文章不存在" }),
   ],
   action: async (ctx) => {
     const article = await prisma.article.findUnique({
@@ -308,12 +310,12 @@ router.get('/:id', {
   },
 });
 
-router.patch('/:id', {
+router.patch("/:id", {
   mount: [
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 404, description: "文章不存在" }),
   ],
   action: async (ctx) => {
     const exists = await prisma.article.findUnique({
@@ -324,7 +326,7 @@ router.patch('/:id', {
     }
     const article = await prisma.article.update({
       where: { id: ctx.params.id },
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(article);
   },
@@ -354,16 +356,16 @@ curl -s -X POST http://localhost:3000/articles \
 假设表上还有 `password` 列，可以这样派生：
 
 ```typescript
-import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
-import { rule } from '@aomex/common';
+import { prismaInput, prismaOutput } from "@/generated/aomex/prisma";
+import { rule } from "@aomex/common";
 
 export const userInput = prismaInput.user // [!code focus:5]
-  .omit('id', 'created_at', 'updated_at')
+  .omit("id", "created_at", "updated_at")
   .extend({
     password: rule.string().length({ min: 8 }),
   });
 
-export const userOutput = prismaOutput.user.omit('password');
+export const userOutput = prismaOutput.user.omit("password");
 ```
 
 路由继续 `body(userInput)`、`response({ content: userOutput })`。忘了 `omit('password')` 时，列表接口会把密码哈希发给浏览器。
@@ -374,13 +376,13 @@ export const userOutput = prismaOutput.user.omit('password');
 
 ```typescript
 // schema.prisma 里有 enum Language { Typescript Javascript }
-import { body, Router } from '@aomex/web';
-import { prismaEnum } from '@/generated/aomex/prisma';
-import { rule } from '@aomex/common';
+import { body, Router } from "@aomex/web";
+import { prismaEnum } from "@/generated/aomex/prisma";
+import { rule } from "@aomex/common";
 
-export const router = new Router({ prefix: '/users' });
+export const router = new Router({ prefix: "/users" });
 
-router.patch('/:id/lang', {
+router.patch("/:id/lang", {
   mount: [
     body({
       lang: rule.enum(prismaEnum.Language), // [!code highlight]
@@ -402,8 +404,8 @@ Prisma 开事务时，回调会给你一个事务客户端。若 Service 仍 `im
 导出时已经包了 `withPrismaTransactionContext` 之后：在 `$transaction` 进行期间，再通过模块级的 `prisma` 访问模型，会自动进入**当前这笔事务**。事务里继续用模块级客户端，不必传 `tx`。回调参数里的客户端也可以用，但 Service 内部再 `import` 同一份 `prisma` 也会进事务。
 
 ```typescript
-import { prisma } from '@/services/prisma.service';
-import { chargeWallet } from '@/services/wallet.service';
+import { prisma } from "@/services/prisma.service";
+import { chargeWallet } from "@/services/wallet.service";
 
 await prisma.$transaction(async () => {
   await prisma.order.create({ data: order }); // [!code highlight]
@@ -428,7 +430,8 @@ await prisma.$transaction(async () => {
 
 ```typescript
 await prisma.$transaction(async () => {
-  await prisma.$transaction(async () => { // [!code highlight]
+  await prisma.$transaction(async () => {
+    // [!code highlight]
     await prisma.order.update({
       where: { id: orderId },
       data: { paid: true },
@@ -447,29 +450,28 @@ await prisma.$transaction(async () => {
 
 创建或更新撞到唯一约束时，Prisma 会抛错，原文常带字段名、表名。直接冒到客户端既难看也不安全。
 
-在路由或应用的 `mount` 里挂上 `prismaUniqueConstraint()`：下游继续往外抛的这类冲突会被换成固定错误。客户端看到 HTTP **409**，文案默认是「记录已存在」（或你传入的字符串）。其它错误原样继续抛。
+把 `prismaUniqueConstraint()` 挂在会写库的路由上：本页是 `POST /` 和 `PATCH /:id`。如果更新走 PUT，就挂在 PUT 上。GET 只读，不会撞唯一键，不必挂。挂在 `Router({ mount })` 上会套到这个文件里每一条路由，GET 也会经过这一层。下游继续往外抛的这类冲突会被换成固定错误。客户端看到 HTTP **409**，文案默认是「记录已存在」（或你传入的字符串）。其它错误原样继续抛。
 
 打开本页前面写好的 `src/routers/article.router.ts`，按下面改。减号是原来的行，加号是新加上的：
 
 ```typescript
 // src/routers/article.router.ts
-import { rule } from '@aomex/common';
-import { nullToDbNull } from '@aomex/prisma'; // [!code --]
-import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma'; // [!code ++]
-import { body, params, response, Router } from '@aomex/web';
+import { rule } from "@aomex/common";
+import { nullToDbNull } from "@aomex/prisma"; // [!code --]
+import { nullToDbNull, prismaUniqueConstraint } from "@aomex/prisma"; // [!code ++]
+import { body, params, response, Router } from "@aomex/web";
 import {
   articleCreateBody,
   articleResponse,
   articleUpdateBody,
-} from '@/schemas/article.schema';
-import { prisma } from '@/services/prisma.service';
+} from "@/schemas/article.schema";
+import { prisma } from "@/services/prisma.service";
 
 export const router = new Router({
-  prefix: '/articles',
-  mount: [prismaUniqueConstraint()], // [!code ++]
+  prefix: "/articles",
 });
 
-router.get('/', {
+router.get("/", {
   mount: [
     response({
       statusCode: 200,
@@ -478,14 +480,15 @@ router.get('/', {
   ],
   action: async (ctx) => {
     const articles = await prisma.article.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { id: "desc" },
     });
     ctx.send(articles);
   },
 });
 
-router.post('/', {
+router.post("/", {
   mount: [
+    prismaUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -495,17 +498,17 @@ router.post('/', {
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(201, article);
   },
 });
 
-router.get('/:id', {
+router.get("/:id", {
   mount: [
     params({ id: rule.int() }),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 404, description: "文章不存在" }),
   ],
   action: async (ctx) => {
     const article = await prisma.article.findUnique({
@@ -518,12 +521,13 @@ router.get('/:id', {
   },
 });
 
-router.patch('/:id', {
+router.patch("/:id", {
   mount: [
+    prismaUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '文章不存在' }),
+    response({ statusCode: 404, description: "文章不存在" }),
     response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
@@ -535,17 +539,33 @@ router.patch('/:id', {
     }
     const article = await prisma.article.update({
       where: { id: ctx.params.id },
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(article);
   },
 });
 ```
 
-想改对外文案时传入字符串。空串也会按你传入的用，不会退回默认句：
+想改对外文案时传入字符串。空串也会按你传入的用，不会退回默认句。同样挂在 POST / PATCH（或 PUT）上：
 
 ```typescript
-mount: [prismaUniqueConstraint('标题已被占用')],
+router.post("/", {
+  mount: [
+    prismaUniqueConstraint("标题已被占用"),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await prisma.article.create({
+      data: nullToDbNull(ctx.body, ["tags"]),
+    });
+    ctx.send(201, article);
+  },
+});
 ```
 
 只处理**继续向外抛**的冲突。action / Service 里 `try/catch` 接住了，这个中间件就看不到。
@@ -553,14 +573,14 @@ mount: [prismaUniqueConstraint('标题已被占用')],
 业务里自己判断是不是原始的唯一冲突，用 `isDuplicateKey`。中间件已经改写过的错误，用 `instanceof PrismaUniqueConstraintError`——`isDuplicateKey` 不会把它当成原始冲突：
 
 ```typescript
-import { isDuplicateKey, PrismaUniqueConstraintError } from '@aomex/prisma';
-import { prisma } from '@/services/prisma.service';
+import { isDuplicateKey, PrismaUniqueConstraintError } from "@aomex/prisma";
+import { prisma } from "@/services/prisma.service";
 
 try {
   await prisma.article.create({ data });
 } catch (error) {
   if (isDuplicateKey(error)) {
-    throw new PrismaUniqueConstraintError('标题已被占用', error);
+    throw new PrismaUniqueConstraintError("标题已被占用", error);
   }
   throw error;
 }
@@ -568,7 +588,7 @@ try {
 
 OpenAPI 要露出 409，须像上面一样用 `response({ statusCode: 409 })` 显式声明。错误形状可以借用全局 [错误格式](/zh/web/errors)。没挂中间件时，唯一冲突可能变成 500，并且把数据库原文带出去。
 
-生成校验、`nullToDbNull`、事务包装都不必挂到 `WebApp.mount`。要把唯一冲突收成 409，才把 `prismaUniqueConstraint()` 挂在路由或应用上。
+生成校验、`nullToDbNull`、事务包装都不必挂到 `WebApp.mount`。要把唯一冲突收成 409，把 `prismaUniqueConstraint()` 挂在会写入的 POST / PATCH（或 PUT）上。
 
 ## 改表之后动哪些文件
 

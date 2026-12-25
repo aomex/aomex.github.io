@@ -408,7 +408,7 @@ await db.transaction(async () => {
 
 Когда create или update упирается в unique constraint или конфликт первичного ключа, текст драйвера часто содержит SQL и параметры. Пускать это к клиенту и некрасиво, и небезопасно.
 
-Повесь `drizzleUniqueConstraint()` на `mount` маршрута или приложения: такие конфликты, которые продолжают всплывать, станут фиксированной ошибкой. Клиент видит HTTP **409**, текст по умолчанию «Запись уже существует» (или строка, которую ты передашь). Другие ошибки продолжают всплывать как есть.
+Вешай `drizzleUniqueConstraint()` на маршруты, которые пишут в базу: на этой странице это `POST /` и `PATCH /:id`. Если обновление идёт через PUT, вешай на PUT. GET только читает, уникальный ключ не заденет, вешать не нужно. Если повесить на `Router({ mount })`, слой обернёт каждый маршрут в этом файле, включая GET. Такие конфликты, которые продолжают всплывать, станут фиксированной ошибкой. Клиент видит HTTP **409**, текст по умолчанию «Запись уже существует» (или строка, которую ты передашь). Другие ошибки продолжают всплывать как есть.
 
 Открой `src/routers/article.router.ts`, который ты написал выше на этой странице, и измени так. Минус — прежние строки, плюс — новые:
 
@@ -426,7 +426,6 @@ import {
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code ++]
 });
 
 router.get('/', {
@@ -444,6 +443,7 @@ router.get('/', {
 
 router.post('/', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -474,6 +474,7 @@ router.get('/:id', {
 
 router.patch('/:id', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
@@ -493,10 +494,24 @@ router.patch('/:id', {
 });
 ```
 
-Чтобы сменить публичный текст, передай строку. Пустая строка используется как ты её передал; к фразе по умолчанию не откатывается:
+Чтобы сменить публичный текст, передай строку. Пустая строка используется как ты её передал; к фразе по умолчанию не откатывается. Так же вешай на POST / PATCH (или PUT):
 
 ```typescript
-mount: [drizzleUniqueConstraint('Заголовок уже занят')],
+router.post('/', {
+  mount: [
+    drizzleUniqueConstraint('Заголовок уже занят'),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.createArticle(ctx.body);
+    ctx.send(201, article);
+  },
+});
 ```
 
 Обрабатываются только конфликты, которые **продолжают всплывать**. Если action / Service поймали их через `try/catch`, этот middleware их не увидит.
@@ -522,7 +537,7 @@ try {
 
 Чтобы OpenAPI показал 409, явно объяви `response({ statusCode: 409 })`, как выше. Форму ошибки можно взять из глобального [формата ошибок](/ru/web/errors). Без middleware unique-конфликт может стать 500 и выпустить текст базы наружу.
 
-Обёртку транзакций не нужно вешать на `WebApp.mount`. `drizzleUniqueConstraint()` вешай на маршрут или приложение только когда unique-конфликты должны стать 409.
+Обёртку транзакций не нужно вешать на `WebApp.mount`. Чтобы unique-конфликты стали 409, вешай `drizzleUniqueConstraint()` на пишущие POST / PATCH (или PUT).
 
 ## Какие файлы трогать после смены таблицы
 

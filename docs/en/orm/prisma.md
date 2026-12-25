@@ -68,16 +68,16 @@ model article {
 Prisma 7 does not put the connection string in `schema.prisma`; it lives in `prisma.config.ts` at the project root. Create the file if it is missing:
 
 ```typescript
-import 'dotenv/config';
-import { defineConfig, env } from 'prisma/config';
+import "dotenv/config";
+import { defineConfig, env } from "prisma/config";
 
 export default defineConfig({
-  schema: 'prisma/schema.prisma',
+  schema: "prisma/schema.prisma",
   migrations: {
-    path: 'prisma/migrations',
+    path: "prisma/migrations",
   },
   datasource: {
-    url: env('DATABASE_URL'),
+    url: env("DATABASE_URL"),
   },
 });
 ```
@@ -121,27 +121,27 @@ Create or open `src/services/prisma.service.ts`. `new PrismaClient` at the compo
 
 ```typescript
 // src/services/prisma.service.ts
-import { registerLifecycle } from '@aomex/common';
-import { withPrismaTransactionContext } from '@aomex/prisma';
-import { PrismaClient } from '@/generated/prisma/client';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { configs } from '@/configs';
+import { registerLifecycle } from "@aomex/common";
+import { withPrismaTransactionContext } from "@aomex/prisma";
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { configs } from "@/configs";
 
 const parsed = new URL(configs.database);
 const adapter = new PrismaMariaDb({
   host: parsed.hostname,
-  port: parseInt(parsed.port || '3306', 10),
+  port: parseInt(parsed.port || "3306", 10),
   user: decodeURIComponent(parsed.username),
   password: decodeURIComponent(parsed.password),
   database: decodeURIComponent(parsed.pathname.slice(1)),
-  connectionLimit: configs.runtime === 'cli' ? 10 : 40,
+  connectionLimit: configs.runtime === "cli" ? 10 : 40,
   acquireTimeout: 10_000,
   allowPublicKeyRetrieval: true,
 });
 
 const client = new PrismaClient({
   adapter,
-  log: ['warn', 'error'],
+  log: ["warn", "error"],
 });
 
 export const prisma = withPrismaTransactionContext(client); // [!code highlight]
@@ -165,7 +165,7 @@ Each model on `prismaInput` / `prismaOutput` is accessed by name: the first read
 With no Json and no sensitive fields, a route can reference:
 
 ```typescript
-import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
+import { prismaInput, prismaOutput } from "@/generated/aomex/prisma";
 
 body(prismaInput.article);
 response({ statusCode: 201, content: prismaOutput.article });
@@ -179,34 +179,39 @@ Json columns in generated output are loose by default (object or array both pass
 
 ```typescript
 // src/schemas/article.schema.ts
-import { prismaInput, prismaOutput, prismaEnum } from '@/generated/aomex/prisma';
-import { rule, type Validator } from '@aomex/common';
+import {
+  prismaInput,
+  prismaOutput,
+  prismaEnum,
+} from "@/generated/aomex/prisma";
+import { rule, type Validator } from "@aomex/common";
 
 const tags = rule.array(rule.string());
 
 const input = prismaInput.article
-  .extend('tags', () => { // [!code highlight]
+  .extend("tags", () => {
+    // [!code highlight]
     return tags.nullable();
   })
-  .extend('title', (v) => {
+  .extend("title", (v) => {
     return v.trim().length({ min: 5, max: 50 });
   })
-  .extend('summary', (v) => {
+  .extend("summary", (v) => {
     return v.trim().length({ max: 200 });
   });
 
-const output = prismaOutput.article.extend('tags', () => {
+const output = prismaOutput.article.extend("tags", () => {
   return tags.nullable();
 });
 
 export const articleResponse = output;
 
 export const articleCreateBody = input.pick(
-  'title',
-  'content',
-  'summary',
-  'published',
-  'tags',
+  "title",
+  "content",
+  "summary",
+  "published",
+  "tags",
 );
 
 export const articleUpdateBody = articleCreateBody.partial();
@@ -229,10 +234,10 @@ Other models keep accessing by name, such as `prismaInput.user`. Chain `pick` / 
 Nullable Json (such as `tags Json?`) uses JS `null` on the HTTP / validation side to mean “clear this field”. Prisma writes nullable Json as a database null; `create({ data: ctx.body })` as-is often does not match. Before insert, call `nullToDbNull` on the listed fields: a `null` value becomes Prisma’s database null; other keys stay as-is. Nullable non-Json scalars (such as `String?`) do not belong in this list.
 
 ```typescript
-import { nullToDbNull } from '@aomex/prisma';
-import { prisma } from '@/services/prisma.service';
+import { nullToDbNull } from "@aomex/prisma";
+import { prisma } from "@/services/prisma.service";
 
-const data = nullToDbNull(ctx.body, ['tags']);
+const data = nullToDbNull(ctx.body, ["tags"]);
 await prisma.article.create({ data });
 ```
 
@@ -242,21 +247,21 @@ Create `src/routers/article.router.ts`. `routers('./src/routers')` scans this di
 
 ```typescript
 // src/routers/article.router.ts
-import { rule } from '@aomex/common';
-import { nullToDbNull } from '@aomex/prisma';
-import { body, params, response, Router } from '@aomex/web';
+import { rule } from "@aomex/common";
+import { nullToDbNull } from "@aomex/prisma";
+import { body, params, response, Router } from "@aomex/web";
 import {
   articleCreateBody,
   articleResponse,
   articleUpdateBody,
-} from '@/schemas/article.schema';
-import { prisma } from '@/services/prisma.service';
+} from "@/schemas/article.schema";
+import { prisma } from "@/services/prisma.service";
 
 export const router = new Router({
-  prefix: '/articles',
+  prefix: "/articles",
 });
 
-router.get('/', {
+router.get("/", {
   mount: [
     response({
       statusCode: 200,
@@ -265,13 +270,14 @@ router.get('/', {
   ],
   action: async (ctx) => {
     const articles = await prisma.article.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { id: "desc" },
     });
     ctx.send(articles);
   },
 });
 
-router.post('/', { // [!code focus:15]
+router.post("/", {
+  // [!code focus:15]
   mount: [
     body(articleCreateBody),
     response({
@@ -281,17 +287,17 @@ router.post('/', { // [!code focus:15]
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(201, article);
   },
 });
 
-router.get('/:id', {
+router.get("/:id", {
   mount: [
     params({ id: rule.int() }),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: 'Article not found' }),
+    response({ statusCode: 404, description: "Article not found" }),
   ],
   action: async (ctx) => {
     const article = await prisma.article.findUnique({
@@ -304,12 +310,12 @@ router.get('/:id', {
   },
 });
 
-router.patch('/:id', {
+router.patch("/:id", {
   mount: [
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: 'Article not found' }),
+    response({ statusCode: 404, description: "Article not found" }),
   ],
   action: async (ctx) => {
     const exists = await prisma.article.findUnique({
@@ -320,7 +326,7 @@ router.patch('/:id', {
     }
     const article = await prisma.article.update({
       where: { id: ctx.params.id },
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(article);
   },
@@ -350,16 +356,16 @@ Do not let the client send `id` or `created_at` on create; do not send a passwor
 Suppose the table also has a `password` column; you can derive:
 
 ```typescript
-import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
-import { rule } from '@aomex/common';
+import { prismaInput, prismaOutput } from "@/generated/aomex/prisma";
+import { rule } from "@aomex/common";
 
 export const userInput = prismaInput.user // [!code focus:5]
-  .omit('id', 'created_at', 'updated_at')
+  .omit("id", "created_at", "updated_at")
   .extend({
     password: rule.string().length({ min: 8 }),
   });
 
-export const userOutput = prismaOutput.user.omit('password');
+export const userOutput = prismaOutput.user.omit("password");
 ```
 
 The route keeps `body(userInput)` and `response({ content: userOutput })`. If you forget `omit('password')`, the list API sends password hashes to the browser.
@@ -370,13 +376,13 @@ When the table has a Prisma `enum`, `prisma generate` exports a same-named const
 
 ```typescript
 // schema.prisma has enum Language { Typescript Javascript }
-import { body, Router } from '@aomex/web';
-import { prismaEnum } from '@/generated/aomex/prisma';
-import { rule } from '@aomex/common';
+import { body, Router } from "@aomex/web";
+import { prismaEnum } from "@/generated/aomex/prisma";
+import { rule } from "@aomex/common";
 
-export const router = new Router({ prefix: '/users' });
+export const router = new Router({ prefix: "/users" });
 
-router.patch('/:id/lang', {
+router.patch("/:id/lang", {
   mount: [
     body({
       lang: rule.enum(prismaEnum.Language), // [!code highlight]
@@ -398,8 +404,8 @@ When Prisma opens a transaction, the callback gives you a transaction client. If
 After export is already wrapped with `withPrismaTransactionContext`: while `$transaction` is running, model access through the module-level `prisma` automatically enters the **current transaction**. Keep using the module-level client inside the transaction; you do not pass `tx`. You can also use the client in the callback argument, but a Service that `import`s the same `prisma` still joins the transaction.
 
 ```typescript
-import { prisma } from '@/services/prisma.service';
-import { chargeWallet } from '@/services/wallet.service';
+import { prisma } from "@/services/prisma.service";
+import { chargeWallet } from "@/services/wallet.service";
 
 await prisma.$transaction(async () => {
   await prisma.order.create({ data: order }); // [!code highlight]
@@ -424,7 +430,8 @@ Inside an already open transaction, do not pass an **array** to `$transaction`. 
 
 ```typescript
 await prisma.$transaction(async () => {
-  await prisma.$transaction(async () => { // [!code highlight]
+  await prisma.$transaction(async () => {
+    // [!code highlight]
     await prisma.order.update({
       where: { id: orderId },
       data: { paid: true },
@@ -443,29 +450,28 @@ While a transaction is running, do not `$disconnect` or close the connection poo
 
 When create or update hits a unique constraint, Prisma throws, and the text often includes field and table names. Letting that reach the client is both ugly and unsafe.
 
-Hang `prismaUniqueConstraint()` on the route or app `mount`: conflicts of this kind that still propagate become a fixed error. The client sees HTTP **409**, with the default message “The record already exists” (or the string you pass). Other errors keep propagating as-is.
+Hang `prismaUniqueConstraint()` on the routes that write: on this page that is `POST /` and `PATCH /:id`. If updates go through PUT, hang it on PUT. GET only reads, so it will not hit a unique key and does not need this. Hanging it on `Router({ mount })` wraps every route in the file, including GET. Conflicts of this kind that still propagate become a fixed error. The client sees HTTP **409**, with the default message “The record already exists” (or the string you pass). Other errors keep propagating as-is.
 
 Open the `src/routers/article.router.ts` you wrote earlier on this page and change it as below. Minus marks the old lines; plus marks the new ones:
 
 ```typescript
 // src/routers/article.router.ts
-import { rule } from '@aomex/common';
-import { nullToDbNull } from '@aomex/prisma'; // [!code --]
-import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma'; // [!code ++]
-import { body, params, response, Router } from '@aomex/web';
+import { rule } from "@aomex/common";
+import { nullToDbNull } from "@aomex/prisma"; // [!code --]
+import { nullToDbNull, prismaUniqueConstraint } from "@aomex/prisma"; // [!code ++]
+import { body, params, response, Router } from "@aomex/web";
 import {
   articleCreateBody,
   articleResponse,
   articleUpdateBody,
-} from '@/schemas/article.schema';
-import { prisma } from '@/services/prisma.service';
+} from "@/schemas/article.schema";
+import { prisma } from "@/services/prisma.service";
 
 export const router = new Router({
-  prefix: '/articles',
-  mount: [prismaUniqueConstraint()], // [!code ++]
+  prefix: "/articles",
 });
 
-router.get('/', {
+router.get("/", {
   mount: [
     response({
       statusCode: 200,
@@ -474,14 +480,15 @@ router.get('/', {
   ],
   action: async (ctx) => {
     const articles = await prisma.article.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { id: "desc" },
     });
     ctx.send(articles);
   },
 });
 
-router.post('/', {
+router.post("/", {
   mount: [
+    prismaUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -491,17 +498,17 @@ router.post('/', {
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(201, article);
   },
 });
 
-router.get('/:id', {
+router.get("/:id", {
   mount: [
     params({ id: rule.int() }),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: 'Article not found' }),
+    response({ statusCode: 404, description: "Article not found" }),
   ],
   action: async (ctx) => {
     const article = await prisma.article.findUnique({
@@ -514,12 +521,13 @@ router.get('/:id', {
   },
 });
 
-router.patch('/:id', {
+router.patch("/:id", {
   mount: [
+    prismaUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: 'Article not found' }),
+    response({ statusCode: 404, description: "Article not found" }),
     response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
@@ -531,17 +539,33 @@ router.patch('/:id', {
     }
     const article = await prisma.article.update({
       where: { id: ctx.params.id },
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(article);
   },
 });
 ```
 
-To change the public message, pass a string. An empty string is used as you passed it; it does not fall back to the default sentence:
+To change the public message, pass a string. An empty string is used as you passed it; it does not fall back to the default sentence. Hang it on POST / PATCH (or PUT) the same way:
 
 ```typescript
-mount: [prismaUniqueConstraint('Title already taken')],
+router.post("/", {
+  mount: [
+    prismaUniqueConstraint("Title already taken"),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await prisma.article.create({
+      data: nullToDbNull(ctx.body, ["tags"]),
+    });
+    ctx.send(201, article);
+  },
+});
 ```
 
 It only handles conflicts that **keep propagating**. If action / Service catch them with `try/catch`, this middleware never sees them.
@@ -549,17 +573,14 @@ It only handles conflicts that **keep propagating**. If action / Service catch t
 To check in business code whether an error is a raw unique conflict, use `isDuplicateKey`. After the middleware has rewritten the error, use `instanceof PrismaUniqueConstraintError`—`isDuplicateKey` will not treat it as a raw conflict:
 
 ```typescript
-import {
-  isDuplicateKey,
-  PrismaUniqueConstraintError,
-} from '@aomex/prisma';
-import { prisma } from '@/services/prisma.service';
+import { isDuplicateKey, PrismaUniqueConstraintError } from "@aomex/prisma";
+import { prisma } from "@/services/prisma.service";
 
 try {
   await prisma.article.create({ data });
 } catch (error) {
   if (isDuplicateKey(error)) {
-    throw new PrismaUniqueConstraintError('Title already taken', error);
+    throw new PrismaUniqueConstraintError("Title already taken", error);
   }
   throw error;
 }
@@ -567,17 +588,17 @@ try {
 
 For OpenAPI to show 409, declare `response({ statusCode: 409 })` explicitly as above. Error shape can reuse the global [error format](/en/web/errors). Without the middleware, a unique conflict may become 500 and leak the database text.
 
-Generated validators, `nullToDbNull`, and transaction wrapping do not need to hang on `WebApp.mount`. Hang `prismaUniqueConstraint()` on the route or app only when unique conflicts should become 409.
+Generated validators, `nullToDbNull`, and transaction wrapping do not need to hang on `WebApp.mount`. To turn unique conflicts into 409, hang `prismaUniqueConstraint()` on the POST / PATCH (or PUT) routes that write.
 
 ## Which files change after a table change
 
-| What you changed | What to do next |
-| --- | --- |
-| add or drop columns in `prisma/schema.prisma` | `npx prisma generate`, then check business-side `pick` / `extend` |
-| add Json and want a named type | write `/// [TypeName]` on the line above the field, and add `PrismaJson` + the rule |
-| generated path differs from the scaffold | change `generator aomex` `output`, and change business imports to match |
-| hide `password`, tighten title length | `omit` / `extend` on the business side; routes import the derived result |
-| route schema changed | run [Generate OpenAPI](/en/openapi/) again |
+| What you changed                              | What to do next                                                                     |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| add or drop columns in `prisma/schema.prisma` | `npx prisma generate`, then check business-side `pick` / `extend`                   |
+| add Json and want a named type                | write `/// [TypeName]` on the line above the field, and add `PrismaJson` + the rule |
+| generated path differs from the scaffold      | change `generator aomex` `output`, and change business imports to match             |
+| hide `password`, tighten title length         | `omit` / `extend` on the business side; routes import the derived result            |
+| route schema changed                          | run [Generate OpenAPI](/en/openapi/) again                                          |
 
 If you change the table and forget generate, types are still old, and derived items may not match the new fields. Schemas referenced by routes go into OpenAPI.
 

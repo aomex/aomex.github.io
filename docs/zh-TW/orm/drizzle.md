@@ -193,7 +193,7 @@ export default class ArticleService extends Service {
     const [created] = await db.insert(articleModel).values(data).$returningId();
     const row = await this.findArticleById(created!.id);
     if (!row) {
-      throw new Error('建立文章失敗');
+      throw new Error('创建文章失败');
     }
     return row;
   }
@@ -408,7 +408,7 @@ await db.transaction(async () => {
 
 建立或更新撞到唯一約束或主鍵衝突時，驅動原文常帶 SQL、引數。直接冒到客戶端既難看也不安全。
 
-在路由或應用的 `mount` 裡掛上 `drizzleUniqueConstraint()`：下游繼續往外拋的這類衝突會被換成固定錯誤。客戶端看到 HTTP **409**，文案預設是「記錄已存在」（或你傳入的字串）。其它錯誤原樣繼續拋。
+把 `drizzleUniqueConstraint()` 掛在會寫庫的路由上：本頁是 `POST /` 和 `PATCH /:id`。如果更新走 PUT，就掛在 PUT 上。GET 只讀，不會撞唯一鍵，不必掛。掛在 `Router({ mount })` 上會套到這個檔案裡每一條路由，GET 也會經過這一層。下游繼續往外拋的這類衝突會被換成固定錯誤。客戶端看到 HTTP **409**，文案預設是「記錄已存在」（或你傳入的字串）。其它錯誤原樣繼續拋。
 
 開啟本頁前面寫好的 `src/routers/article.router.ts`，按下面改。減號是原來的行，加號是新加上的：
 
@@ -426,7 +426,6 @@ import {
 
 export const router = new Router({
   prefix: '/articles',
-  mount: [drizzleUniqueConstraint()], // [!code ++]
 });
 
 router.get('/', {
@@ -444,6 +443,7 @@ router.get('/', {
 
 router.post('/', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -474,6 +474,7 @@ router.get('/:id', {
 
 router.patch('/:id', {
   mount: [
+    drizzleUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
@@ -493,10 +494,24 @@ router.patch('/:id', {
 });
 ```
 
-想改對外文案時傳入字串。空串也會按你傳入的用，不會退回預設句：
+想改對外文案時傳入字串。空串也會按你傳入的用，不會退回預設句。同樣掛在 POST / PATCH（或 PUT）上：
 
 ```typescript
-mount: [drizzleUniqueConstraint('標題已被佔用')],
+router.post('/', {
+  mount: [
+    drizzleUniqueConstraint('標題已被佔用'),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await services.article.createArticle(ctx.body);
+    ctx.send(201, article);
+  },
+});
 ```
 
 只處理**繼續向外拋**的衝突。action / Service 裡 `try/catch` 接住了，這個中介軟體就看不到。
@@ -504,10 +519,7 @@ mount: [drizzleUniqueConstraint('標題已被佔用')],
 業務裡自己判斷是不是原始的唯一衝突，用 `isDuplicateKey`。中介軟體已經改寫過的錯誤，用 `instanceof DrizzleUniqueConstraintError`——`isDuplicateKey` 不會把它當成原始衝突：
 
 ```typescript
-import {
-  isDuplicateKey,
-  DrizzleUniqueConstraintError,
-} from '@aomex/drizzle';
+import { isDuplicateKey, DrizzleUniqueConstraintError } from '@aomex/drizzle';
 import { services } from '@/services';
 
 try {
@@ -522,15 +534,15 @@ try {
 
 OpenAPI 要露出 409，須像上面一樣用 `response({ statusCode: 409 })` 顯式宣告。錯誤形狀可以借用全域性 [錯誤格式](/zh-TW/web/errors)。沒掛中介軟體時，唯一衝突可能變成 500，並且把資料庫原文帶出去。
 
-事務包裝不必掛到 `WebApp.mount`。要把唯一衝突收成 409，才把 `drizzleUniqueConstraint()` 掛在路由或應用上。
+事務包裝不必掛到 `WebApp.mount`。要把唯一衝突收成 409，把 `drizzleUniqueConstraint()` 掛在會寫入的 POST / PATCH（或 PUT）上。
 
 ## 改表之後動哪些檔案
 
-| 你改了什麼 | 接下來做什麼 |
-| --- | --- |
-| `src/models/*.model.ts` 增刪列 | `npx drizzle-kit push`，再改 `src/schemas/*.schema.ts` 的 `pick` / `extend` |
-| Json 要釘形狀 | 先配好列，再 `withValidator` |
-| `drizzle-orm` 升到 1.x 或低於 0.45 | 停下來，peer 要求 `>=0.45.0 <1` |
-| 路由上的 schema 變了 | 再跑一遍 [生成OpenAPI](/zh-TW/openapi/) |
+| 你改了什麼                         | 接下來做什麼                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------- |
+| `src/models/*.model.ts` 增刪列     | `npx drizzle-kit push`，再改 `src/schemas/*.schema.ts` 的 `pick` / `extend` |
+| Json 要釘形狀                      | 先配好列，再 `withValidator`                                                |
+| `drizzle-orm` 升到 1.x 或低於 0.45 | 停下來，peer 要求 `>=0.45.0 <1`                                             |
+| 路由上的 schema 變了               | 再跑一遍 [生成OpenAPI](/zh-TW/openapi/)                                        |
 
 另外兩套 ORM 見 [Prisma](/zh-TW/orm/prisma) · [Mongoose](/zh-TW/orm/mongoose)。欄位怎麼從 schema 派生，見 [schema 派生](/zh-TW/validators/schema)。

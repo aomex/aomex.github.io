@@ -68,16 +68,16 @@ model article {
 Prisma 7 の接続文字列は `schema.prisma` ではなく、プロジェクト根の `prisma.config.ts` に書きます。このファイルがなければ新規作成します：
 
 ```typescript
-import 'dotenv/config';
-import { defineConfig, env } from 'prisma/config';
+import "dotenv/config";
+import { defineConfig, env } from "prisma/config";
 
 export default defineConfig({
-  schema: 'prisma/schema.prisma',
+  schema: "prisma/schema.prisma",
   migrations: {
-    path: 'prisma/migrations',
+    path: "prisma/migrations",
   },
   datasource: {
-    url: env('DATABASE_URL'),
+    url: env("DATABASE_URL"),
   },
 });
 ```
@@ -121,27 +121,27 @@ npx prisma db push
 
 ```typescript
 // src/services/prisma.service.ts
-import { registerLifecycle } from '@aomex/common';
-import { withPrismaTransactionContext } from '@aomex/prisma';
-import { PrismaClient } from '@/generated/prisma/client';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { configs } from '@/configs';
+import { registerLifecycle } from "@aomex/common";
+import { withPrismaTransactionContext } from "@aomex/prisma";
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { configs } from "@/configs";
 
 const parsed = new URL(configs.database);
 const adapter = new PrismaMariaDb({
   host: parsed.hostname,
-  port: parseInt(parsed.port || '3306', 10),
+  port: parseInt(parsed.port || "3306", 10),
   user: decodeURIComponent(parsed.username),
   password: decodeURIComponent(parsed.password),
   database: decodeURIComponent(parsed.pathname.slice(1)),
-  connectionLimit: configs.runtime === 'cli' ? 10 : 40,
+  connectionLimit: configs.runtime === "cli" ? 10 : 40,
   acquireTimeout: 10_000,
   allowPublicKeyRetrieval: true,
 });
 
 const client = new PrismaClient({
   adapter,
-  log: ['warn', 'error'],
+  log: ["warn", "error"],
 });
 
 export const prisma = withPrismaTransactionContext(client); // [!code highlight]
@@ -165,7 +165,7 @@ await registerLifecycle({
 Json も機微フィールドもないとき、ルートはこう参照できます：
 
 ```typescript
-import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
+import { prismaInput, prismaOutput } from "@/generated/aomex/prisma";
 
 body(prismaInput.article);
 response({ statusCode: 201, content: prismaOutput.article });
@@ -179,34 +179,39 @@ Json 列は生成物では既定でゆるく、オブジェクトでも配列で
 
 ```typescript
 // src/schemas/article.schema.ts
-import { prismaInput, prismaOutput, prismaEnum } from '@/generated/aomex/prisma';
-import { rule, type Validator } from '@aomex/common';
+import {
+  prismaInput,
+  prismaOutput,
+  prismaEnum,
+} from "@/generated/aomex/prisma";
+import { rule, type Validator } from "@aomex/common";
 
 const tags = rule.array(rule.string());
 
 const input = prismaInput.article
-  .extend('tags', () => { // [!code highlight]
+  .extend("tags", () => {
+    // [!code highlight]
     return tags.nullable();
   })
-  .extend('title', (v) => {
+  .extend("title", (v) => {
     return v.trim().length({ min: 5, max: 50 });
   })
-  .extend('summary', (v) => {
+  .extend("summary", (v) => {
     return v.trim().length({ max: 200 });
   });
 
-const output = prismaOutput.article.extend('tags', () => {
+const output = prismaOutput.article.extend("tags", () => {
   return tags.nullable();
 });
 
 export const articleResponse = output;
 
 export const articleCreateBody = input.pick(
-  'title',
-  'content',
-  'summary',
-  'published',
-  'tags',
+  "title",
+  "content",
+  "summary",
+  "published",
+  "tags",
 );
 
 export const articleUpdateBody = articleCreateBody.partial();
@@ -229,10 +234,10 @@ declare global {
 空にできる Json（例：`tags Json?`）は、HTTP / 検証側では JS の `null` で「このフィールドを消す」を表します。Prisma が空にできる Json を書くときに欲しいのはデータベースの空値で、そのまま `create({ data: ctx.body })` するとずれやすいです。DB に入れる前に、列挙したフィールドへ一度 `nullToDbNull` を呼びます。値が `null` なら Prisma のデータベース空値に替え、ほかのキーはそのまま残します。Json ではない空にできるスカラー（例：`String?`）はこのリストに入れなくて構いません。
 
 ```typescript
-import { nullToDbNull } from '@aomex/prisma';
-import { prisma } from '@/services/prisma.service';
+import { nullToDbNull } from "@aomex/prisma";
+import { prisma } from "@/services/prisma.service";
 
-const data = nullToDbNull(ctx.body, ['tags']);
+const data = nullToDbNull(ctx.body, ["tags"]);
 await prisma.article.create({ data });
 ```
 
@@ -242,21 +247,21 @@ await prisma.article.create({ data });
 
 ```typescript
 // src/routers/article.router.ts
-import { rule } from '@aomex/common';
-import { nullToDbNull } from '@aomex/prisma';
-import { body, params, response, Router } from '@aomex/web';
+import { rule } from "@aomex/common";
+import { nullToDbNull } from "@aomex/prisma";
+import { body, params, response, Router } from "@aomex/web";
 import {
   articleCreateBody,
   articleResponse,
   articleUpdateBody,
-} from '@/schemas/article.schema';
-import { prisma } from '@/services/prisma.service';
+} from "@/schemas/article.schema";
+import { prisma } from "@/services/prisma.service";
 
 export const router = new Router({
-  prefix: '/articles',
+  prefix: "/articles",
 });
 
-router.get('/', {
+router.get("/", {
   mount: [
     response({
       statusCode: 200,
@@ -265,13 +270,14 @@ router.get('/', {
   ],
   action: async (ctx) => {
     const articles = await prisma.article.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { id: "desc" },
     });
     ctx.send(articles);
   },
 });
 
-router.post('/', { // [!code focus:15]
+router.post("/", {
+  // [!code focus:15]
   mount: [
     body(articleCreateBody),
     response({
@@ -281,17 +287,17 @@ router.post('/', { // [!code focus:15]
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(201, article);
   },
 });
 
-router.get('/:id', {
+router.get("/:id", {
   mount: [
     params({ id: rule.int() }),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '記事が存在しない' }),
+    response({ statusCode: 404, description: "記事が存在しない" }),
   ],
   action: async (ctx) => {
     const article = await prisma.article.findUnique({
@@ -304,12 +310,12 @@ router.get('/:id', {
   },
 });
 
-router.patch('/:id', {
+router.patch("/:id", {
   mount: [
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '記事が存在しない' }),
+    response({ statusCode: 404, description: "記事が存在しない" }),
   ],
   action: async (ctx) => {
     const exists = await prisma.article.findUnique({
@@ -320,7 +326,7 @@ router.patch('/:id', {
     }
     const article = await prisma.article.update({
       where: { id: ctx.params.id },
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(article);
   },
@@ -350,16 +356,16 @@ curl -s -X POST http://localhost:3000/articles \
 表に `password` 列もあるとすると、こう派生できます：
 
 ```typescript
-import { prismaInput, prismaOutput } from '@/generated/aomex/prisma';
-import { rule } from '@aomex/common';
+import { prismaInput, prismaOutput } from "@/generated/aomex/prisma";
+import { rule } from "@aomex/common";
 
 export const userInput = prismaInput.user // [!code focus:5]
-  .omit('id', 'created_at', 'updated_at')
+  .omit("id", "created_at", "updated_at")
   .extend({
     password: rule.string().length({ min: 8 }),
   });
 
-export const userOutput = prismaOutput.user.omit('password');
+export const userOutput = prismaOutput.user.omit("password");
 ```
 
 ルートは続けて `body(userInput)`、`response({ content: userOutput })` します。`omit('password')` を忘れると、一覧インターフェースがパスワードハッシュをブラウザへ送ります。
@@ -370,13 +376,13 @@ export const userOutput = prismaOutput.user.omit('password');
 
 ```typescript
 // schema.prisma に enum Language { Typescript Javascript } がある
-import { body, Router } from '@aomex/web';
-import { prismaEnum } from '@/generated/aomex/prisma';
-import { rule } from '@aomex/common';
+import { body, Router } from "@aomex/web";
+import { prismaEnum } from "@/generated/aomex/prisma";
+import { rule } from "@aomex/common";
 
-export const router = new Router({ prefix: '/users' });
+export const router = new Router({ prefix: "/users" });
 
-router.patch('/:id/lang', {
+router.patch("/:id/lang", {
   mount: [
     body({
       lang: rule.enum(prismaEnum.Language), // [!code highlight]
@@ -398,8 +404,8 @@ Prisma がトランザクションを開くと、コールバックはトラン�
 export 時にすでに `withPrismaTransactionContext` で包んであれば、`$transaction` のあいだにモジュール級の `prisma` でモデルへアクセスすると、自動で**今のこのトランザクション**に入ります。トランザクションの中でもモジュール級クライアントを使い、`tx` を渡す必要はありません。コールバック引数のクライアントも使えますが、Service 内部でも同じ `prisma` を `import` すればトランザクションに入ります。
 
 ```typescript
-import { prisma } from '@/services/prisma.service';
-import { chargeWallet } from '@/services/wallet.service';
+import { prisma } from "@/services/prisma.service";
+import { chargeWallet } from "@/services/wallet.service";
 
 await prisma.$transaction(async () => {
   await prisma.order.create({ data: order }); // [!code highlight]
@@ -424,7 +430,8 @@ await prisma.$transaction(async () => {
 
 ```typescript
 await prisma.$transaction(async () => {
-  await prisma.$transaction(async () => { // [!code highlight]
+  await prisma.$transaction(async () => {
+    // [!code highlight]
     await prisma.order.update({
       where: { id: orderId },
       data: { paid: true },
@@ -443,29 +450,28 @@ await prisma.$transaction(async () => {
 
 作成や更新がユニーク制約に当たると、Prisma は例外を投げ、原文にはよくフィールド名や表名が入ります。そのままクライアントへ出すと見た目も悪く、安全でもありません。
 
-ルートまたはアプリの `mount` に `prismaUniqueConstraint()` を掛けると、下流が外へ投げ続けるこの種の衝突は固定エラーに替わります。クライアントは HTTP **409** を見ます。文言の既定は「レコードは既に存在します」（または渡した文字列）です。ほかのエラーはそのまま投げ続けます。
+`prismaUniqueConstraint()` は書き込むルートに掛けます。このページでは `POST /` と `PATCH /:id` です。更新が PUT なら PUT に掛けます。GET は読むだけなのでユニークキーには当たらず、掛ける必要はありません。`Router({ mount })` に掛けると、このファイルのすべてのルートに掛かり、GET もこの層を通ります。下流が外へ投げ続けるこの種の衝突は固定エラーに替わります。クライアントは HTTP **409** を見ます。文言の既定は「レコードは既に存在します」（または渡した文字列）です。ほかのエラーはそのまま投げ続けます。
 
 このページで先に書いた `src/routers/article.router.ts` を開き、下のように変えます。マイナスが元の行、プラスが足した行です：
 
 ```typescript
 // src/routers/article.router.ts
-import { rule } from '@aomex/common';
-import { nullToDbNull } from '@aomex/prisma'; // [!code --]
-import { nullToDbNull, prismaUniqueConstraint } from '@aomex/prisma'; // [!code ++]
-import { body, params, response, Router } from '@aomex/web';
+import { rule } from "@aomex/common";
+import { nullToDbNull } from "@aomex/prisma"; // [!code --]
+import { nullToDbNull, prismaUniqueConstraint } from "@aomex/prisma"; // [!code ++]
+import { body, params, response, Router } from "@aomex/web";
 import {
   articleCreateBody,
   articleResponse,
   articleUpdateBody,
-} from '@/schemas/article.schema';
-import { prisma } from '@/services/prisma.service';
+} from "@/schemas/article.schema";
+import { prisma } from "@/services/prisma.service";
 
 export const router = new Router({
-  prefix: '/articles',
-  mount: [prismaUniqueConstraint()], // [!code ++]
+  prefix: "/articles",
 });
 
-router.get('/', {
+router.get("/", {
   mount: [
     response({
       statusCode: 200,
@@ -474,14 +480,15 @@ router.get('/', {
   ],
   action: async (ctx) => {
     const articles = await prisma.article.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { id: "desc" },
     });
     ctx.send(articles);
   },
 });
 
-router.post('/', {
+router.post("/", {
   mount: [
+    prismaUniqueConstraint(), // [!code ++]
     body(articleCreateBody),
     response({
       statusCode: 201,
@@ -491,17 +498,17 @@ router.post('/', {
   ],
   action: async (ctx) => {
     const article = await prisma.article.create({
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(201, article);
   },
 });
 
-router.get('/:id', {
+router.get("/:id", {
   mount: [
     params({ id: rule.int() }),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '記事が存在しない' }),
+    response({ statusCode: 404, description: "記事が存在しない" }),
   ],
   action: async (ctx) => {
     const article = await prisma.article.findUnique({
@@ -514,12 +521,13 @@ router.get('/:id', {
   },
 });
 
-router.patch('/:id', {
+router.patch("/:id", {
   mount: [
+    prismaUniqueConstraint(), // [!code ++]
     params({ id: rule.int() }),
     body(articleUpdateBody),
     response({ statusCode: 200, content: articleResponse }),
-    response({ statusCode: 404, description: '記事が存在しない' }),
+    response({ statusCode: 404, description: "記事が存在しない" }),
     response({ statusCode: 409 }), // [!code ++]
   ],
   action: async (ctx) => {
@@ -531,17 +539,33 @@ router.patch('/:id', {
     }
     const article = await prisma.article.update({
       where: { id: ctx.params.id },
-      data: nullToDbNull(ctx.body, ['tags']),
+      data: nullToDbNull(ctx.body, ["tags"]),
     });
     ctx.send(article);
   },
 });
 ```
 
-外向きの文言を変えたいときは文字列を渡します。空文字も渡したとおりに使い、既定の文へは戻りません：
+外向きの文言を変えたいときは文字列を渡します。空文字も渡したとおりに使い、既定の文へは戻りません。同じく POST / PATCH（または PUT）に掛けます：
 
 ```typescript
-mount: [prismaUniqueConstraint('タイトルはすでに使われている')],
+router.post("/", {
+  mount: [
+    prismaUniqueConstraint("タイトルはすでに使われている"),
+    body(articleCreateBody),
+    response({
+      statusCode: 201,
+      content: articleResponse,
+    }),
+    response({ statusCode: 409 }),
+  ],
+  action: async (ctx) => {
+    const article = await prisma.article.create({
+      data: nullToDbNull(ctx.body, ["tags"]),
+    });
+    ctx.send(201, article);
+  },
+});
 ```
 
 処理するのは**外へ投げ続ける**衝突だけです。action / Service の `try/catch` が受け止めると、このミドルウェアには見えません。
@@ -549,17 +573,17 @@ mount: [prismaUniqueConstraint('タイトルはすでに使われている')],
 業務で自分で元のユニーク衝突かどうかを判断するときは `isDuplicateKey` を使います。ミドルウェアがすでに書き換えたエラーは `instanceof PrismaUniqueConstraintError` です——`isDuplicateKey` はそれを元の衝突とはみなしません：
 
 ```typescript
-import {
-  isDuplicateKey,
-  PrismaUniqueConstraintError,
-} from '@aomex/prisma';
-import { prisma } from '@/services/prisma.service';
+import { isDuplicateKey, PrismaUniqueConstraintError } from "@aomex/prisma";
+import { prisma } from "@/services/prisma.service";
 
 try {
   await prisma.article.create({ data });
 } catch (error) {
   if (isDuplicateKey(error)) {
-    throw new PrismaUniqueConstraintError('タイトルはすでに使われている', error);
+    throw new PrismaUniqueConstraintError(
+      "タイトルはすでに使われている",
+      error,
+    );
   }
   throw error;
 }
@@ -567,17 +591,17 @@ try {
 
 OpenAPI に 409 を出すには、上のように `response({ statusCode: 409 })` で明示宣言します。エラーの形はグローバルの [エラー形式](/ja/web/errors) を借りられます。ミドルウェアを掛けていないと、ユニーク衝突は 500 になり、データベースの原文が外へ出ることがあります。
 
-検証の生成、`nullToDbNull`、トランザクションの包みは `WebApp.mount` に掛ける必要はありません。ユニーク衝突を 409 にまとめるときだけ、`prismaUniqueConstraint()` をルートまたはアプリに掛けます。
+検証の生成、`nullToDbNull`、トランザクションの包みは `WebApp.mount` に掛ける必要はありません。ユニーク衝突を 409 にまとめるときは、`prismaUniqueConstraint()` を書き込む POST / PATCH（または PUT）に掛けます。
 
 ## 表を変えたあと、どのファイルを触るか
 
-| 何を変えたか | 次にすること |
-| --- | --- |
-| `prisma/schema.prisma` の列の増減 | `npx prisma generate` し、業務側の `pick` / `extend` を確認する |
-| Json を足し、名前付き型が要る | フィールドの上一行に `/// [TypeName]` を書き、`PrismaJson` + ルールを補う |
-| 生成パスがスキャフォールドと違う | `generator aomex` の `output` を変え、業務の import も合わせる |
-| `password` を隠す、タイトル長を締める | 業務側で `omit` / `extend` し、ルートは派生結果を参照する |
-| ルート上の schema が変わった | もう一度 [OpenAPI を生成](/ja/openapi/) する |
+| 何を変えたか                          | 次にすること                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| `prisma/schema.prisma` の列の増減     | `npx prisma generate` し、業務側の `pick` / `extend` を確認する           |
+| Json を足し、名前付き型が要る         | フィールドの上一行に `/// [TypeName]` を書き、`PrismaJson` + ルールを補う |
+| 生成パスがスキャフォールドと違う      | `generator aomex` の `output` を変え、業務の import も合わせる            |
+| `password` を隠す、タイトル長を締める | 業務側で `omit` / `extend` し、ルートは派生結果を参照する                 |
+| ルート上の schema が変わった          | もう一度 [OpenAPI を生成](/ja/openapi/) する                              |
 
 表を変えて generate を忘れると、型は古いままで、派生項目が新しいフィールドと合わないことがあります。ルートが参照する schema は OpenAPI に入ります。
 
